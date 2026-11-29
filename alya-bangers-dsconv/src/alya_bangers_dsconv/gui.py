@@ -161,12 +161,67 @@ TEXTS = {
         "parts": "Utilise FFmpeg, Qt, libsoxr, GNU Unifont et d'autres, chacun sous sa propre licence.",
         "close": "Fermer",
     },
+    "gsw": {
+        # Swiss German, as spoken in the Aargau: Alya's translation
+        "music": "Musigordner",
+        "card": "DS-Charte oder eignige Ordner",
+        "choose": "Uswähle...",
+        "not_chosen": "no ned gwählt",
+        "free": "{0} frei",
+        "found": "vo ellei gfunde",
+        "remove": "Songs entferne wo nümme im Musigordner sind",
+        "make_music": "Musigordner erstelle",
+        "pick_both": "Wähl din Musigordner und dini DS-Charte us (oder din eignige Ordner).",
+        "ready": "Konvertiere luegt zersch was neu isch.",
+        "convert": "Konvertiere",
+        "start": "Start",
+        "stop": "Stop",
+        "stopping": "Stoppt noch de Songs wo grad laufed...",
+        "checking": "Dini Musig wird prüeft...",
+        "counts": "{new} neu · {changed} gändert · {same} aktuell",
+        "remove_n": "{n} Songs werde entfernt.",
+        "orphans_n": "{n} Songs uf de Charte sind nümme im Musigordner.",
+        "fits": "Öppe {need} meh uf de Charte, {free} frei.",
+        "emptier": "D Charte wird öppe {need} läärer.",
+        "no_fit": "Das passt ned: öppe {need} meh nötig, aber nur {free} frei.",
+        "nothing": "Uf de Charte isch alles aktuell.",
+        "converting": "Konvertiert: {done} vo {total}",
+        "left": "no öppe {t}",
+        "less_min": "no weniger als e Minute",
+        "scanning": "Dini Musig wird aglueget...",
+        "index": "Bibliothek und Schrift wird erstellt...",
+        "done": "Fertig: {n} Songs konvertiert.",
+        "done_failed": "Fertig, aber {f} Songs sind ned gange. Siehe Details.",
+        "stopped": "Gstoppt. Mit Konvertiere gohts dete wiiter.",
+        "eject": "Charte uswärfe, bevor sie usenimmsch.",
+        "details": "Details",
+        "clash_title": "Zwei Dateie, ei Song",
+        "clash_text": "Die würde alli zu<br>{name}<br>werde. Welli chunnt uf d Charte?",
+        "suggested": "Vorschlag",
+        "same_for_rest": "Bi allne andere au de Vorschlag näh",
+        "keep": "Bhalte",
+        "error": "Goht ned: {msg}",
+        "quit_title": "Konvertiere stoppe?",
+        "quit_text": "Die Songs wo grad laufed werde fertig. S nöchst mal gohts dete wiiter.",
+        "quit_yes": "Stoppe und schlüsse",
+        "quit_no": "Wiitermache",
+        "music_dialog": "Din Musigordner",
+        "card_dialog": "D DS-Charte oder en eignige Ordner",
+        "about": "Über",
+        "edition": "PC-Konverter",
+        "tagline": "Bringt dini Musig uf d DS-Charte",
+        "licence": "Lizänz: GNU GPL v3",
+        "free_sw": "Freii Software, ohni Garantie",
+        "parts": "Bruucht FFmpeg, Qt, libsoxr, GNU Unifont und meh, jedes under siinere eigene Lizänz.",
+        "close": "Schlüsse",
+    },
 }
 
 
 def _lang() -> str:
-    """Like the computer: German, French, else English."""
-    return {QLocale.Language.German: "de", QLocale.Language.French: "fr"}.get(QLocale.system().language(), "en")
+    """Like the computer: German, French, Swiss German (a gsw locale, as LANG=gsw_CH.UTF-8), else English."""
+    return {QLocale.Language.German: "de", QLocale.Language.French: "fr",
+            QLocale.Language.SwissGerman: "gsw"}.get(QLocale.system().language(), "en")
 
 
 T = TEXTS["en"]

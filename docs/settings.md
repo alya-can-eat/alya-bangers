@@ -10,7 +10,7 @@
 - Sound: two settings for very high sounds (cymbals, hi-hats) that can sound harsh on the DS
 - Browsing and Player: small choices for the lists and the player
 - Theme: your own colours, a pride flag for the play button
-- Regional: English, German or French, the keyboard, the time and date format
+- Regional: English, German, French or Swiss German, the keyboard, the time and date format
 - About: version and licence
 - Misc: start another launcher from here (Pico Launcher, TWiLight Menu++, …)
 
@@ -58,7 +58,7 @@ The very first start asks for the language, with the DS's own one highlighted. E
     - Presets (A): *Ultraviolet* (the default) and *Midnight Rose* (the first theme). They always show in their own fixed colours, so you can get back even if you made your theme unreadable xD
     - Pride: a flag for the player's play button instead of the accent colour. Rainbow, Progress (intersex-inclusive), lesbian, gay, bi, pan, asexual, trans, non-binary, agender, aromantic, intersex, genderfluid, genderqueer, aroace, demisexual, demigender, polysexual, omnisexual, bigender, demiboy, demigirl and the ally flag. By D-pad: Down past Text, then A.
     - The play/pause symbol: on the accent colour it's cut out of it, in the background colour. If your background is too close to your accent for that, it takes the text colour (or black or white). On a flag it's white with a dark edge, so it shows on every stripe.
-  - Regional: the language (English, German or French; the German in Swiss spelling), the search keyboard (QWERTY, QWERTZ or AZERTY), the time (24 h or 12 h with am/pm) and the date (27.11.2026, 2026-11-27 or 11/27/2026)
+  - Regional: the language (English, German, French or Swiss German as spoken in the Aargau; the German in Swiss spelling), the search keyboard (QWERTY, QWERTZ or AZERTY), the time (24 h or 12 h with am/pm) and the date (27.11.2026, 2026-11-27 or 11/27/2026)
   - About: name, version and edition, licence, where the code lives
   - Misc: another launcher, one tap or one button away
     - Launcher: the `.nds` to start. Tap it and choose it in the file picker (folders first, then the `.nds` files; ‹ or B go up a folder, *No launcher* takes it away).

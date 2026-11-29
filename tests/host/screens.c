@@ -2526,6 +2526,17 @@ int main(int argc, char **argv)
             FIT(font_text_width(txt(S_NO_SD)) <= 240 && font_text_width(txt(S_DLDI)) <= 240);
             for (int i = S_LIB_MISSING; i <= S_PICK_MUSIC_WHERE; i++)
                 FIT(font_text_width(txt(i)) <= SCREEN_W - 16);
+            // the language's name: in full on the first start's page, and beside
+            // "Language" in Settings › Regional (without what's in brackets)
+            {
+                char v[48];
+                snprintf(v, sizeof(v), "%s", lang_name(lang));
+                char *br = strstr(v, " (");
+                if (br && font_text_width(v) > LANG_VALUE_W)
+                    *br = 0;
+                FIT(font_text_width(lang_name(lang)) <= SCREEN_W - 30 - 8 && font_text_width(v) <= LANG_VALUE_W
+                    && font_text_width(txt(S_LANGUAGE)) + 30 + 16 + font_text_width(v) <= 244);
+            }
             // toasts: read at once, without scrolling. Without a name in them
             // they must fit; with one (a typical short name filled in) a warning
             // says which would scroll anyway
@@ -2689,6 +2700,32 @@ int main(int argc, char **argv)
         show_tab(TAB_ARTIST);
         run(20);
         shot("21_fr_artist");
+        tap(240, BAR_Y + 14);
+        run(20);
+        tap(100, SET_Y + 5 * SET_H + 10);
+        run(20);
+        tap(100, SET_Y + 0 * SET_H + 10);
+        check(app.set.lang == LANG_GSW && strcmp(txt(S_SETTINGS), "Iistellige") == 0, "tap again: Schwiizerdütsch");
+        run(4);
+        shot("20_gsw_regional");
+        // a look at the Swiss German screens
+        static const char *const gsw_names[] = { "20_gsw_playback", "20_gsw_sound", "20_gsw_browsing", "20_gsw_player" };
+        press(KEY_B);
+        run(20);
+        shot("20_gsw_settings");
+        for (int i = 0; i < 4; i++)
+        {
+            tap(100, SET_Y + i * SET_H + 10);
+            run(20);
+            shot(gsw_names[i]);
+            press(KEY_B);
+            run(20);
+        }
+        tap(240, 8);
+        run(20);
+        show_tab(TAB_ARTIST);
+        run(20);
+        shot("21_gsw_artist");
         tap(240, BAR_Y + 14);
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);

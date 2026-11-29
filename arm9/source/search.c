@@ -213,22 +213,22 @@ static const struct {
     const char *key;
     const char *name[LANG_COUNT], *plural[LANG_COUNT];
 } tag_names[] = {
-    { "genre", { "Genre", "Genre", "Genre" }, { "genres", "Genres", "genres" } },
-    { "albumartist", { "Album artist", "Albuminterpret", "Artiste de l'album" }, { "album artists", "Albuminterpreten", "artistes de l'album" } },
-    { "composer", { "Composer", "Komponist", "Compositeur" }, { "composers", "Komponisten", "compositeurs" } },
-    { "lyricist", { "Lyricist", "Texter", "Parolier" }, { "lyricists", "Texter", "paroliers" } },
-    { "performer", { "Performer", "Mitwirkende", "Interprète" }, { "performers", "Mitwirkende", "interprètes" } },
-    { "conductor", { "Conductor", "Dirigent", "Chef d'orchestre" }, { "conductors", "Dirigenten", "chefs d'orchestre" } },
-    { "arranger", { "Arranger", "Arrangeur", "Arrangeur" }, { "arrangers", "Arrangeure", "arrangeurs" } },
-    { "remixer", { "Remixer", "Remixer", "Remixeur" }, { "remixers", "Remixer", "remixeurs" } },
-    { "mood", { "Mood", "Stimmung", "Ambiance" }, { "moods", "Stimmungen", "ambiances" } },
-    { "style", { "Style", "Stil", "Style" }, { "styles", "Stile", "styles" } },
-    { "label", { "Label", "Label", "Label" }, { "labels", "Labels", "labels" } },
-    { "organization", { "Label", "Label", "Label" }, { "labels", "Labels", "labels" } },
-    { "grouping", { "Grouping", "Gruppierung", "Regroupement" }, { "groupings", "Gruppierungen", "regroupements" } },
-    { "language", { "Language", "Sprache", "Langue" }, { "languages", "Sprachen", "langues" } },
-    { "initialkey", { "Key", "Tonart", "Tonalité" }, { "keys", "Tonarten", "tonalités" } },
-    { "bpm", { "BPM", "BPM", "BPM" }, { "BPM", "BPM", "BPM" } },
+    { "genre", { "Genre", "Genre", "Genre", "Genre" }, { "genres", "Genres", "genres", "Genres" } },
+    { "albumartist", { "Album artist", "Albuminterpret", "Artiste de l'album", "Albuminterpret" }, { "album artists", "Albuminterpreten", "artistes de l'album", "Albuminterprete" } },
+    { "composer", { "Composer", "Komponist", "Compositeur", "Komponist" }, { "composers", "Komponisten", "compositeurs", "Komponiste" } },
+    { "lyricist", { "Lyricist", "Texter", "Parolier", "Texter" }, { "lyricists", "Texter", "paroliers", "Texter" } },
+    { "performer", { "Performer", "Mitwirkende", "Interprète", "Mitwürkendi" }, { "performers", "Mitwirkende", "interprètes", "Mitwürkendi" } },
+    { "conductor", { "Conductor", "Dirigent", "Chef d'orchestre", "Dirigent" }, { "conductors", "Dirigenten", "chefs d'orchestre", "Dirigente" } },
+    { "arranger", { "Arranger", "Arrangeur", "Arrangeur", "Arrangeur" }, { "arrangers", "Arrangeure", "arrangeurs", "Arrangeure" } },
+    { "remixer", { "Remixer", "Remixer", "Remixeur", "Remixer" }, { "remixers", "Remixer", "remixeurs", "Remixer" } },
+    { "mood", { "Mood", "Stimmung", "Ambiance", "Stimmig" }, { "moods", "Stimmungen", "ambiances", "Stimmige" } },
+    { "style", { "Style", "Stil", "Style", "Stil" }, { "styles", "Stile", "styles", "Stile" } },
+    { "label", { "Label", "Label", "Label", "Label" }, { "labels", "Labels", "labels", "Labels" } },
+    { "organization", { "Label", "Label", "Label", "Label" }, { "labels", "Labels", "labels", "Labels" } },
+    { "grouping", { "Grouping", "Gruppierung", "Regroupement", "Gruppierig" }, { "groupings", "Gruppierungen", "regroupements", "Gruppierige" } },
+    { "language", { "Language", "Sprache", "Langue", "Sproch" }, { "languages", "Sprachen", "langues", "Sproche" } },
+    { "initialkey", { "Key", "Tonart", "Tonalité", "Tonart" }, { "keys", "Tonarten", "tonalités", "Tonarte" } },
+    { "bpm", { "BPM", "BPM", "BPM", "BPM" }, { "BPM", "BPM", "BPM", "BPM" } },
 };
 #define N_TAG_NAMES ((int)(sizeof(tag_names) / sizeof(tag_names[0])))
 

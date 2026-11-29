@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 
-enum { LANG_EN, LANG_DE, LANG_FR, LANG_COUNT };
+enum { LANG_EN, LANG_DE, LANG_FR, LANG_GSW, LANG_COUNT };
 
 typedef enum {
     S_NONE,
@@ -66,7 +66,7 @@ typedef enum {
     S_COUNT
 } StrId;
 
-extern uint8_t i18n_lang;          // LANG_EN, LANG_DE, LANG_FR
+extern uint8_t i18n_lang;          // LANG_EN, LANG_DE, LANG_FR, LANG_GSW (Swiss German)
 
 const char *txt(StrId id);
 const char *txt_in(int lang, StrId id);

@@ -3123,7 +3123,17 @@ static const char *set_value(int id)
         return v;
     }
     case SET_TIME_RIGHT: return txt(app.set.show_remaining ? S_LEFT : S_LENGTH);
-    case SET_LANG: return lang_name(app.set.lang);
+    case SET_LANG:
+    {
+        // the name, without what's in brackets if it leaves no room for the
+        // row's label: "Schwiizerdütsch (Aargau)" -> "Schwiizerdütsch"
+        static char v[48];
+        snprintf(v, sizeof(v), "%s", lang_name(app.set.lang));
+        char *br = strstr(v, " (");
+        if (br && font_text_width(v) > LANG_VALUE_W)
+            *br = 0;
+        return v;
+    }
     case SET_KEYBOARD:
     {
         static const char *const names[KB_LAYOUTS] = { "QWERTY", "QWERTZ", "AZERTY" };

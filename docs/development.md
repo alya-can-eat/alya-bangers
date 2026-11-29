@@ -84,9 +84,9 @@ Started by hand ([Actions › release](../../../actions/workflows/release.yml) �
 
 ## Adding a language:
 
-The DS app speaks English, German and French, the converter too. Another language is welcome, from someone who speaks it well:
+The DS app speaks English, German, French and Swiss German, the converter too. Another language is welcome, from someone who speaks it well:
 
-1. `arm9/source/i18n.h`: add it to the list (`LANG_EN, LANG_DE, LANG_FR, …`, before `LANG_COUNT`).
+1. `arm9/source/i18n.h`: add it to the list (`LANG_EN, LANG_DE, LANG_FR, LANG_GSW, …`, before `LANG_COUNT`).
 2. `arm9/source/i18n.c`: copy the `en` table, translate every text, add the table to `tables` and its name, in its own language, to `lang_name`. Keep `%s`, `%d` and the like as they are. A letter is 8 px wide and the screen 256 px, so short words help.
 3. `arm9/source/search.c`: the tag names (`tag_names`), one more column.
 4. Letters the built-in font doesn't have yet: add them to `UI` in `tools/gen_builtin_font.py` and run it (the command is at its top).

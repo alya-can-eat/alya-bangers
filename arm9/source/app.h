@@ -197,6 +197,7 @@ typedef struct {
 #define ICON_CLOCK    0x1F552       // 🕒
 #define ICON_DATE     0x1F4C5       // 📅
 #define TOAST_W       212           // the text in a toast, wider scrolls
+#define LANG_VALUE_W  120           // Settings › Regional: the language's name beside "Language"
 #define ICON_EQ       0xE007        // three sliders (builtin_font.c)
 #define ICON_FOLDER   0x1F5C0       // 🗀
 #define ICON_GAME     0x1F3AE       // 🎮 an .nds in the picker
