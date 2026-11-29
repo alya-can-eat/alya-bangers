@@ -203,7 +203,7 @@ TEXTS = {
         "error": "Goht ned: {msg}",
         "quit_title": "Konvertiere stoppe?",
         "quit_text": "Die Songs wo grad laufed werde fertig. S nöchst mal gohts dete wiiter.",
-        "quit_yes": "Stoppe und schlüsse",
+        "quit_yes": "Stoppe und schlüüse",
         "quit_no": "Wiitermache",
         "music_dialog": "Din Musigordner",
         "card_dialog": "D DS-Charte oder en eignige Ordner",
@@ -213,7 +213,7 @@ TEXTS = {
         "licence": "Lizänz: GNU GPL v3",
         "free_sw": "Freii Software, ohni Garantie",
         "parts": "Bruucht FFmpeg, Qt, libsoxr, GNU Unifont und meh, jedes under siinere eigene Lizänz.",
-        "close": "Schlüsse",
+        "close": "Schlüüse",
     },
 }
 
