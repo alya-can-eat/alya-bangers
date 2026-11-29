@@ -88,7 +88,8 @@ TEXTS = {
         "parts": "Uses FFmpeg, Qt, libsoxr, GNU Unifont and more, each under its own licence.",
         "close": "Close",
     },
-    "de": {
+    "de_CH": {
+        # German as written in Switzerland: ss, «…»
         "music": "Musikordner", "card": "DS-Karte oder eigener Ordner", "choose": "Wählen…",
         "not_chosen": "noch nicht gewählt", "free": "{0} frei", "found": "von selbst gefunden",
         "remove": "Songs entfernen, die nicht mehr im Musikordner sind",
@@ -123,8 +124,9 @@ TEXTS = {
         "parts": "Braucht FFmpeg, Qt, libsoxr, GNU Unifont und mehr, jedes unter seiner eigenen Lizenz.",
         "close": "Schliessen",
     },
-    "fr": {
-        # tu, like the German du; a space before : (French), none before ? (Swiss)
+    "fr_CH": {
+        # French as written in Switzerland. tu, like the German du; a space
+        # before : (French), none before ? (Swiss)
         "music": "Dossier de musique", "card": "Carte DS ou dossier personnalisé", "choose": "Choisir…",
         "not_chosen": "pas encore choisi", "free": "{0} libres", "found": "trouvée automatiquement",
         "remove": "Retirer les titres qui ne sont plus dans le dossier de musique",
@@ -216,12 +218,31 @@ TEXTS = {
         "close": "Schlüüse",
     },
 }
+# German as in Germany and French as in France: the Swiss texts, in their own
+# spelling where it differs (ß for ss; a space before ?)
+TEXTS["de"] = {**TEXTS["de_CH"], "quit_yes": "Stoppen und schließen", "close": "Schließen"}
+TEXTS["fr"] = {**TEXTS["fr_CH"],
+               "clash_text": "Ceux-ci deviendraient tous<br>{name}<br>Lequel va sur la carte ?",
+               "quit_title": "Arrêter la conversion ?"}
+
+SWISS = (QLocale.Country.Switzerland, QLocale.Country.Liechtenstein)
+
+
+def lang_of(language: QLocale.Language, territory: QLocale.Country) -> str:
+    """German and French as in Switzerland there (and in Liechtenstein), else as in
+    Germany and France; Swiss German (a gsw locale, as LANG=gsw_CH.UTF-8); else English."""
+    if language == QLocale.Language.SwissGerman:
+        return "gsw"
+    if language in (QLocale.Language.German, QLocale.Language.French):
+        base = "de" if language == QLocale.Language.German else "fr"
+        return base + "_CH" if territory in SWISS else base
+    return "en"
 
 
 def _lang() -> str:
-    """Like the computer: German, French, Swiss German (a gsw locale, as LANG=gsw_CH.UTF-8), else English."""
-    return {QLocale.Language.German: "de", QLocale.Language.French: "fr",
-            QLocale.Language.SwissGerman: "gsw"}.get(QLocale.system().language(), "en")
+    """Like the computer (its locale)."""
+    loc = QLocale.system()
+    return lang_of(loc.language(), loc.territory())
 
 
 T = TEXTS["en"]

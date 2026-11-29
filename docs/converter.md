@@ -31,7 +31,7 @@ Next time only new and changed songs get converted.
 - Playlists (`.m3u`, `.m3u8`) in your music folder go onto the card for the DS app, into that music folder's own playlists, if it doesn't have one with that name yet. Songs are found by their path, also in playlists made on another computer. More in [Browsing](browsing.md#details).
 - *Remove songs that are gone from the music folder*: also deletes the songs on the card you don't have anymore.
 - Stop finishes the songs in progress. Next time it goes on from there.
-- English, German or French, like the computer. Swiss German with a Swiss German locale (on Linux: `LANG=gsw_CH.UTF-8 alya-bangers-dsconv`).
+- English, German or French, like the computer: German and French as in Switzerland with a Swiss locale (`de_CH`, `fr_CH`, also Liechtenstein), else as in Germany and France. Swiss German with a Swiss German locale (on Linux: `LANG=gsw_CH.UTF-8 alya-bangers-dsconv`).
 - ⓘ (top right): the version, the licence and a link to this repo, like the DS app's About page.
 - It also works on the command line, more in [alya-bangers-dsconv](../alya-bangers-dsconv/).
 

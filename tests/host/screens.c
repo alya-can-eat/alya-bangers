@@ -169,6 +169,26 @@ static void film(const char *prefix, int n)
     film_screen(prefix, n, SCREEN_TOP);
 }
 
+// Written the Swiss way: «…» (French in France: « … »), "?" without a space
+// before it in French, ss in German (other than in words with ss everywhere).
+static bool swiss_only(const char *t, bool french)
+{
+    if (french)
+    {
+        const char *q = strstr(t, "«");
+        return (q && q[strlen("«")] != ' ') || (strchr(t, '?') && !strstr(t, " ?"));
+    }
+    if (strstr(t, "«"))
+        return true;
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%s", t);
+    static const char *const everywhere[] = { "Aussetzer", "Bass", "lässt", "Progress" };
+    for (size_t i = 0; i < sizeof(everywhere) / sizeof(everywhere[0]); i++)
+        for (char *p; (p = strstr(buf, everywhere[i])) != NULL;)
+            memset(p, '_', strlen(everywhere[i]));
+    return strstr(buf, "ss") != NULL;
+}
+
 static void check(bool ok, const char *what)
 {
     if (!ok)
@@ -531,7 +551,7 @@ static int demo(void)
     run(30);
 
     // in German
-    app.set.lang = i18n_lang = LANG_DE;
+    app.set.lang = i18n_lang = LANG_DE_CH;
     play_tracks(q, 4, 0, false, SA_JUMP);
     slide_to(true);
     run(90);
@@ -691,19 +711,30 @@ int main(int argc, char **argv)
     check(sim_backlight == 5, "backlight set at start");
 
     // ---- the first start: the language first (no state.bin yet)
-    check(app.overlay == OV_LANG && app.menu_sel == LANG_EN, "first start: which language, the DS's own highlighted");
+    check(app.overlay == OV_LANG && app.menu_sel == lang_index(LANG_EN), "first start: which language, the DS's own highlighted");
     run(OV_TICKS);
     shot("00_language");
+    // listed: English, then German (Germany, Switzerland, Swiss German), then French
     press(KEY_DOWN);
-    check(app.menu_sel == LANG_DE && strcmp(txt(S_LANGUAGE), "Sprache") == 0 && app.overlay == OV_LANG,
-          "Down: Deutsch, the page reads in German already");
+    check(lang_order(app.menu_sel) == LANG_DE_DE && strcmp(txt(S_LANGUAGE), "Sprache") == 0 && app.overlay == OV_LANG,
+          "Down: Deutsch (Deutschland), the page reads in German already");
     press(KEY_DOWN);
-    check(app.menu_sel == LANG_FR && strcmp(txt(S_LANGUAGE), "Langue") == 0, "Down: Français");
+    check(lang_order(app.menu_sel) == LANG_DE_CH && i18n_lang == LANG_DE_CH, "Down: Deutsch (Schweiz)");
+    press(KEY_DOWN);
+    check(lang_order(app.menu_sel) == LANG_GSW && i18n_lang == LANG_GSW, "Down: Schwiizerdütsch");
+    press(KEY_DOWN);
+    check(lang_order(app.menu_sel) == LANG_FR_FR && strcmp(txt(S_LANGUAGE), "Langue") == 0, "Down: Français (France)");
     run(10);
     shot("00_language_fr");
+    press(KEY_DOWN);
+    check(lang_order(app.menu_sel) == LANG_FR_CH, "Down: Français (Suisse)");
+    press(KEY_DOWN);
+    check(app.menu_sel == 0 && i18n_lang == LANG_EN, "Down from the last: back to the top");
+    press(KEY_UP);
+    check(lang_order(app.menu_sel) == LANG_FR_CH, "Up from the top: the last");
     press(KEY_B);
     check(app.overlay == OV_LANG, "B doesn't skip it");
-    tap(100, SET_Y + LANG_EN * SET_H + 10);
+    tap(100, SET_Y + lang_index(LANG_EN) * LANG_ROW_H + 10);
     check(app.overlay == OV_NONE && app.set.lang == LANG_EN && strcmp(txt(S_SETTINGS), "Settings") == 0,
           "tap English: chosen, the page goes");
     {
@@ -901,7 +932,7 @@ int main(int argc, char **argv)
         type_text("ride");
         check(strcmp(app.eq_name, "Bus ride") == 0 && strcmp(app.query, "") == 0, "typing goes into the name, not the search");
         shot("06e_eq_name");
-        app.set.lang = i18n_lang = LANG_DE;
+        app.set.lang = i18n_lang = LANG_DE_CH;
         shot("20_de_eq_name");
         app.set.lang = i18n_lang = LANG_EN;
         tap_key(0, K_DONE);
@@ -964,7 +995,7 @@ int main(int argc, char **argv)
         tap(dx + dw / 2, EQ_BTN_Y + 8);
         check(app.eq_ask, "Delete asks first");
         shot("06h_eq_delete");
-        app.set.lang = i18n_lang = LANG_DE;
+        app.set.lang = i18n_lang = LANG_DE_CH;
         shot("20_de_eq_delete");
         app.set.lang = i18n_lang = LANG_EN;
         tap(EQ_ASK_X + 40, EQ_ASK_Y + 20 + ROW_H + 8);
@@ -1001,7 +1032,7 @@ int main(int argc, char **argv)
             check(state_load(&se, &te, &re) && se.eq_profile == 1 && se.eq_gain[0] == -3 && se.eq_gain[2] == 1,
                   "the chosen profile is kept in state.bin");
         }
-        app.set.lang = i18n_lang = LANG_DE;
+        app.set.lang = i18n_lang = LANG_DE_CH;
         shot("20_de_eq");
         app.set.lang = i18n_lang = LANG_EN;
         press(KEY_B);
@@ -2181,7 +2212,7 @@ int main(int argc, char **argv)
         // in German
         tap(150, FIELD_Y + 10);
         run(KB_TICKS + 2);
-        app.set.lang = i18n_lang = LANG_DE;
+        app.set.lang = i18n_lang = LANG_DE_CH;
         tap(px + 10, CHIPS_Y + 8);
         run(OV_TICKS + 2);
         shot("38_search_de_filter");
@@ -2486,6 +2517,27 @@ int main(int argc, char **argv)
                 all = false;
             }
         check(all, "every text in every language");
+        // Germany's German and France's French write what the Swiss write
+        // differently in their own way: ß for ss, „…“ and « … » for «…», a
+        // space before "?"
+        {
+            bool own = true;
+            static const int native[] = { LANG_DE_DE, LANG_FR_FR };
+            for (int n = 0; n < 2; n++)
+            {
+                i18n_lang = native[n];
+                for (int id = 1; id < S_COUNT; id++)
+                    if (swiss_only(txt(id), native[n] == LANG_FR_FR))
+                    {
+                        printf("      (%s: still Swiss: %s)\n", lang_name(native[n]), txt(id));
+                        own = false;
+                    }
+            }
+            i18n_lang = LANG_DE_DE;
+            check(own && strcmp(txt(S_CASE), "Groß/klein beachten") == 0 && strcmp(txt(S_SETTINGS), "Einstellungen") == 0,
+                  "Germany's German and France's French: their own spelling, the rest from the Swiss");
+            i18n_lang = LANG_EN;
+        }
         bool fit = true;
         // (what doesn't fit is named: the line of this file, the language)
 #define FIT(c)                                                                                              \
@@ -2526,17 +2578,10 @@ int main(int argc, char **argv)
             FIT(font_text_width(txt(S_NO_SD)) <= 240 && font_text_width(txt(S_DLDI)) <= 240);
             for (int i = S_LIB_MISSING; i <= S_PICK_MUSIC_WHERE; i++)
                 FIT(font_text_width(txt(i)) <= SCREEN_W - 16);
-            // the language's name: in full on the first start's page, and beside
-            // "Language" in Settings › Regional (without what's in brackets)
-            {
-                char v[48];
-                snprintf(v, sizeof(v), "%s", lang_name(lang));
-                char *br = strstr(v, " (");
-                if (br && font_text_width(v) > LANG_VALUE_W)
-                    *br = 0;
-                FIT(font_text_width(lang_name(lang)) <= SCREEN_W - 30 - 8 && font_text_width(v) <= LANG_VALUE_W
-                    && font_text_width(txt(S_LANGUAGE)) + 30 + 16 + font_text_width(v) <= 244);
-            }
+            // the language's name: in full on the first start's page, and short
+            // beside "Language" in Settings › Regional
+            FIT(font_text_width(lang_name(lang)) <= SCREEN_W - 30 - 8 && font_text_width(lang_short(lang)) <= LANG_VALUE_W
+                && font_text_width(txt(S_LANGUAGE)) + 30 + 16 + font_text_width(lang_short(lang)) <= 244);
             // toasts: read at once, without scrolling. Without a name in them
             // they must fit; with one (a typical short name filled in) a warning
             // says which would scroll anyway
@@ -2608,7 +2653,13 @@ int main(int argc, char **argv)
         tap(100, SET_Y + 5 * SET_H + 10);
         run(20);
         tap(100, SET_Y + 0 * SET_H + 10);
-        check(app.set.lang == LANG_DE && strcmp(txt(S_SETTINGS), "Einstellungen") == 0, "tap Language: Deutsch");
+        // the languages in turn, as listed: German first as in Germany, then the Swiss
+        check(app.set.lang == LANG_DE_DE && strcmp(txt(S_SETTINGS), "Einstellungen") == 0
+              && strcmp(txt(S_CASE), "Groß/klein beachten") == 0, "tap Language: Deutsch (Deutschland)");
+        run(4);
+        shot("20_dede_regional");
+        tap(100, SET_Y + 0 * SET_H + 10);
+        check(app.set.lang == LANG_DE_CH && strcmp(txt(S_CASE), "Gross/klein beachten") == 0, "tap again: Deutsch (Schweiz)");
         shot("20_de_regional");
         press(KEY_B);
         run(20);
@@ -2632,7 +2683,7 @@ int main(int argc, char **argv)
         Settings sd;
         Theme td;
         Resume rd;
-        check(state_load(&sd, &td, &rd) && sd.lang == LANG_DE, "the language is saved");
+        check(state_load(&sd, &td, &rd) && sd.lang == LANG_DE_CH, "the language is saved");
         tap(240, 8);
         run(20);
         check(app.overlay == OV_NONE, "settings closed");
@@ -2673,33 +2724,7 @@ int main(int argc, char **argv)
         slide_to(false);
         run(40);
 
-        // back to English
-        tap(240, BAR_Y + 14);
-        run(20);
-        tap(100, SET_Y + 5 * SET_H + 10);
-        run(20);
-        tap(100, SET_Y + 0 * SET_H + 10);
-        check(app.set.lang == LANG_FR && strcmp(txt(S_SETTINGS), "Réglages") == 0, "tap again: Français");
-        run(4);
-        shot("20_fr_regional");
-        // a look at the French screens
-        static const char *const fr_names[] = { "20_fr_playback", "20_fr_sound", "20_fr_browsing", "20_fr_player" };
-        press(KEY_B);
-        run(20);
-        shot("20_fr_settings");
-        for (int i = 0; i < 4; i++)
-        {
-            tap(100, SET_Y + i * SET_H + 10);
-            run(20);
-            shot(fr_names[i]);
-            press(KEY_B);
-            run(20);
-        }
-        tap(240, 8);
-        run(20);
-        show_tab(TAB_ARTIST);
-        run(20);
-        shot("21_fr_artist");
+        // on: Schwiizerdütsch
         tap(240, BAR_Y + 14);
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);
@@ -2726,6 +2751,38 @@ int main(int argc, char **argv)
         show_tab(TAB_ARTIST);
         run(20);
         shot("21_gsw_artist");
+        // Français, as in France, then the Swiss
+        tap(240, BAR_Y + 14);
+        run(20);
+        tap(100, SET_Y + 5 * SET_H + 10);
+        run(20);
+        tap(100, SET_Y + 0 * SET_H + 10);
+        check(app.set.lang == LANG_FR_FR && strcmp(txt(S_SETTINGS), "Réglages") == 0
+              && strcmp(txt(S_DLDI), "Pilote DLDI correct ?") == 0, "tap again: Français (France)");
+        run(4);
+        shot("20_frfr_regional");
+        tap(100, SET_Y + 0 * SET_H + 10);
+        check(app.set.lang == LANG_FR_CH && strcmp(txt(S_DLDI), "Pilote DLDI correct?") == 0, "tap again: Français (Suisse)");
+        run(4);
+        shot("20_fr_regional");
+        // a look at the French screens
+        static const char *const fr_names[] = { "20_fr_playback", "20_fr_sound", "20_fr_browsing", "20_fr_player" };
+        press(KEY_B);
+        run(20);
+        shot("20_fr_settings");
+        for (int i = 0; i < 4; i++)
+        {
+            tap(100, SET_Y + i * SET_H + 10);
+            run(20);
+            shot(fr_names[i]);
+            press(KEY_B);
+            run(20);
+        }
+        tap(240, 8);
+        run(20);
+        show_tab(TAB_ARTIST);
+        run(20);
+        shot("21_fr_artist");
         tap(240, BAR_Y + 14);
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);

@@ -28,7 +28,7 @@ typedef struct {
     uint8_t show_remaining;   // right of the progress bar: time left instead of the length
     uint8_t plain_bg;         // player mode: plain background instead of one from the cover
     uint8_t shuffle_weighted; // shuffle: higher rated songs come up more often
-    uint8_t lang;             // LANG_EN, LANG_DE (i18n.h)
+    uint8_t lang;             // LANG_EN, LANG_DE_CH, … (i18n.h; saved by number)
     uint8_t keyboard;         // search keyboard: KB_QWERTY, KB_QWERTZ, KB_AZERTY
     // state file version 3 from here (older files: 0)
     uint8_t play_at_start;    // launching the app goes on playing where it stopped

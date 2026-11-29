@@ -8,7 +8,10 @@
 
 #include <stdint.h>
 
-enum { LANG_EN, LANG_DE, LANG_FR, LANG_GSW, LANG_COUNT };
+// Saved by number (state.bin): new ones go at the end. lang_order() is the
+// order they're shown in; the variants (Germany's German, France's French)
+// take what they don't say themselves from the Swiss ones (i18n_base).
+enum { LANG_EN, LANG_DE_CH, LANG_FR_CH, LANG_GSW, LANG_DE_DE, LANG_FR_FR, LANG_COUNT };
 
 typedef enum {
     S_NONE,
@@ -66,11 +69,16 @@ typedef enum {
     S_COUNT
 } StrId;
 
-extern uint8_t i18n_lang;          // LANG_EN, LANG_DE, LANG_FR, LANG_GSW (Swiss German)
+extern uint8_t i18n_lang;          // LANG_...
 
 const char *txt(StrId id);
 const char *txt_in(int lang, StrId id);
-const char *lang_name(int lang);   // each in its own language: "English", "Deutsch", "Français"
+const char *lang_name(int lang);   // each in its own language: "English", "Deutsch (Schweiz)", …
+const char *lang_short(int lang);  // shorter, for Settings › Regional's row: "Deutsch (CH)", …
+int lang_order(int i);             // the i-th language as they're listed
+int lang_index(int lang);          // and back: where it is listed
+int i18n_base(int lang);           // the language whose texts a variant starts from (itself if none)
 StrId i18n_missing(int lang);      // the first text the language lacks (S_NONE: none)
+const char *i18n_own(int lang, StrId id);   // the language's own text (a variant: NULL where it takes its base's)
 
 #endif

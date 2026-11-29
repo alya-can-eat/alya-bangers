@@ -1861,7 +1861,7 @@ static void set_change(int id)
     case SET_TIME_RIGHT: app.set.show_remaining ^= 1; break;
     case SET_COVER_BG: app.set.plain_bg ^= 1; break;
     case SET_LANG:
-        app.set.lang = (app.set.lang + 1) % LANG_COUNT;
+        app.set.lang = (uint8_t)lang_order((lang_index(app.set.lang) + 1) % LANG_COUNT);     // as listed
         i18n_lang = app.set.lang;
         break;
     case SET_KEYBOARD: app.set.keyboard = (app.set.keyboard + 1) % KB_LAYOUTS; break;
@@ -3347,8 +3347,8 @@ static int firmware_lang(void)
 #ifdef ARM9
     switch (PersonalData->language)
     {
-    case 2: return LANG_FR;
-    case 3: return LANG_DE;
+    case 2: return LANG_FR_FR;
+    case 3: return LANG_DE_DE;
     default: break;
     }
 #endif
@@ -3367,19 +3367,20 @@ static void lang_choose(int lang)
 
 static void lang_keys(uint32_t rep, uint32_t down)
 {
+    // menu_sel: the row, as listed (lang_order)
     if (rep & KEY_UP) app.menu_sel = app.menu_sel <= 0 ? LANG_COUNT - 1 : app.menu_sel - 1;
     if (rep & KEY_DOWN) app.menu_sel = app.menu_sel + 1 >= LANG_COUNT ? 0 : app.menu_sel + 1;
     if (app.menu_sel >= 0)
-        i18n_lang = (uint8_t)app.menu_sel;     // the header and the hint follow the highlight
+        i18n_lang = (uint8_t)lang_order(app.menu_sel);     // the header and the hint follow the highlight
     if (down & KEY_A)
-        lang_choose(app.menu_sel);
+        lang_choose(lang_order(app.menu_sel));
 }
 
 static void lang_tap(int x, int y)
 {
     (void)x;
-    if (y >= SET_Y && y < SET_Y + LANG_COUNT * SET_H)
-        lang_choose((y - SET_Y) / SET_H);
+    if (y >= SET_Y && y < SET_Y + LANG_COUNT * LANG_ROW_H)
+        lang_choose(lang_order((y - SET_Y) / LANG_ROW_H));
 }
 
 static void restore(void)
@@ -3566,7 +3567,7 @@ static void app_init(void)
     {
         // never started before: the language first
         app.overlay = OV_LANG;
-        app.menu_sel = app.set.lang;
+        app.menu_sel = lang_index(app.set.lang);
     }
     last_save = ticks;
     // the screens fade in from black, like opening the lid
@@ -3878,7 +3879,8 @@ static void app_tick(void)
     static int menu_was = -1, q_was = -1, page_was = PAGE_TOP;
     bool presets = app.ov_vis == OV_SETTINGS && app.set_page == PAGE_THEME && (app.presets_open || app.pride_open);
     int menu_target = presets && app.pride_open ? (app.menu_sel - app.pride_scroll) * 16
-                      : (app.ov_vis == OV_SETTINGS && app.picking) || app.ov_vis == OV_LANG ? app.menu_sel * SET_H
+                      : app.ov_vis == OV_LANG ? app.menu_sel * LANG_ROW_H
+                      : app.ov_vis == OV_SETTINGS && app.picking ? app.menu_sel * SET_H
                       : app.ov_vis == OV_SETTINGS && !presets
                       ? (app.menu_sel >= 0 && app.menu_sel < ui_set_count(app.set_page)
                          ? ui_set_row_y(app.set_page, app.menu_sel) - SET_Y : app.menu_sel * SET_H)

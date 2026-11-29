@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// English, German in Swiss spelling (ss, never ß), French and Swiss German. The screen is
+// English; German and French as written in Switzerland, and as in Germany and
+// France (only what differs: de_de, fr_fr); Swiss German. The screen is
 // 256 px wide and a letter 8 px, so the texts are kept short; the tests check
 // that every text is there and fits, in every language. Another language:
 // docs/development.md (Adding a language).
@@ -222,6 +223,7 @@ static const char *const en[S_COUNT] = {
     [S_DLDI] = "Is the DLDI driver OK?",
 };
 
+// German as written in Switzerland: ss, never ß; «».
 static const char *const de[S_COUNT] = {
     [S_NONE] = "",
     [S_NO_ARTIST] = "(ohne Künstler)",
@@ -433,8 +435,8 @@ static const char *const de[S_COUNT] = {
     [S_DLDI] = "Ist der DLDI-Treiber OK?",
 };
 
-// French: tu, like the German du; «» without spaces and no space before ?
-// (Swiss), a space before : as in all French.
+// French as written in Switzerland: tu, like the German du; «» without spaces
+// and no space before ?, a space before : as in all French.
 static const char *const fr[S_COUNT] = {
     [S_NONE] = "",
     [S_NO_ARTIST] = "(sans artiste)",
@@ -863,7 +865,41 @@ static const char *const gsw[S_COUNT] = {
     [S_DLDI] = "Isch de DLDI-Triiber OK?",
 };
 
-static const char *const *const tables[LANG_COUNT] = { en, de, fr, gsw };
+// German as in Germany: ß, „“. Only what differs from the Swiss German
+// spelling above; the rest comes from it (i18n_base).
+static const char *const de_de[S_COUNT] = {
+    [S_LIB_TOO_BIG] = "library.idx ist zu groß.",
+    [S_EQ_ASK] = "„%s“ löschen?",
+    [S_PL_ADDED] = "Zu „%s“ hinzugefügt",
+    [S_PL_N_ADDED] = "%d Titel → „%s“",
+    [S_PL_ALREADY] = "Schon in „%s“",
+    [S_PL_FULL] = "„%s“ ist voll",
+    [S_PL_REMOVED] = "Aus „%s“ entfernt",
+    [S_PL_EXISTS] = "„%s“ gibt es schon",
+    [S_BOOT_FAILED] = "Ließ sich nicht starten",
+    [S_ERR_BLOCK] = "unerwartete Blockgröße %lu",
+    [S_CASE] = "Groß/klein beachten",
+};
+
+// French as in France: « » with spaces, a space before ? ! ; too. The rest
+// as the Swiss French above.
+static const char *const fr_fr[S_COUNT] = {
+    [S_EQ_ASK] = "Supprimer « %s » ?",
+    [S_PL_ADDED] = "Ajouté à « %s »",
+    [S_PL_N_ADDED] = "%d ajoutés à « %s »",
+    [S_PL_ALREADY] = "Déjà dans « %s »",
+    [S_PL_FULL] = "« %s » est pleine",
+    [S_PL_REMOVED] = "Retiré de « %s »",
+    [S_PL_EXISTS] = "« %s » existe déjà",
+    [S_DLDI] = "Pilote DLDI correct ?",
+};
+
+static const char *const *const tables[LANG_COUNT] = { en, de, fr, gsw, de_de, fr_fr };
+
+int i18n_base(int lang)
+{
+    return lang == LANG_DE_DE ? LANG_DE_CH : lang == LANG_FR_FR ? LANG_FR_CH : lang;
+}
 
 const char *txt_in(int lang, StrId id)
 {
@@ -872,6 +908,8 @@ const char *txt_in(int lang, StrId id)
     if (lang < 0 || lang >= LANG_COUNT)
         lang = LANG_EN;
     const char *s = tables[lang][id];
+    if (s == NULL)
+        s = tables[i18n_base(lang)][id];        // a variant: the Swiss text
     return s ? s : en[id] ? en[id] : "";
 }
 
@@ -882,14 +920,44 @@ const char *txt(StrId id)
 
 const char *lang_name(int lang)
 {
-    static const char *const names[LANG_COUNT] = { "English", "Deutsch", "Français", "Schwiizerdütsch (Aargau)" };
+    static const char *const names[LANG_COUNT] = { "English", "Deutsch (Schweiz)", "Français (Suisse)",
+                                                   "Schwiizerdütsch (Aargau)", "Deutsch (Deutschland)",
+                                                   "Français (France)" };
     return names[lang >= 0 && lang < LANG_COUNT ? lang : 0];
+}
+
+const char *lang_short(int lang)
+{
+    static const char *const names[LANG_COUNT] = { "English", "Deutsch (CH)", "Français (CH)", "Schwiizerdütsch",
+                                                   "Deutsch (DE)", "Français (FR)" };
+    return names[lang >= 0 && lang < LANG_COUNT ? lang : 0];
+}
+
+// German and French together, each country's first
+static const uint8_t order[LANG_COUNT] = { LANG_EN, LANG_DE_DE, LANG_DE_CH, LANG_GSW, LANG_FR_FR, LANG_FR_CH };
+
+int lang_order(int i)
+{
+    return order[i >= 0 && i < LANG_COUNT ? i : 0];
+}
+
+int lang_index(int lang)
+{
+    for (int i = 0; i < LANG_COUNT; i++)
+        if (order[i] == lang)
+            return i;
+    return 0;
 }
 
 StrId i18n_missing(int lang)
 {
     for (int id = 1; id < S_COUNT; id++)
-        if (tables[lang][id] == NULL)
+        if (tables[lang][id] == NULL && tables[i18n_base(lang)][id] == NULL)
             return (StrId)id;
     return S_NONE;
+}
+
+const char *i18n_own(int lang, StrId id)
+{
+    return lang >= 0 && lang < LANG_COUNT && (unsigned)id < S_COUNT ? tables[lang][id] : NULL;
 }

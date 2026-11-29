@@ -209,6 +209,7 @@ const char *search_reading(const Item *it, int via)
 // ------------------------------------------------------------ tags
 
 // Names of the common tags; any other key shows as itself ("Mood" for mood).
+// One column per own language: the variants use their base (i18n_base).
 static const struct {
     const char *key;
     const char *name[LANG_COUNT], *plural[LANG_COUNT];
@@ -267,7 +268,7 @@ void search_tag_name(int key, char *buf, int size)
     int i = known_tag(key);
     if (i >= 0)
     {
-        snprintf(buf, size, "%s", tag_names[i].name[i18n_lang < LANG_COUNT ? i18n_lang : 0]);
+        snprintf(buf, size, "%s", tag_names[i].name[i18n_base(i18n_lang < LANG_COUNT ? i18n_lang : 0)]);
         return;
     }
     snprintf(buf, size, "%s", lib_key_name(key));
@@ -279,7 +280,7 @@ static void tag_plural(int key, char *buf, int size)
 {
     int i = known_tag(key);
     if (i >= 0)
-        snprintf(buf, size, "%s", tag_names[i].plural[i18n_lang < LANG_COUNT ? i18n_lang : 0]);
+        snprintf(buf, size, "%s", tag_names[i].plural[i18n_base(i18n_lang < LANG_COUNT ? i18n_lang : 0)]);
     else
         search_tag_name(key, buf, size);
 }

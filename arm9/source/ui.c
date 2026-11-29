@@ -3123,17 +3123,7 @@ static const char *set_value(int id)
         return v;
     }
     case SET_TIME_RIGHT: return txt(app.set.show_remaining ? S_LEFT : S_LENGTH);
-    case SET_LANG:
-    {
-        // the name, without what's in brackets if it leaves no room for the
-        // row's label: "Schwiizerdütsch (Aargau)" -> "Schwiizerdütsch"
-        static char v[48];
-        snprintf(v, sizeof(v), "%s", lang_name(app.set.lang));
-        char *br = strstr(v, " (");
-        if (br && font_text_width(v) > LANG_VALUE_W)
-            *br = 0;
-        return v;
-    }
+    case SET_LANG: return lang_short(app.set.lang);     // "Deutsch (CH)": room for "Language"
     case SET_KEYBOARD:
     {
         static const char *const names[KB_LAYOUTS] = { "QWERTY", "QWERTZ", "AZERTY" };
@@ -3559,18 +3549,18 @@ static bool draw_lang(void)
     gfx_fill(B, 0, 0, SCREEN_W, 20, C_PANEL);
     icon(B, 8, 2, ICON_REGIONAL, C_ACC);
     text(B, 30, 2, txt(S_LANGUAGE), C_TEXT);
-    const int ty = (SET_H - 1 - 16) / 2;
+    const int ty = (LANG_ROW_H - 1 - 16) / 2;
     for (int i = 0; i < LANG_COUNT - 1; i++)
-        gfx_fill(B, 8, SET_Y + (i + 1) * SET_H - 1, 240, 1, C_ZEBRA);
+        gfx_fill(B, 8, SET_Y + (i + 1) * LANG_ROW_H - 1, 240, 1, C_ZEBRA);
     if (app.menu_sel >= 0 && app.menu_sel < LANG_COUNT)
-        highlight(0, SET_Y + app.menu_vis, SCREEN_W, SET_H - 1, SET_Y, SET_Y + LANG_COUNT * SET_H, C_SEL);
+        highlight(0, SET_Y + app.menu_vis, SCREEN_W, LANG_ROW_H - 1, SET_Y, SET_Y + LANG_COUNT * LANG_ROW_H, C_SEL);
     for (int i = 0; i < LANG_COUNT; i++)
-        text(B, 30, SET_Y + i * SET_H + ty, lang_name(i), C_TEXT);
+        text(B, 30, SET_Y + i * LANG_ROW_H + ty, lang_name(lang_order(i)), C_TEXT);
     // where it can be changed later
     char where[96];
     snprintf(where, sizeof(where), "%s › %s", txt(S_SETTINGS), txt(S_REGIONAL));
-    centered(B, 148, txt(S_LANG_LATER), C_DIM);
-    centered(B, 164, where, C_DIM);
+    centered(B, 152, txt(S_LANG_LATER), C_DIM);
+    centered(B, 168, where, C_DIM);
     return false;
 }
 

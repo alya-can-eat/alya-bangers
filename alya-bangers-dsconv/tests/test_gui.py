@@ -69,6 +69,21 @@ def test_every_text_in_every_language():
             assert sorted(re.findall(r"{\w*}", v)) == sorted(re.findall(r"{\w*}", gui.TEXTS["en"][k])), (lang, k)
 
 
+def test_swiss_and_native_variants():
+    from PySide6.QtCore import QLocale
+    L, C = QLocale.Language, QLocale.Country
+    assert gui.lang_of(L.German, C.Switzerland) == "de_CH" and gui.lang_of(L.German, C.Germany) == "de"
+    assert gui.lang_of(L.German, C.Austria) == "de" and gui.lang_of(L.German, C.Liechtenstein) == "de_CH"
+    assert gui.lang_of(L.French, C.Switzerland) == "fr_CH" and gui.lang_of(L.French, C.France) == "fr"
+    assert gui.lang_of(L.SwissGerman, C.Switzerland) == "gsw" and gui.lang_of(L.Italian, C.Switzerland) == "en"
+    # Germany's German: ß where the Swiss write ss; France's French: a space before ?
+    for k, v in gui.TEXTS["de"].items():
+        assert "«" not in v and "schliess" not in v.lower() and "grösse" not in v.lower(), k
+    for k, v in gui.TEXTS["fr"].items():
+        assert "?" not in v or " ?" in v, k
+    assert gui.TEXTS["de_CH"]["close"] == "Schliessen" and gui.TEXTS["de"]["close"] == "Schließen"
+
+
 def test_version_label():
     from alya_bangers_dsconv.constants import version_label
     assert version_label("1.1.dev0") == "pre-1.1" and version_label("1.0") == "1.0"
