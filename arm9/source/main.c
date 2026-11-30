@@ -58,6 +58,7 @@ static void music_switch(const char *dir);
 static void launch_start(void);
 static void lang_keys(uint32_t rep, uint32_t down);
 static void lang_tap(int x, int y);
+static void lang_page_open(void);
 
 const char *app_music_root(void)
 {
@@ -1846,8 +1847,8 @@ static void set_change(int id)
         app.set.dither ^= 1;
         eq_set_output(app.set.highcut, app.set.dither);
         break;
-    case SET_LR_LID: app.set.lr_skip_lid ^= 1; break;
     case SET_COVER_BG: app.set.plain_bg ^= 1; break;
+    case SET_LANG: lang_page_open(); return;
     case SET_MUSIC_DIR: pick_open(PICK_MUSIC); return;
     case SET_LAUNCHER: pick_open(PICK_LAUNCHER); return;
     case SET_LAUNCH_BUTTON:
@@ -1986,7 +1987,6 @@ static void choice_choose(int i)
         player_set_volume(replaygain_volume());
         break;
     case SET_TIME_RIGHT: app.set.show_remaining = (uint8_t)i; break;
-    case SET_LANG: app.set.lang = i18n_lang = (uint8_t)lang_order(i); break;
     case SET_KEYBOARD: app.set.keyboard = (uint8_t)i; break;
     case SET_CLOCK: app.set.clock_12h = (uint8_t)i; break;
     case SET_DATE: app.set.date_fmt = (uint8_t)i; break;
@@ -2627,6 +2627,12 @@ static void tap_settings(int x, int y)
             pick_tap(x, y);
         return;
     }
+    if (app.lang_open)
+    {
+        if (app.lang_t == TAB_TICKS)
+            lang_tap(x, y);
+        return;
+    }
     if (y < 20)
     {
         if (x >= 224)
@@ -2727,6 +2733,8 @@ static void set_scroll_to_y(int y)
 // The settings page (or the picker) is in place, not sliding.
 static bool settings_still(void)
 {
+    if (app.lang_open || app.lang_t)
+        return false;               // the language page: no scroll bar
     if (app.picking || app.pick_t)
         return app.picking && app.pick_t == TAB_TICKS;
     return app.page_t == (app.set_page != PAGE_TOP ? TAB_TICKS : 0);
@@ -3116,6 +3124,12 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
                 pick_keys(rep, down);
             return;
         }
+        if (app.lang_open)
+        {
+            if (app.lang_t == TAB_TICKS)
+                lang_keys(rep, down);
+            return;
+        }
         settings_keys(down, rep);
         // the highlighted row stays in sight on a page longer than the screen
         if (app.overlay == OV_SETTINGS && !app.picking && !app.choice_open && app.set_page == page_was
@@ -3389,11 +3403,36 @@ static int firmware_lang(void)
     return LANG_EN;
 }
 
+// Settings › Regional › Language: the first start's page, sliding in like a
+// page; the highlight shows each language until one is chosen (B: as it was).
+static void lang_page_open(void)
+{
+    app.lang_back_sel = app.menu_sel;
+    app.lang_open = true;
+    app.menu_sel = lang_index(app.set.lang);
+    app.menu_vis = app.menu_sel * LANG_ROW_H;
+    redraw = true;
+}
+
+static void lang_page_close(void)
+{
+    app.lang_open = false;
+    i18n_lang = app.set.lang;
+    app.menu_sel = app.lang_back_sel;
+    redraw = true;
+}
+
 static void lang_choose(int lang)
 {
     if (lang < 0 || lang >= LANG_COUNT)
         return;
     app.set.lang = i18n_lang = (uint8_t)lang;
+    if (app.lang_open)
+    {
+        lang_page_close();          // back on Regional, in the new language
+        touch_state();
+        return;
+    }
     app.overlay = OV_NONE;
     save_now();                     // asked once: from now on state.bin is there
     redraw = true;
@@ -3401,6 +3440,11 @@ static void lang_choose(int lang)
 
 static void lang_keys(uint32_t rep, uint32_t down)
 {
+    if (app.lang_open && (down & (KEY_B | KEY_LEFT)))
+    {
+        lang_page_close();
+        return;
+    }
     // menu_sel: the row, as listed (lang_order)
     if (rep & KEY_UP) app.menu_sel = app.menu_sel <= 0 ? LANG_COUNT - 1 : app.menu_sel - 1;
     if (rep & KEY_DOWN) app.menu_sel = app.menu_sel + 1 >= LANG_COUNT ? 0 : app.menu_sel + 1;
@@ -3412,7 +3456,17 @@ static void lang_keys(uint32_t rep, uint32_t down)
 
 static void lang_tap(int x, int y)
 {
-    (void)x;
+    if (app.lang_open && y < 20)
+    {
+        if (x >= 224)
+        {
+            i18n_lang = app.set.lang;   // ×: out of the settings, nothing chosen
+            app.overlay = OV_NONE;
+        }
+        else if (x < 112)
+            lang_page_close();          // ‹
+        return;
+    }
     if (y >= SET_Y && y < SET_Y + LANG_COUNT * LANG_ROW_H)
         lang_choose(lang_order((y - SET_Y) / LANG_ROW_H));
 }
@@ -3796,6 +3850,19 @@ static void app_tick(void)
         app.pick_t = app.pick_t < 0 ? 0 : (app.pick_t > TAB_TICKS ? TAB_TICKS : app.pick_t);
         redraw = true;
     }
+    // the language page the same way
+    if (app.ov_vis != OV_SETTINGS && (app.lang_open || app.lang_t))
+    {
+        app.lang_open = false, app.lang_t = 0;
+        i18n_lang = app.set.lang;
+    }
+    int lang_target = app.lang_open ? TAB_TICKS : 0;
+    if (app.lang_t != lang_target)
+    {
+        app.lang_t += app.lang_t < lang_target ? (int)elapsed : -(int)elapsed;
+        app.lang_t = app.lang_t < 0 ? 0 : (app.lang_t > TAB_TICKS ? TAB_TICKS : app.lang_t);
+        redraw = true;
+    }
     if (!app.picking && app.pick_t == 0 && app.pick)
     {
         free(app.pick);
@@ -3927,7 +3994,7 @@ static void app_tick(void)
     Dropdown ddm;
     bool dd_on = ddk != DD_NONE && ui_dropdown(ddk, &ddm);
     int menu_target = dd_on ? (app.menu_sel - (ddm.scroll ? *ddm.scroll : 0)) * DD_ROW
-                      : app.ov_vis == OV_LANG ? app.menu_sel * LANG_ROW_H
+                      : app.ov_vis == OV_LANG || (app.ov_vis == OV_SETTINGS && app.lang_open) ? app.menu_sel * LANG_ROW_H
                       : app.ov_vis == OV_SETTINGS && app.picking ? app.menu_sel * SET_H
                       : app.ov_vis == OV_SETTINGS
                       ? (app.menu_sel >= 0 && app.menu_sel < ui_set_count(app.set_page)
@@ -3935,9 +4002,11 @@ static void app_tick(void)
                       : (app.ov_vis == OV_FILTER ? (app.menu_sel - *fpage_scroll()) * 16 : app.menu_sel * 16);
     static int fpage_was = -1;
     static bool picking_was;
+    static bool lang_was;
     bool page_changed = app.set_page != page_was || app.fpage != fpage_was || app.picking != picking_was
-                        || ddk != dd_was;
+                        || ddk != dd_was || app.lang_open != lang_was;
     dd_was = ddk;
+    lang_was = app.lang_open;
     page_was = app.set_page;
     fpage_was = app.fpage;
     picking_was = app.picking;

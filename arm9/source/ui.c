@@ -2664,7 +2664,7 @@ static bool draw_player_area(void)
     // Hold: L/R locked while the lid is closed (lit when it is)
     bool hold = !app.set.lr_skip_lid;
     lit_box((HOLD_X0 + HOLD_X1) / 2 + 2, 148, 28, 24, BTN_HOLD);
-    icon(B, (HOLD_X0 + HOLD_X1) / 2 - 6, 140, hold ? 0x1F512 : 0x1F513, hold ? C_ACC : C_DIM);
+    icon(B, (HOLD_X0 + HOLD_X1) / 2 - 6, 140, hold ? ICON_HOLD_ON : ICON_HOLD_OFF, hold ? C_ACC : C_DIM);
     lit_box(236, 148, 28, 24, BTN_QUEUE);
     icon(B, 228, 140, 0x2630, C_TEXT);
     pill(128, 140, 0x2B9D, lit(BTN_UP));
@@ -3023,7 +3023,6 @@ static const SetItem items_playback[] = {
     { S_REPLAYGAIN, SI_VALUE, SET_RG, 0 },
     { S_PLAY_AT_START, SI_TOGGLE, SET_AUTOPLAY, 0 },
     { S_PAUSE_LID, SI_TOGGLE, SET_PAUSE_LID, 0 },
-    { S_LR_LID, SI_TOGGLE, SET_LR_LID, 0 },
     { S_BATT_SOUND, SI_TOGGLE, SET_BATT, 0 },
 };
 static const SetItem items_sound[] = {
@@ -3169,7 +3168,6 @@ static bool set_on(int id)
     case SET_SCROLL_ALL: return app.set.scroll_all;
     case SET_CASE: return app.set.case_sensitive;
     case SET_PAUSE_LID: return app.set.pause_on_lid;
-    case SET_LR_LID: return app.set.lr_skip_lid;
     case SET_COVER_BG: return !app.set.plain_bg;
     case SET_SHUFFLE_W: return app.set.shuffle_weighted;
     case SET_AUTOPLAY: return app.set.play_at_start;
@@ -3189,7 +3187,6 @@ int ui_choice_count(int id)
     {
     case SET_RG: return RG_MODES;
     case SET_TIME_RIGHT: return 2;
-    case SET_LANG: return LANG_COUNT;
     case SET_KEYBOARD: return KB_LAYOUTS;
     case SET_CLOCK: return 2;
     case SET_DATE: return DATE_FORMATS;
@@ -3204,7 +3201,6 @@ const char *ui_choice_name(int id, int i)
     {
     case SET_RG: return txt(rg[i]);
     case SET_TIME_RIGHT: return txt(i ? S_LEFT : S_LENGTH);
-    case SET_LANG: return lang_name(lang_order(i));     // each in its own language, in full
     case SET_KEYBOARD: return kb_names[i];
     case SET_CLOCK: return i ? "12 h" : "24 h";
     case SET_DATE:
@@ -3227,7 +3223,6 @@ int ui_choice_cur(int id)
     {
     case SET_RG: return app.set.rg_mode;
     case SET_TIME_RIGHT: return app.set.show_remaining;
-    case SET_LANG: return lang_index(app.set.lang);
     case SET_KEYBOARD: return app.set.keyboard < KB_LAYOUTS ? app.set.keyboard : 0;
     case SET_CLOCK: return app.set.clock_12h;
     case SET_DATE: return app.set.date_fmt;
@@ -3571,6 +3566,8 @@ static void push_left(int dx)
         memmove(B->px + y * SCREEN_W, B->px + y * SCREEN_W + (SCREEN_W - dx), dx * 2);
 }
 
+static void lang_page(int dx, bool settings);
+
 static bool draw_settings(void)
 {
     // a page pushes the top page out to the left (and back), the picker that page
@@ -3578,10 +3575,17 @@ static bool draw_settings(void)
     int dx = SCREEN_W - SCREEN_W * q / 256;
     int qp = ease_out(clamp256(app.pick_t * 256 / TAB_TICKS));
     int px = SCREEN_W - SCREEN_W * qp / 256;
+    int ql = ease_out(clamp256(app.lang_t * 256 / TAB_TICKS));
+    int lx = SCREEN_W - SCREEN_W * ql / 256;
     bool anim = false;
     if (px == 0)
     {
         pick_page(0, true);
+        return draw_toast(SETTINGS_TOAST);
+    }
+    if (lx == 0)
+    {
+        lang_page(0, true);             // Language: the first start's page
         return draw_toast(SETTINGS_TOAST);
     }
     if (dx > 0)
@@ -3592,7 +3596,8 @@ static bool draw_settings(void)
     }
     if (dx < SCREEN_W)
     {
-        anim |= settings_page(app.set_shown, dx, app.set_page != PAGE_TOP && !app.picking && !app.choice_open);
+        anim |= settings_page(app.set_shown, dx,
+                              app.set_page != PAGE_TOP && !app.picking && !app.choice_open && !app.lang_open);
         if (app.set_shown == app.set_page)
             dd_rising(DD_CHOICE, dx, app.choice_t);     // a setting's choices, under its row
         anim |= app.choice_t > 0 && app.choice_t < OV_TICKS;
@@ -3603,31 +3608,60 @@ static bool draw_settings(void)
         pick_page(px, app.picking);
         anim = true;
     }
+    if (lx < SCREEN_W)
+    {
+        push_left(lx);
+        lang_page(lx, true);
+        anim = true;
+    }
     anim |= draw_toast(SETTINGS_TOAST);     // what a setting has to say (no music there, …)
     return anim || (app.page_t > 0 && app.page_t < TAB_TICKS);
 }
 
 // The first start: which language. Each in its own language; the header and
 // the hint are in the highlighted one, so it reads as it will be.
+// From the settings (Regional › Language) the same page, sliding in at dx like
+// the others: ‹ and × in its header, no hint.
+static void lang_page(int dx, bool settings)
+{
+    gfx_clip(B, dx < 0 ? 0 : dx, 0, SCREEN_W, SCREEN_H);
+    gfx_fill(B, dx, 0, SCREEN_W, SCREEN_H, C_BG);
+    gfx_fill(B, dx, 0, SCREEN_W, 20, C_PANEL);
+    int hx = settings ? 18 : 8;
+    if (settings)
+    {
+        text(B, dx + 6, 2, "‹", C_TEXT);
+        text(B, dx + 236, 2, "×", C_TEXT);
+    }
+    icon(B, dx + hx, 2, ICON_REGIONAL, C_ACC);
+    text(B, dx + hx + 20, 2, txt(S_LANGUAGE), C_TEXT);
+    const int ty = (LANG_ROW_H - 1 - 16) / 2;
+    for (int i = 0; i < LANG_COUNT - 1; i++)
+        gfx_fill(B, dx + 8, SET_Y + (i + 1) * LANG_ROW_H - 1, 240, 1, C_ZEBRA);
+    if (app.menu_sel >= 0 && app.menu_sel < LANG_COUNT)
+        highlight(dx, SET_Y + app.menu_vis, SCREEN_W, LANG_ROW_H - 1, SET_Y, SET_Y + LANG_COUNT * LANG_ROW_H, C_SEL);
+    for (int i = 0; i < LANG_COUNT; i++)
+    {
+        int y = SET_Y + i * LANG_ROW_H + ty;
+        text(B, dx + 30, y, lang_name(lang_order(i)), C_TEXT);
+        if (settings && lang_order(i) == app.set.lang)
+            icon(B, dx + 8, y, 0x25CF, C_ACC);     // ● the one in use
+    }
+    if (!settings)
+    {
+        // where it can be changed later
+        char where[96];
+        snprintf(where, sizeof(where), "%s › %s", txt(S_SETTINGS), txt(S_REGIONAL));
+        centered(B, 152, txt(S_LANG_LATER), C_DIM);     // (only at dx 0)
+        centered(B, 168, where, C_DIM);
+    }
+    gfx_unclip(B);
+}
+
 static bool draw_lang(void)
 {
     gfx_unclip(B);
-    gfx_fill(B, 0, 0, SCREEN_W, SCREEN_H, C_BG);
-    gfx_fill(B, 0, 0, SCREEN_W, 20, C_PANEL);
-    icon(B, 8, 2, ICON_REGIONAL, C_ACC);
-    text(B, 30, 2, txt(S_LANGUAGE), C_TEXT);
-    const int ty = (LANG_ROW_H - 1 - 16) / 2;
-    for (int i = 0; i < LANG_COUNT - 1; i++)
-        gfx_fill(B, 8, SET_Y + (i + 1) * LANG_ROW_H - 1, 240, 1, C_ZEBRA);
-    if (app.menu_sel >= 0 && app.menu_sel < LANG_COUNT)
-        highlight(0, SET_Y + app.menu_vis, SCREEN_W, LANG_ROW_H - 1, SET_Y, SET_Y + LANG_COUNT * LANG_ROW_H, C_SEL);
-    for (int i = 0; i < LANG_COUNT; i++)
-        text(B, 30, SET_Y + i * LANG_ROW_H + ty, lang_name(lang_order(i)), C_TEXT);
-    // where it can be changed later
-    char where[96];
-    snprintf(where, sizeof(where), "%s › %s", txt(S_SETTINGS), txt(S_REGIONAL));
-    centered(B, 152, txt(S_LANG_LATER), C_DIM);
-    centered(B, 168, where, C_DIM);
+    lang_page(0, false);
     return false;
 }
 

@@ -200,6 +200,15 @@ static void check(bool ok, const char *what)
         printf("ok:   %s\n", what);
 }
 
+// Settings › Regional (showing) › Language: the first start's page; a language on it.
+static void lang_pick(int lang)
+{
+    tap(100, SET_Y + 0 * SET_H + 10);
+    run(TAB_TICKS + 2);
+    tap(100, SET_Y + lang_index(lang) * LANG_ROW_H + 10);
+    run(TAB_TICKS + 2);
+}
+
 // A setting with choices: its row tapped, they open under it; then one of them.
 static void set_choose(int row, int option)
 {
@@ -1633,6 +1642,12 @@ int main(int argc, char **argv)
         run(LID_IN + 2);
         tap((HOLD_X0 + HOLD_X1) / 2, 148);
         check(app.set.lr_skip_lid && strcmp(app.toast, txt(S_LR_LID)) == 0, "Hold again: L/R change songs again");
+        {
+            bool row = false;
+            for (int i = 0; i < ui_set_count(PAGE_PLAYBACK); i++)
+                row |= ui_set_item(PAGE_PLAYBACK, i)->label == S_LR_LID;
+            check(!row, "Hold is in the player only, not in Settings › Playback");
+        }
         sim_set_keys(KEY_LID, KEY_LID);
         vblank_count++;
         app_tick();
@@ -2788,26 +2803,38 @@ int main(int argc, char **argv)
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);
         run(20);
+        // Language: the first start's page slides in, the one in use highlighted
         tap(100, SET_Y + 0 * SET_H + 10);
-        run(OV_TICKS);
-        {
-            Dropdown d;
-            check(app.choice_open && ui_dropdown(DD_CHOICE, &d) && d.n == LANG_COUNT && d.y0 == SET_Y + SET_H,
-                  "Language: the languages under it, each in its own language");
-        }
-        shot("20_language_choices");
-        {
-            Dropdown d;
-            ui_dropdown(DD_CHOICE, &d);
-            tap(d.x0 + 40, d.y0 + 20 + lang_index(LANG_DE_DE) * DD_ROW + 8);
-            run(OV_TICKS);
-        }
+        check(app.lang_open && !app.choice_open && app.lang_t < TAB_TICKS && app.menu_sel == lang_index(LANG_EN),
+              "Language: the page of languages slides in, English highlighted");
+        run(TAB_TICKS / 2);
+        shot("20_language_sliding");
+        run(TAB_TICKS);
+        shot("20_language_page");
+        press(KEY_DOWN);
+        check(app.set.lang == LANG_EN && i18n_lang == LANG_DE_DE && strcmp(txt(S_LANGUAGE), "Sprache") == 0,
+              "Down: the page reads in German, nothing chosen yet");
+        press(KEY_B);
+        check(!app.lang_open && app.set.lang == LANG_EN && i18n_lang == LANG_EN && app.overlay == OV_SETTINGS
+              && app.set_page == PAGE_REGIONAL, "B: back on Regional, still English");
+        run(TAB_TICKS + 2);
+        tap(100, SET_Y + 0 * SET_H + 10);
+        run(TAB_TICKS + 2);
+        tap(20, 8);
+        check(!app.lang_open && app.set.lang == LANG_EN, "‹: back too");
+        run(TAB_TICKS + 2);
+        tap(100, SET_Y + 0 * SET_H + 10);
+        run(TAB_TICKS + 2);
+        tap(100, SET_Y + lang_index(LANG_DE_DE) * LANG_ROW_H + 10);
+        check(!app.lang_open && app.overlay == OV_SETTINGS && app.set_page == PAGE_REGIONAL,
+              "a tap on a language: chosen, back on Regional");
+        run(TAB_TICKS + 2);
         // the languages in turn, as listed: German first as in Germany, then the Swiss
         check(app.set.lang == LANG_DE_DE && strcmp(txt(S_SETTINGS), "Einstellungen") == 0
               && strcmp(txt(S_CASE), "Groß/klein beachten") == 0, "tap Language: Deutsch (Deutschland)");
         run(4);
         shot("20_dede_regional");
-        set_choose(0, lang_index(LANG_DE_CH));
+        lang_pick(LANG_DE_CH);
         check(app.set.lang == LANG_DE_CH && strcmp(txt(S_CASE), "Gross/klein beachten") == 0, "Deutsch (Schweiz)");
         shot("20_de_regional");
         press(KEY_B);
@@ -2878,7 +2905,7 @@ int main(int argc, char **argv)
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);
         run(20);
-        set_choose(0, lang_index(LANG_GSW));
+        lang_pick(LANG_GSW);
         check(app.set.lang == LANG_GSW && strcmp(txt(S_SETTINGS), "Iistellige") == 0, "Schwiizerdütsch");
         run(4);
         shot("20_gsw_regional");
@@ -2905,12 +2932,12 @@ int main(int argc, char **argv)
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);
         run(20);
-        set_choose(0, lang_index(LANG_FR_FR));
+        lang_pick(LANG_FR_FR);
         check(app.set.lang == LANG_FR_FR && strcmp(txt(S_SETTINGS), "Réglages") == 0
               && strcmp(txt(S_DLDI), "Pilote DLDI correct ?") == 0, "Français (France)");
         run(4);
         shot("20_frfr_regional");
-        set_choose(0, lang_index(LANG_FR_CH));
+        lang_pick(LANG_FR_CH);
         check(app.set.lang == LANG_FR_CH && strcmp(txt(S_DLDI), "Pilote DLDI correct?") == 0, "Français (Suisse)");
         run(4);
         shot("20_fr_regional");
@@ -2936,7 +2963,7 @@ int main(int argc, char **argv)
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);
         run(20);
-        set_choose(0, lang_index(LANG_EN));
+        lang_pick(LANG_EN);
         check(app.set.lang == LANG_EN && strcmp(txt(S_SETTINGS), "Settings") == 0, "and back to English");
         press(KEY_B);
         run(20);

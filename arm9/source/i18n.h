@@ -66,7 +66,7 @@ typedef enum {
     S_SPACE, S_INPUT, S_IM_LATIN, S_IM_JAPANESE, S_IM_PINYIN, S_IM_CYRILLIC,
     // can't start
     S_PRESS_START, S_NO_SD, S_DLDI,
-    // the player's Hold button (🔒): L/R with the lid closed
+    // the player's Hold button: L/R locked while the lid is closed (unlocked: S_LR_LID)
     S_LR_HOLD,
     S_COUNT
 } StrId;

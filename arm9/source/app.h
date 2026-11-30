@@ -170,7 +170,7 @@ enum { PAGE_TOP, PAGE_PLAYBACK, PAGE_SOUND, PAGE_BROWSING, PAGE_PLAYER, PAGE_THE
        PAGE_ABOUT, PAGE_MISC, PAGE_COUNT };
 int ui_set_scroll(int page);        // a settings page scrolled: pixels
 int ui_set_max_scroll(int page);
-enum { SET_SCROLL_ALL, SET_CASE, SET_PAUSE_LID, SET_LR_LID, SET_RG, SET_TIME_RIGHT, SET_COVER_BG,
+enum { SET_SCROLL_ALL, SET_CASE, SET_PAUSE_LID, SET_RG, SET_TIME_RIGHT, SET_COVER_BG,
        SET_SHUFFLE_W, SET_LANG, SET_KEYBOARD, SET_AUTOPLAY, SET_HIGHCUT, SET_DITHER, SET_CLOCK, SET_DATE,
        SET_BATT, SET_MUSIC_DIR, SET_LAUNCHER, SET_LAUNCH_BUTTON, SET_LAUNCH_HOLD };
 // switch, value (tap: the next one), › another page, a slider (a taller row)
@@ -193,6 +193,8 @@ typedef struct {
 #define ICON_REGIONAL 0x1F310       // 🌐, also Language
 #define ICON_ABOUT    0x24D8        // ⓘ
 #define ICON_MISC     0x1F527       // 🔧
+#define ICON_HOLD_ON  0xE008        // the player's Hold: a lock, L R in it (builtin_font.c)
+#define ICON_HOLD_OFF 0xE009        // the same, open
 #define ICON_LAUNCH   0x1F680       // 🚀 the launcher (Misc, the settings' header)
 #define LAUNCH_X      208           // 🚀 in the settings' header (left of ×)
 #define ICON_KEYBOARD 0x1F5AE       // 🖮
@@ -311,6 +313,9 @@ typedef struct {
     int choice_t;               // it rises: 0 .. OV_TICKS
     int choice_back_sel;        // the row highlighted before
     bool dd_bar_drag;           // a dropdown's scroll bar under the stylus
+    bool lang_open;             // Settings › Regional › Language: the first start's page of languages
+    int lang_t;                 // it slides in: 0 .. TAB_TICKS
+    int lang_back_sel;          // the row highlighted before
     bool album_queue;           // the queue is one album
 
     uint32_t frame;             // time in 1/30 s (scrolling text, the record)

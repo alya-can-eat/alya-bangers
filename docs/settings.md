@@ -40,10 +40,11 @@ The very first start asks for the language, with the DS's own one highlighted (G
 ## Details:
 
 - Settings (⋮): the pages slide in from the right. ‹, B or Left go back, A or Right open one. A page longer than the screen gets a scroll bar on the right, like the lists; the D-pad keeps the highlight in sight.
-- A setting with a few choices (ReplayGain, time on the right, language, keyboard, time, date) opens them in a list under its row, like the other menus; the one in use is marked ●. Tap one, or Up / Down and A; B or a tap beside it closes it.
+- A setting with a few choices (ReplayGain, time on the right, keyboard, time, date) opens them in a list under its row, like the other menus; the one in use is marked ●. Tap one, or Up / Down and A; B or a tap beside it closes it.
+- Language opens the page of the very first start instead, sliding in like a page: the highlight shows each language before you choose it, ● marks the one in use, B or ‹ go back without changing it.
 - The globe (🌐) leads to Regional, then Language.
 - Pages:
-  - Playback: ReplayGain, play on launch, pause when the lid closes, L/R skip with the lid closed, low battery sound
+  - Playback: ReplayGain, play on launch, pause when the lid closes, low battery sound (L/R with the lid closed: hold, in the player)
     - Low battery sound (on by default): when the battery gets low (the red LED), a short two-note chime plays over the music, then again every 5 minutes while it stays low. Not on the charger. A toast says it too, and 🪫 shows next to the date. Paused, the chime waits until the music plays again. Turning the setting on plays it once, so you know it.
   - Sound: for the harsh sound very high parts (cymbals, hi-hats) can get on the DS. Both off by default, try what helps with your headphones.
     - High cut: a steep filter on the very highs. The slider's right end is off, the further left the lower it cuts (15.5 down to 12.0 kHz). The line under it says below what nothing gets mirrored.

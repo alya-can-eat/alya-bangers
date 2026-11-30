@@ -116,7 +116,7 @@ static const char *const en[S_COUNT] = {
     [S_REPLAYGAIN] = "ReplayGain",
     [S_PLAY_AT_START] = "Play on launch",
     [S_PAUSE_LID] = "Pause when lid closes",
-    [S_LR_LID] = "L/R skip, lid closed",
+    [S_LR_LID] = "L/R skip when lid closed",
     [S_CASE] = "Case-sensitive names",
     [S_SCROLL_ALL] = "Scroll all long rows",
     [S_TIME_RIGHT] = "Time on the right",
@@ -221,7 +221,7 @@ static const char *const en[S_COUNT] = {
     [S_PRESS_START] = "Press START to exit",
     [S_NO_SD] = "Can't read the SD card.",
     [S_DLDI] = "Is the DLDI driver OK?",
-    [S_LR_HOLD] = "L/R locked, lid closed",
+    [S_LR_HOLD] = "L/R locked when lid closed",
 };
 
 // German as written in Switzerland: ss, never ß; «».
@@ -329,7 +329,7 @@ static const char *const de[S_COUNT] = {
     [S_REPLAYGAIN] = "ReplayGain",
     [S_PLAY_AT_START] = "Beim Starten abspielen",
     [S_PAUSE_LID] = "Pause beim Zuklappen",
-    [S_LR_LID] = "L/R wechselt, zugeklappt",
+    [S_LR_LID] = "Zugeklappt: L/R wechselt",
     [S_CASE] = "Gross/klein beachten",
     [S_SCROLL_ALL] = "Alle Zeilen scrollen",
     [S_TIME_RIGHT] = "Zeit rechts",
@@ -434,7 +434,7 @@ static const char *const de[S_COUNT] = {
     [S_PRESS_START] = "Mit START beenden",
     [S_NO_SD] = "SD-Karte nicht lesbar.",
     [S_DLDI] = "Ist der DLDI-Treiber OK?",
-    [S_LR_HOLD] = "L/R gesperrt, zugeklappt",
+    [S_LR_HOLD] = "Zugeklappt: L/R gesperrt",
 };
 
 // French as written in Switzerland: tu, like the German du; «» without spaces
@@ -543,7 +543,7 @@ static const char *const fr[S_COUNT] = {
     [S_REPLAYGAIN] = "ReplayGain",
     [S_PLAY_AT_START] = "Lire au démarrage",
     [S_PAUSE_LID] = "Pause à la fermeture",
-    [S_LR_LID] = "L/R saute, fermée",
+    [S_LR_LID] = "L/R actifs si fermée",
     [S_CASE] = "Respecter la casse",
     [S_SCROLL_ALL] = "Défilement partout",
     [S_TIME_RIGHT] = "Temps à droite",
@@ -648,7 +648,7 @@ static const char *const fr[S_COUNT] = {
     [S_PRESS_START] = "START pour quitter",
     [S_NO_SD] = "Carte SD illisible.",
     [S_DLDI] = "Pilote DLDI correct?",
-    [S_LR_HOLD] = "L/R bloqués, fermée",
+    [S_LR_HOLD] = "L/R bloqués si fermée",
 };
 
 // Swiss German, as spoken in the Aargau: Alya's translation.
@@ -761,7 +761,7 @@ static const char *const gsw[S_COUNT] = {
     [S_REPLAYGAIN] = "ReplayGain",
     [S_PLAY_AT_START] = "Bim Start abspille",
     [S_PAUSE_LID] = "Bim Zueklappe pausiere",
-    [S_LR_LID] = "L/R wächselt, zueklappt",
+    [S_LR_LID] = "Zueklappt: L/R wächselt",
     [S_CASE] = "Gross/chlii beachte",
     [S_SCROLL_ALL] = "Alli Ziile scrolle",
     [S_TIME_RIGHT] = "Ziit rächts",
@@ -866,7 +866,7 @@ static const char *const gsw[S_COUNT] = {
     [S_PRESS_START] = "Mit START beände",
     [S_NO_SD] = "SD-Charte ned läsbar.",
     [S_DLDI] = "Isch de DLDI-Triiber OK?",
-    [S_LR_HOLD] = "L/R gsperrt, zueklappt",
+    [S_LR_HOLD] = "Zueklappt: L/R gsperrt",
 };
 
 // German as in Germany: ß, „“. Only what differs from the Swiss German
