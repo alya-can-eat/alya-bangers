@@ -1551,6 +1551,12 @@ int main(int argc, char **argv)
     shot("14_scrolldrag");
     release();
 
+    // ---- brightness: the DS's own at the start (set in its menu), the app's only if it can't say
+    start_backlight(3);
+    check(app.set.brightness == 3 && sim_backlight == 3, "starting: the brightness the DS was at");
+    start_backlight(0);
+    check(app.set.brightness == 3 && sim_backlight == 3, "the DS can't say (not a DS Lite): the one set last");
+    start_backlight(5);
     // ---- brightness cycles 5 -> 2
     tap(208, BAR_Y + 14);
     check(sim_backlight == 2, "brightness cycles to the lowest level");

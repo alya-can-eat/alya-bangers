@@ -40,6 +40,7 @@ void sim_set_keys(uint32_t down, uint32_t held);
 // Stylus position for the next touchRead() (KEY_TOUCH goes in the held keys).
 void sim_set_touch(int x, int y);
 extern int sim_backlight;
+extern int sim_start_backlight;     // what the ARM7 says the DS was at (0: can't say)
 
 // Pico Loader on the card (boot_ready), the .nds boot_nds was asked to start.
 extern bool sim_pico;

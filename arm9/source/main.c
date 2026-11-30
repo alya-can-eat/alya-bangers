@@ -22,6 +22,7 @@
 #include "eq.h"
 #include "eqprof.h"
 #include "font.h"
+#include "ipc.h"
 #include "keyboard.h"
 #include "player.h"
 #include "playlist.h"
@@ -3385,6 +3386,30 @@ static void launch_tick(uint32_t elapsed)
     redraw = true;
 }
 
+// ---- the brightness: the DS's own, as it was in its menu
+
+// What the ARM7 found the DS at (2..5), 0 if it can't say (not a DS Lite).
+static int ds_backlight(void)
+{
+#ifdef ARM9
+    for (int i = 0; i < 10 && !fifoCheckValue32(FIFO_START_BACKLIGHT); i++)
+        swiWaitForVBlank();         // it says so at its start
+    return fifoCheckValue32(FIFO_START_BACKLIGHT) ? (int)fifoGetValue32(FIFO_START_BACKLIGHT) : 0;
+#else
+    extern int sim_start_backlight;     // hostsim.c
+    return sim_start_backlight;
+#endif
+}
+
+// Carried over: the brightness set in the DS's menu; the one last set here
+// only if the DS can't say. The button changes it while the app runs.
+static void start_backlight(int ds_level)
+{
+    if (ds_level >= 2 && ds_level <= 5)
+        app.set.brightness = (uint8_t)ds_level;
+    systemSetBacklightLevel(app.set.brightness);
+}
+
 // ---- the first start: which language (each in its own; the DS's own
 // language, from its settings, highlighted)
 
@@ -3649,7 +3674,7 @@ static void app_init(void)
     ui_init();
     restore();
     apply_weighting();
-    systemSetBacklightLevel(app.set.brightness);
+    start_backlight(ds_backlight());
     show_tab(TAB_ARTIST);
     if (first_start)
     {

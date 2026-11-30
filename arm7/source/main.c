@@ -214,6 +214,11 @@ static void vblank_handler(void)
 
 int main(int argc, char *argv[])
 {
+    // The brightness the DS was at (set in its menu), before anything here
+    // changes it: on a DS Lite its power chip's register 4, levels 0..3.
+    uint8_t bl = readPowerManagement(PM_BACKLIGHT_LEVEL);
+    uint32_t start_backlight = !isDSiMode() && (bl & 0xF0) ? 2 + (bl & 3) : 0;
+
     enableSound();
     readUserSettings();
     ledBlink(LED_ALWAYS_ON);
@@ -222,6 +227,7 @@ int main(int argc, char *argv[])
     irqInit();
     fifoInit();
     installSystemFIFO(); // power, backlight, sleep, storage
+    fifoSendValue32(FIFO_START_BACKLIGHT, start_backlight);
 
     // Keeps time() on the ARM9 up to date (the clock in the header). Timer 3;
     // the stream uses timer 1.

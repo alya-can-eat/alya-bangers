@@ -94,6 +94,7 @@ void sim_set_keys(uint32_t down, uint32_t held) { keys_down = down; keys_held = 
 void sim_set_touch(int x, int y) { touch_x = x; touch_y = y; }
 void touchRead(touchPosition *t) { t->px = touch_x; t->py = touch_y; }
 int sim_backlight = -1;
+int sim_start_backlight = 5;
 u32 sim_battery = BATTERY_LEVEL_DS_HIGH;
 
 // Pico Loader (arm9 boot.c): there or not; starting an .nds only notes which

@@ -14,6 +14,9 @@
 #define FIFO_STREAM_CMD     FIFO_USER_01
 // ARM7 -> ARM9: 32-bit events (see STREAM_EVT_*).
 #define FIFO_STREAM_EVENT   FIFO_USER_02
+// ARM7 -> ARM9, once at the start: the brightness the DS was at (a DS Lite's
+// level as systemSetBacklightLevel counts it, 2..5; 0: it can't say).
+#define FIFO_START_BACKLIGHT FIFO_USER_03
 
 typedef enum {
     STREAM_CMD_START  = 1, // start both channels and the block timer

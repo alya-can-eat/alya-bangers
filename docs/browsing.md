@@ -40,7 +40,7 @@ Find your music by artist, album, song title or folder.
 - Tabs:
   - The tabs then show what you picked. Tap the name to go back to that list, the small × clears it.
   - Lists slide sideways when you switch tabs or open something, and the highlight glides from row to row.
-- Brightness has 4 levels.
+- Brightness has 4 levels. It starts as it was set in the DS's menu (a DS Lite says so; another DS: as it was last set here).
 - The add-to-queue button: turn it on, then tapping rows adds them. (An artist or album adds all of its songs.)
 - Artists that only differ in case ("KIVARA", "Kivara") are one artist. You can change that in the settings.
 - Several artists (several values in the artist tag, like Quod Libet writes them):
