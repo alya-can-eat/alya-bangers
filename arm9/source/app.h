@@ -126,7 +126,7 @@ typedef enum { SA_NONE, SA_FORWARD, SA_BACK, SA_JUMP, SA_PUT, SA_LIFT } SongAnim
 // Buttons that light up when tapped.
 enum { BTN_NONE, BTN_PLAY, BTN_NEXT, BTN_ADD, BTN_DOWN, BTN_SORT, BTN_BRIGHT, BTN_SETTINGS,
        BTN_SHUFFLE, BTN_PREV, BTN_PPLAY, BTN_PNEXT, BTN_REPEAT, BTN_INFO, BTN_UP, BTN_QUEUE, BTN_EQ,
-       BTN_EQ_SAVE, BTN_EQ_DELETE };
+       BTN_EQ_SAVE, BTN_EQ_DELETE, BTN_HOLD };
 
 typedef enum { TAB_ARTIST, TAB_ALBUM, TAB_TITLE, TAB_FOLDER, TAB_SEARCH, TAB_COUNT } Tab;
 typedef enum { OV_NONE, OV_SORT, OV_ROWMENU, OV_SETTINGS, OV_INFO, OV_QUEUE, OV_FILTER, OV_IM, OV_EQ,
@@ -152,6 +152,8 @@ int app_row_count(int i);               // rows of the row menu for item i
 #define PL_FOLDERS  -1
 #define PL_LIST     -2
 // "Add to playlist": rising from behind the bar
+#define HOLD_X0     190             // the player: Hold (🔒), left of the queue
+#define HOLD_X1     222
 #define PLADD_ROWS  6
 #define PLADD_H     (20 + 16 * PLADD_ROWS + 4)
 #define PLADD_X0    40
@@ -303,8 +305,12 @@ typedef struct {
     bool pride_open;            // the list of pride flags is open (it rises like the presets)
     int pride_t;                // 0 .. OV_TICKS
     int pride_scroll;           // its first row shown
-    bool pride_bar_drag;        // its scroll bar under the stylus
     int presets_t;              // it rises out of its button: 0 .. OV_TICKS
+    bool choice_open;           // settings: a setting's choices (a dropdown under its row)
+    int choice_row;             // which row's (on the page showing)
+    int choice_t;               // it rises: 0 .. OV_TICKS
+    int choice_back_sel;        // the row highlighted before
+    bool dd_bar_drag;           // a dropdown's scroll bar under the stylus
     bool album_queue;           // the queue is one album
 
     uint32_t frame;             // time in 1/30 s (scrolling text, the record)
@@ -388,8 +394,37 @@ const char *ui_sort_option(int slot, int i);
 // Row menu box position for an item row (y of its top edge).
 int ui_rowmenu_y(int row_y);
 
+// Dropdowns: every menu is one. A title, then rows of DD_ROW px under it;
+// more options than rows: a scroll bar on the right. ui_dropdown says where a
+// kind's is and what it holds; the input is in main.c (dd_…).
+typedef enum { DD_NONE, DD_SORT, DD_ROWMENU, DD_PL_ADD, DD_IM, DD_PRESETS, DD_PRIDE, DD_CHOICE } DdKind;
+#define DD_ROW      16
+#define DD_H(rows)  (20 + DD_ROW * (rows) + 4)
+#define DD_BAR_W    13              // the scroll bar's column, at the right edge
+typedef struct {
+    DdKind kind;
+    int x0, x1, y0;         // the box (y0: its top edge)
+    int rows, n;            // rows it shows, options
+    int from;               // it rises from behind this line (and is cut there)
+    int *scroll;            // the first option shown (NULL: they all fit)
+    bool fixed;             // fixed colours (Presets, Pride: findable whatever the theme)
+} Dropdown;
+bool ui_dropdown(DdKind kind, Dropdown *d);
+// At x, y: an option, DD_AT_BAR (its scroll bar), DD_AT_BOX (the title, an
+// empty row), DD_AT_OUT (beside it).
+enum { DD_AT_OUT = -3, DD_AT_BAR = -2, DD_AT_BOX = -1 };
+int ui_dd_at(const Dropdown *d, int x, int y);
+// A setting's choices (0: it has none, a picker or a toggle), their names,
+// the one it is.
+int ui_choice_count(int id);
+const char *ui_choice_name(int id, int i);
+int ui_choice_cur(int id);
+
 // Song currently loaded, or LIB_NONE.
 uint32_t app_current_track(void);
+// Previous and Next: is there a song before or after this one (repeating: always)?
+bool app_can_prev(void);
+bool app_can_next(void);
 int ui_set_count(int page);
 // Where a settings row starts, how tall it is, the row at y (-1: none).
 int ui_set_row_y(int page, int i);

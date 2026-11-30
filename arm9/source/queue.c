@@ -306,7 +306,7 @@ int queue_prev_pos(void)
         return -1;
     if (pos > 0)
         return pos - 1;
-    return repeat_mode == REPEAT_ALL ? count - 1 : 0;
+    return repeat_mode != REPEAT_OFF ? count - 1 : 0;     // round, like Next
 }
 
 bool queue_restore(const QueueEntry *e, int n, int p, bool shuffle, int repeat)

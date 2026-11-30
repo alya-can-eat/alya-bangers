@@ -40,6 +40,7 @@ The very first start asks for the language, with the DS's own one highlighted (G
 ## Details:
 
 - Settings (⋮): the pages slide in from the right. ‹, B or Left go back, A or Right open one. A page longer than the screen gets a scroll bar on the right, like the lists; the D-pad keeps the highlight in sight.
+- A setting with a few choices (ReplayGain, time on the right, language, keyboard, time, date) opens them in a list under its row, like the other menus; the one in use is marked ●. Tap one, or Up / Down and A; B or a tap beside it closes it.
 - The globe (🌐) leads to Regional, then Language.
 - Pages:
   - Playback: ReplayGain, play on launch, pause when the lid closes, L/R skip with the lid closed, low battery sound

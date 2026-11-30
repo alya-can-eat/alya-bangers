@@ -489,8 +489,20 @@ static void play_tracks(const uint32_t *t, int n, int start, bool album_queue, S
     open_pos(queue_pos(), 0, true, by_layout(SA_JUMP, browse_anim));
 }
 
+bool app_can_prev(void)
+{
+    return queue_count() > 0 && (queue_pos() > 0 || queue_repeat() != REPEAT_OFF);
+}
+
+bool app_can_next(void)
+{
+    return queue_count() > 0 && queue_next_pos(false) >= 0;
+}
+
 static void next_song(bool automatic)
 {
+    if (!automatic && !app_can_next())
+        return;                     // the last song: Next does nothing, it plays on
     int p = queue_next_pos(automatic);
     if (p < 0)
     {
@@ -504,8 +516,10 @@ static void next_song(bool automatic)
 
 static void previous_song(void)
 {
+    if (!app_can_prev())
+        return;                     // the first song: nothing before it
     // like most players: first back to the start of this song
-    if (player_position_ms() > 3000 || queue_count() == 0)
+    if (player_position_ms() > 3000)
     {
         player_restart();
         song_starts++;
@@ -514,6 +528,16 @@ static void previous_song(void)
         return;
     }
     open_pos(queue_prev_pos(), 0, player_state() == PLAYER_PLAYING, by_layout(SA_BACK, SA_PUT));
+}
+
+// Hold (🔒): L/R change no songs while the lid is closed, so the DS can go in
+// a pocket; the same as Settings › Playback › L/R skip, lid closed.
+static void hold_toggle(void)
+{
+    app.set.lr_skip_lid ^= 1;
+    toast("%s", txt(app.set.lr_skip_lid ? S_LR_LID : S_LR_HOLD));
+    touch_state();
+    redraw = true;
 }
 
 static void toggle_pause(void)
@@ -800,14 +824,6 @@ static void pl_picker_open(const Item *it)
     app.overlay = OV_PL_ADD;
 }
 
-static void pl_picker_scroll_to_sel(void)
-{
-    if (app.menu_sel < app.pl_scroll)
-        app.pl_scroll = app.menu_sel;
-    if (app.menu_sel >= app.pl_scroll + PLADD_ROWS)
-        app.pl_scroll = app.menu_sel - PLADD_ROWS + 1;
-}
-
 static void pl_picker_choose(int r)
 {
     if (r == 0)
@@ -817,20 +833,6 @@ static void pl_picker_choose(int r)
         app.overlay = OV_NONE;
         pl_add_songs(r - 1, false);
     }
-}
-
-static void pl_picker_tap(int x, int y)
-{
-    int y0 = BAR_Y - PLADD_H;
-    if (x < PLADD_X0 || x >= PLADD_X1 || y < y0 || y >= BAR_Y)
-        app.overlay = OV_NONE;          // beside it: closed
-    else if (y >= y0 + 20)
-    {
-        int r = app.pl_scroll + (y - y0 - 20) / 16;
-        if ((y - y0 - 20) / 16 < PLADD_ROWS && r <= pl_count())
-            pl_picker_choose(r);
-    }
-    redraw = true;
 }
 
 // A playlist's new name; one another playlist has: not taken.
@@ -1567,15 +1569,6 @@ static void im_menu_choose(int i)
         im_switch(i);
 }
 
-static void im_menu_tap(int x, int y)
-{
-    int y0 = ui_im_menu_y();
-    if (x >= 4 && x < 180 && y >= y0 + 20 && y < y0 + 20 + 16 * IM_COUNT)
-        im_menu_choose((y - y0 - 20) / 16);
-    else
-        app.overlay = OV_NONE;
-}
-
 // Taps on the search page above the keyboard (or above the bar): the query,
 // the chips, the results. True if it was one of those.
 static bool tap_search(int x, int y)
@@ -1854,19 +1847,7 @@ static void set_change(int id)
         eq_set_output(app.set.highcut, app.set.dither);
         break;
     case SET_LR_LID: app.set.lr_skip_lid ^= 1; break;
-    case SET_RG:
-        app.set.rg_mode = (app.set.rg_mode + 1) % RG_MODES;
-        player_set_volume(replaygain_volume());
-        break;
-    case SET_TIME_RIGHT: app.set.show_remaining ^= 1; break;
     case SET_COVER_BG: app.set.plain_bg ^= 1; break;
-    case SET_LANG:
-        app.set.lang = (uint8_t)lang_order((lang_index(app.set.lang) + 1) % LANG_COUNT);     // as listed
-        i18n_lang = app.set.lang;
-        break;
-    case SET_KEYBOARD: app.set.keyboard = (app.set.keyboard + 1) % KB_LAYOUTS; break;
-    case SET_CLOCK: app.set.clock_12h ^= 1; break;
-    case SET_DATE: app.set.date_fmt = (app.set.date_fmt + 1) % DATE_FORMATS; break;
     case SET_MUSIC_DIR: pick_open(PICK_MUSIC); return;
     case SET_LAUNCHER: pick_open(PICK_LAUNCHER); return;
     case SET_LAUNCH_BUTTON:
@@ -1934,16 +1915,6 @@ static void presets_open(bool open)
 }
 
 // ---- Pride: the play button's flag
-static void pride_keep_sel(void)
-{
-    if (app.menu_sel < 0)
-        return;
-    if (app.menu_sel < app.pride_scroll)
-        app.pride_scroll = app.menu_sel;
-    if (app.menu_sel >= app.pride_scroll + PRIDE_ROWS)
-        app.pride_scroll = app.menu_sel - PRIDE_ROWS + 1;
-}
-
 static void pride_open(bool open)
 {
     if (open && app.presets_open)
@@ -1967,15 +1938,6 @@ static void pride_choose(int i)
     pride_open(false);
 }
 
-// Its scroll bar at y, a row at a time (like the lists').
-static void pride_scroll_to_y(int y)
-{
-    int top = PRIDE_Y + 20, h = 16 * PRIDE_ROWS, max = PRIDE_COUNT - PRIDE_ROWS;
-    int s = (y - top) * (max + 1) / h;
-    app.pride_scroll = s < 0 ? 0 : (s > max ? max : s);
-    redraw = true;
-}
-
 static void preset_choose(int i)
 {
     if (i >= 0 && i < THEME_PRESETS)
@@ -1988,37 +1950,144 @@ static void preset_choose(int i)
     presets_open(false);
 }
 
+// ---- a setting's choices: a dropdown under its row
+static bool by_stylus;              // set_activate from a tap
+
+static void choice_open(int row)
+{
+    app.choice_back_sel = app.menu_sel;
+    app.choice_row = row;
+    app.choice_open = true;
+    // came by D-pad: the one it is highlighted; by stylus: just marked
+    app.menu_sel = !by_stylus && app.menu_sel >= 0 ? ui_choice_cur(ui_set_item(app.set_page, row)->id) : -1;
+    app.menu_vis = app.menu_sel * DD_ROW;
+    redraw = true;
+}
+
+static void choice_close(void)
+{
+    if (!app.choice_open)
+        return;
+    app.choice_open = false;
+    app.menu_sel = app.choice_back_sel;
+    redraw = true;
+}
+
+static void choice_choose(int i)
+{
+    int id = ui_set_item(app.set_page, app.choice_row)->id;
+    choice_close();
+    if (i < 0 || i >= ui_choice_count(id))
+        return;
+    switch (id)
+    {
+    case SET_RG:
+        app.set.rg_mode = (uint8_t)i;
+        player_set_volume(replaygain_volume());
+        break;
+    case SET_TIME_RIGHT: app.set.show_remaining = (uint8_t)i; break;
+    case SET_LANG: app.set.lang = i18n_lang = (uint8_t)lang_order(i); break;
+    case SET_KEYBOARD: app.set.keyboard = (uint8_t)i; break;
+    case SET_CLOCK: app.set.clock_12h = (uint8_t)i; break;
+    case SET_DATE: app.set.date_fmt = (uint8_t)i; break;
+    default: return;
+    }
+    touch_state();
+}
+
+// ---- dropdowns: every menu is one (ui_dropdown: where it is, what it holds)
+static DdKind dd_open(void)
+{
+    switch (app.overlay)
+    {
+    case OV_SORT: return DD_SORT;
+    case OV_ROWMENU: return DD_ROWMENU;
+    case OV_PL_ADD: return DD_PL_ADD;
+    case OV_IM: return DD_IM;
+    case OV_SETTINGS:
+        if (app.set_page == PAGE_THEME && app.pride_open) return DD_PRIDE;
+        if (app.set_page == PAGE_THEME && app.presets_open) return DD_PRESETS;
+        if (app.choice_open && !app.picking) return DD_CHOICE;
+        return DD_NONE;
+    default: return DD_NONE;
+    }
+}
+
+static void dd_close(DdKind k)
+{
+    if (k == DD_PRIDE) pride_open(false);
+    else if (k == DD_PRESETS) presets_open(false);
+    else if (k == DD_CHOICE) choice_close();
+    else app.overlay = OV_NONE;
+    redraw = true;
+}
+
+static void dd_choose(DdKind k, int i)
+{
+    switch (k)
+    {
+    case DD_SORT: choose_sort(i); break;
+    case DD_ROWMENU: row_menu_choose(i); break;
+    case DD_PL_ADD: pl_picker_choose(i); break;
+    case DD_IM: im_menu_choose(i); break;
+    case DD_PRESETS: preset_choose(i); break;
+    case DD_PRIDE: pride_choose(i); break;
+    case DD_CHOICE: choice_choose(i); break;
+    default: break;
+    }
+    redraw = true;
+}
+
+// Up / Down (round), A, B; the highlighted one stays in sight.
+static void dd_keys(DdKind k, uint32_t rep, uint32_t down)
+{
+    Dropdown d;
+    if (!ui_dropdown(k, &d))
+        return;
+    if (down & KEY_B)
+    {
+        dd_close(k);
+        return;
+    }
+    if (rep & KEY_UP) app.menu_sel = app.menu_sel <= 0 ? d.n - 1 : app.menu_sel - 1;
+    if (rep & KEY_DOWN) app.menu_sel = app.menu_sel + 1 >= d.n ? 0 : app.menu_sel + 1;
+    if (d.scroll && app.menu_sel >= 0)
+    {
+        if (app.menu_sel < *d.scroll)
+            *d.scroll = app.menu_sel;
+        if (app.menu_sel >= *d.scroll + d.rows)
+            *d.scroll = app.menu_sel - d.rows + 1;
+    }
+    if ((down & KEY_A) && app.menu_sel >= 0 && app.menu_sel < d.n)
+        dd_choose(k, app.menu_sel);
+}
+
+// Its scroll bar at y, a row at a time (like the lists').
+static void dd_scroll_to_y(int y)
+{
+    Dropdown d;
+    if (!ui_dropdown(dd_open(), &d) || !d.scroll)
+        return;
+    int top = d.y0 + 20, h = DD_ROW * d.rows, max = d.n - d.rows;
+    int s = (y - top) * (max + 1) / h;
+    *d.scroll = s < 0 ? 0 : (s > max ? max : s);
+    redraw = true;
+}
+
+// A tap: an option chosen; on the box nothing; beside it, it closes.
+static void dd_tap(DdKind k, int x, int y)
+{
+    Dropdown d;
+    int at = ui_dropdown(k, &d) ? ui_dd_at(&d, x, y) : DD_AT_OUT;
+    if (at >= 0)
+        dd_choose(k, at);
+    else if (at == DD_AT_OUT)
+        dd_close(k);
+}
+
 // The stylus on the theme page (below the header). down: it just touched.
 static bool theme_touch(int x, int y, bool down)
 {
-    if (down && app.pride_open)
-    {
-        // a flag, the scroll bar, or anywhere else: closed again
-        app.theme_drag = CP_NONE;
-        if (x >= PRIDE_X1 - 13 && x < PRIDE_X1 && y >= PRIDE_Y + 20 && y < THEME_PRIDE_Y - 8)
-        {
-            app.pride_bar_drag = true;
-            pride_scroll_to_y(y);
-            return true;
-        }
-        int r = (y - PRIDE_Y - 20) / 16;
-        if (x >= PRIDE_X0 && x < PRIDE_X1 - 13 && y >= PRIDE_Y + 20 && r < PRIDE_ROWS)
-            pride_choose(app.pride_scroll + r);
-        else
-            pride_open(false);
-        return true;
-    }
-    if (down && app.presets_open)
-    {
-        // a preset, or anywhere else: closed again
-        app.theme_drag = CP_NONE;
-        int r = (y - PRESET_Y - 20) / 16;
-        if (x >= PRESET_X0 && x < PRESET_X1 && y >= PRESET_Y + 20 && r < THEME_PRESETS)
-            preset_choose(r);
-        else
-            presets_open(false);
-        return true;
-    }
     if (down)
     {
         app.theme_drag = CP_NONE;
@@ -2110,6 +2179,8 @@ static void set_activate(int i)
     const SetItem *it = ui_set_item(app.set_page, i);
     if (it->kind == SI_PAGE)
         set_open_page(it->id);
+    else if (ui_choice_count(it->id) > 0)
+        choice_open(i);             // its choices, under it
     else
         set_change(it->id);
 }
@@ -2182,43 +2253,10 @@ static void tap_browser(int x, int y)
         redraw = true;
         return;
     }
-    if (app.overlay == OV_IM)
-    {
-        im_menu_tap(x, y);
-        redraw = true;
-        return;
-    }
-    if (app.overlay == OV_SORT)
-    {
-        int n = ui_sort_option_count(ui_sort_slot());
-        int h = 20 + 16 * n + 4, y0 = BAR_Y - h;
-        if (x >= 96 && x < 248 && y >= y0 + 20 && y < y0 + 20 + 16 * n)
-            choose_sort((y - y0 - 20) / 16);
-        else
-            app.overlay = OV_NONE;  // a tap anywhere else closes the menu
-        redraw = true;
-        return;
-    }
-    if (app.overlay == OV_PL_ADD)
-    {
-        pl_picker_tap(x, y);
-        return;
-    }
     if (app.overlay == OV_PL_ASK)
     {
         int r = y - (PLASK_Y + 20);
         pl_ask_answer(x >= PLASK_X && x < PLASK_X + PLASK_W && r >= 0 && r < ROW_H);   // Delete, else Keep
-        redraw = true;
-        return;
-    }
-    if (app.overlay == OV_ROWMENU)
-    {
-        int row_y = list_y() + (app.menu_item - app.scroll) * ROW_H;
-        int y0 = ui_rowmenu_y(row_y);
-        if (x >= 88 && x < 240 && y >= y0 + 20 && y < y0 + 20 + 16 * app_row_count(app.menu_item))
-            row_menu_choose((y - y0 - 20) / 16);
-        else
-            app.overlay = OV_NONE;
         redraw = true;
         return;
     }
@@ -2574,7 +2612,8 @@ static void tap_player(int x, int y)
         if (x < 34) app.overlay = OV_INFO;
         else if (x < 62) eq_open();
         else if (x >= 104 && x < 152) slide_to(false);
-        else if (x >= 208) { app.overlay = OV_QUEUE; app.q_sel = -1; app.q_drag_from = -1;
+        else if (x >= HOLD_X0 && x < HOLD_X1) hold_toggle();
+        else if (x >= HOLD_X1) { app.overlay = OV_QUEUE; app.q_sel = -1; app.q_drag_from = -1;
                              app.q_scroll = queue_pos() > 2 ? queue_pos() - 2 : 0; }
     }
     redraw = true;
@@ -2598,7 +2637,11 @@ static void tap_settings(int x, int y)
             set_back();                 // ‹
     }
     else if (ui_set_row_at(app.set_page, y) >= 0)
+    {
+        by_stylus = true;
         set_activate(ui_set_row_at(app.set_page, y));
+        by_stylus = false;
+    }
     redraw = true;
 }
 
@@ -2642,7 +2685,8 @@ static int button_at(int x, int y)
             if (x < 34) return BTN_INFO;
             if (x < 62) return BTN_EQ;
             if (x >= 104 && x < 152) return BTN_UP;
-            if (x >= 208) return BTN_QUEUE;
+            if (x >= HOLD_X0 && x < HOLD_X1) return BTN_HOLD;
+            if (x >= HOLD_X1) return BTN_QUEUE;
         }
     }
     return BTN_NONE;
@@ -2701,8 +2745,20 @@ static void touch_down(int x, int y)
         redraw = true;
         return;
     }
-    fdrag_from = app.overlay == OV_PL_ADD ? app.pl_scroll : *fpage_scroll();
-    if (app.overlay == OV_SETTINGS && x >= SCROLL_X && y >= 20 && settings_still() && set_max_scroll_now() > 0)
+    Dropdown dd;
+    bool dd_on = ui_dropdown(dd_open(), &dd);
+    fdrag_from = dd_on && dd.scroll ? *dd.scroll : *fpage_scroll();
+    if (dd_on)
+    {
+        // a dropdown: its scroll bar follows the stylus; the rest is a tap or a drag
+        if (ui_dd_at(&dd, x, y) == DD_AT_BAR)
+        {
+            app.dd_bar_drag = true;
+            dd_scroll_to_y(y);
+            tp.held = true;         // not a tap
+        }
+    }
+    else if (app.overlay == OV_SETTINGS && x >= SCROLL_X && y >= 20 && settings_still() && set_max_scroll_now() > 0)
     {
         // a page longer than the screen: its scroll bar, like the lists'
         app.set_bar_drag = true;
@@ -2763,13 +2819,13 @@ static void touch_move(int x, int y)
         redraw = true;
         return;
     }
-    if (app.overlay == OV_PL_ADD && tp.moved)
+    Dropdown dd;
+    if (tp.moved && !app.dd_bar_drag && ui_dropdown(dd_open(), &dd) && dd.scroll)
     {
-        // drag the playlists
-        int n = 1 + pl_count();
-        int max = n > PLADD_ROWS ? n - PLADD_ROWS : 0;
-        int s = fdrag_from + (tp.y0 - y) / 16;
-        app.pl_scroll = s < 0 ? 0 : (s > max ? max : s);
+        // drag the options
+        int max = dd.n > dd.rows ? dd.n - dd.rows : 0;
+        int s = fdrag_from + (tp.y0 - y) / DD_ROW;
+        *dd.scroll = s < 0 ? 0 : (s > max ? max : s);
         redraw = true;
         return;
     }
@@ -2789,8 +2845,8 @@ static void touch_move(int x, int y)
         set_scroll_to_y(y);
     else if (app.seek_drag)
         app.seek_preview_ms = seek_ms_at(x);
-    else if (app.pride_bar_drag)
-        pride_scroll_to_y(y);
+    else if (app.dd_bar_drag)
+        dd_scroll_to_y(y);
     else if (app.theme_drag != CP_NONE)
         theme_touch(x, y, false);
     else if (app.eq_drag_band >= 0)
@@ -2875,8 +2931,8 @@ static void touch_up(void)
         app.scroll_drag = false;
     else if (app.set_bar_drag)
         app.set_bar_drag = false;
-    else if (app.pride_bar_drag)
-        app.pride_bar_drag = false;
+    else if (app.dd_bar_drag)
+        app.dd_bar_drag = false;
     else if (app.seek_drag)
     {
         app.seek_drag = false;
@@ -2916,7 +2972,9 @@ static void touch_up(void)
     else if (!tp.held && !tp.moved)
     {
         int oy = app_panel_offset();
-        if (app.overlay == OV_LANG)
+        if (dd_open() != DD_NONE)
+            dd_tap(dd_open(), tp.x0, tp.y0);
+        else if (app.overlay == OV_LANG)
             lang_tap(tp.x0, tp.y0);
         else if (app.overlay == OV_SETTINGS)
             tap_settings(tp.x0, tp.y0);
@@ -2951,28 +3009,16 @@ static void menu_keys(uint32_t rep, uint32_t down, int count, void (*choose)(int
 // The D-pad and buttons on a settings page.
 static void settings_keys(uint32_t down, uint32_t rep)
 {
+    if (dd_open() != DD_NONE)
+    {
+        dd_keys(dd_open(), rep, down);      // Presets, the flags, a setting's choices
+        return;
+    }
     if (app.set_page == PAGE_THEME)
     {
         // Up / Down: which colour (or Pride), Left / Right: its hue (the
         // triangle is for the stylus), A: the presets (on Pride: the flags)
-        if (app.pride_open)
-        {
-            if (down & KEY_B)
-                pride_open(false);
-            else
-            {
-                menu_keys(rep, down, PRIDE_COUNT, pride_choose);
-                pride_keep_sel();
-            }
-        }
-        else if (app.presets_open)
-        {
-            if (down & KEY_B)
-                presets_open(false);
-            else
-                menu_keys(rep, down, THEME_PRESETS, preset_choose);
-        }
-        else if ((down & KEY_A) && app.theme_sel == THEME_SEL_PRIDE)
+        if ((down & KEY_A) && app.theme_sel == THEME_SEL_PRIDE)
             pride_open(true);
         else if (down & KEY_A)
             presets_open(true);
@@ -3046,8 +3092,8 @@ static uint32_t vert_since;
 
 static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
 {
-    if (down & KEY_L) { previous_song(); if (app.player_mode) flash(BTN_PREV); }
-    if (down & KEY_R) { next_song(false); flash(app.player_mode ? BTN_PNEXT : BTN_NEXT); }
+    if ((down & KEY_L) && app_can_prev()) { previous_song(); if (app.player_mode) flash(BTN_PREV); }
+    if ((down & KEY_R) && app_can_next()) { next_song(false); flash(app.player_mode ? BTN_PNEXT : BTN_NEXT); }
     start_key(down, held);
     if (down | rep)
         redraw = true;
@@ -3072,35 +3118,23 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
         }
         settings_keys(down, rep);
         // the highlighted row stays in sight on a page longer than the screen
-        if (app.overlay == OV_SETTINGS && !app.picking && app.set_page == page_was && app.menu_sel != sel_was
+        if (app.overlay == OV_SETTINGS && !app.picking && !app.choice_open && app.set_page == page_was
+            && app.menu_sel != sel_was
             && app.menu_sel >= 0 && app.menu_sel < ui_set_count(app.set_page))
             keep_in_view(set_scroll_now(), ui_set_row_y(app.set_page, app.menu_sel) - SET_Y,
                          ui_set_row_h(app.set_page, app.menu_sel), ui_set_max_scroll(app.set_page));
         return;
     }
     case OV_SORT:
-        menu_keys(rep, down, ui_sort_option_count(ui_sort_slot()), choose_sort);
-        return;
     case OV_ROWMENU:
-        menu_keys(rep, down, app_row_count(app.menu_item), row_menu_choose);
-        return;
     case OV_PL_ADD:
-    {
-        int count = 1 + pl_count();
-        if (rep & KEY_UP) app.menu_sel = app.menu_sel <= 0 ? count - 1 : app.menu_sel - 1;
-        if (rep & KEY_DOWN) app.menu_sel = app.menu_sel + 1 >= count ? 0 : app.menu_sel + 1;
-        pl_picker_scroll_to_sel();
-        if (down & KEY_A) pl_picker_choose(app.menu_sel);
-        if (down & KEY_B) app.overlay = OV_NONE;
+    case OV_IM:
+        dd_keys(dd_open(), rep, down);
         return;
-    }
     case OV_PL_ASK:
         if (rep & (KEY_UP | KEY_DOWN)) app.eq_ask_sel ^= 1;
         if (down & KEY_A) pl_ask_answer(app.eq_ask_sel == 0);
         if (down & KEY_B) pl_ask_answer(false);
-        return;
-    case OV_IM:
-        menu_keys(rep, down, IM_COUNT, im_menu_choose);
         return;
     case OV_FILTER:
     {
@@ -3776,6 +3810,17 @@ static void app_tick(void)
         app.presets_open = false;
     if (app.pride_open && (app.overlay != OV_SETTINGS || app.set_page != PAGE_THEME))
         app.pride_open = false;
+    if (app.choice_open && app.overlay != OV_SETTINGS)
+        app.choice_open = false;        // a setting's choices: gone with the settings
+    {
+        int target = app.choice_open ? OV_TICKS : 0;
+        if (app.choice_t != target)
+        {
+            app.choice_t += app.choice_t < target ? (int)elapsed : -(int)elapsed;
+            app.choice_t = app.choice_t < 0 ? 0 : (app.choice_t > OV_TICKS ? OV_TICKS : app.choice_t);
+            redraw = true;
+        }
+    }
     {
         int target = app.pride_open ? OV_TICKS : 0;
         if (app.pride_t != target)
@@ -3877,18 +3922,22 @@ static void app_tick(void)
     // the highlights in the list, the menus and the queue glide to the selection
     redraw |= glide(&app.sel_vis, (app.sel - app.scroll) * ROW_H, elapsed, list_rows() * ROW_H);
     static int menu_was = -1, q_was = -1, page_was = PAGE_TOP;
-    bool presets = app.ov_vis == OV_SETTINGS && app.set_page == PAGE_THEME && (app.presets_open || app.pride_open);
-    int menu_target = presets && app.pride_open ? (app.menu_sel - app.pride_scroll) * 16
+    static DdKind dd_was = DD_NONE;
+    DdKind ddk = dd_open();
+    Dropdown ddm;
+    bool dd_on = ddk != DD_NONE && ui_dropdown(ddk, &ddm);
+    int menu_target = dd_on ? (app.menu_sel - (ddm.scroll ? *ddm.scroll : 0)) * DD_ROW
                       : app.ov_vis == OV_LANG ? app.menu_sel * LANG_ROW_H
                       : app.ov_vis == OV_SETTINGS && app.picking ? app.menu_sel * SET_H
-                      : app.ov_vis == OV_SETTINGS && !presets
+                      : app.ov_vis == OV_SETTINGS
                       ? (app.menu_sel >= 0 && app.menu_sel < ui_set_count(app.set_page)
                          ? ui_set_row_y(app.set_page, app.menu_sel) - SET_Y : app.menu_sel * SET_H)
-                      : (app.ov_vis == OV_FILTER ? (app.menu_sel - *fpage_scroll()) * 16
-                         : (app.ov_vis == OV_PL_ADD ? (app.menu_sel - app.pl_scroll) * 16 : app.menu_sel * 16));
+                      : (app.ov_vis == OV_FILTER ? (app.menu_sel - *fpage_scroll()) * 16 : app.menu_sel * 16);
     static int fpage_was = -1;
     static bool picking_was;
-    bool page_changed = app.set_page != page_was || app.fpage != fpage_was || app.picking != picking_was;
+    bool page_changed = app.set_page != page_was || app.fpage != fpage_was || app.picking != picking_was
+                        || ddk != dd_was;
+    dd_was = ddk;
     page_was = app.set_page;
     fpage_was = app.fpage;
     picking_was = app.picking;

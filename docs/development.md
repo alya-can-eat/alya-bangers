@@ -82,6 +82,10 @@ Between releases the version is the next one with "pre" in front: `pre-1.1` on t
 
 Started by hand ([Actions › release](../../../actions/workflows/release.yml) › Run workflow) it only makes the three files, without a release. Those are the pre-release builds.
 
+## Menus:
+
+Every menu is a dropdown (`Dropdown` in `arm9/source/app.h`): the sort menu, a row's menu, Add to playlist, the keyboard's input, Presets, Pride and a setting's choices. `ui_dropdown()` in `ui.c` says where a kind is and what it holds, `dd_row()` draws a row of it; drawing, the scroll bar, taps, dragging and the D-pad are the same code for all (`dd_draw`, `dd_tap`, `dd_keys` in `main.c`). A new menu: a `DdKind`, its place in `ui_dropdown()`, its rows in `dd_row()`, what choosing does in `dd_choose()`. The file and folder picker (Settings › Browsing › Music folder, Misc › Launcher) is one too, `pick_…`.
+
 ## Adding a language:
 
 The DS app speaks English, German, French and Swiss German, the converter too; German and French each as in Germany/France and as in Switzerland. Another language is welcome, from someone who speaks it well:

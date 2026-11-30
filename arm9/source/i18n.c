@@ -221,6 +221,7 @@ static const char *const en[S_COUNT] = {
     [S_PRESS_START] = "Press START to exit",
     [S_NO_SD] = "Can't read the SD card.",
     [S_DLDI] = "Is the DLDI driver OK?",
+    [S_LR_HOLD] = "L/R locked, lid closed",
 };
 
 // German as written in Switzerland: ss, never ß; «».
@@ -433,6 +434,7 @@ static const char *const de[S_COUNT] = {
     [S_PRESS_START] = "Mit START beenden",
     [S_NO_SD] = "SD-Karte nicht lesbar.",
     [S_DLDI] = "Ist der DLDI-Treiber OK?",
+    [S_LR_HOLD] = "L/R gesperrt, zugeklappt",
 };
 
 // French as written in Switzerland: tu, like the German du; «» without spaces
@@ -646,6 +648,7 @@ static const char *const fr[S_COUNT] = {
     [S_PRESS_START] = "START pour quitter",
     [S_NO_SD] = "Carte SD illisible.",
     [S_DLDI] = "Pilote DLDI correct?",
+    [S_LR_HOLD] = "L/R bloqués, fermée",
 };
 
 // Swiss German, as spoken in the Aargau: Alya's translation.
@@ -776,7 +779,7 @@ static const char *const gsw[S_COUNT] = {
     [S_PL_RENAME] = "Umbenenne",
     [S_SORT_PL_ORDER] = "Playlist-Abfolg",
     [S_BATT_SOUND] = "Ton bi läärem Akku",
-    [S_MISC] = "Wiiteres",
+    [S_MISC] = "Wiiters",
     [S_MUSIC_FOLDER] = "Musigordner",
     [S_LAUNCHER] = "Launcher",
     [S_LAUNCH_BUTTON] = "🚀 i de Iistellige",
@@ -863,6 +866,7 @@ static const char *const gsw[S_COUNT] = {
     [S_PRESS_START] = "Mit START beände",
     [S_NO_SD] = "SD-Charte ned läsbar.",
     [S_DLDI] = "Isch de DLDI-Triiber OK?",
+    [S_LR_HOLD] = "L/R gsperrt, zueklappt",
 };
 
 // German as in Germany: ß, „“. Only what differs from the Swiss German

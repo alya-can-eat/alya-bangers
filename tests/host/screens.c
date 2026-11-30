@@ -200,6 +200,21 @@ static void check(bool ok, const char *what)
         printf("ok:   %s\n", what);
 }
 
+// A setting with choices: its row tapped, they open under it; then one of them.
+static void set_choose(int row, int option)
+{
+    tap(100, ui_set_row_y(app.set_page, row) - ui_set_scroll(app.set_page) + 10);
+    run(OV_TICKS);
+    Dropdown d;
+    if (!app.choice_open || !ui_dropdown(DD_CHOICE, &d))
+    {
+        check(false, "a setting's choices open");
+        return;
+    }
+    tap((d.x0 + d.x1) / 2, d.y0 + 20 + option * DD_ROW + 8);
+    run(OV_TICKS);
+}
+
 static int find_row(const char *label)
 {
     for (int i = 0; i < app.n_items; i++)
@@ -1143,9 +1158,9 @@ int main(int argc, char **argv)
     run(20);
     check(app.page_t == TAB_TICKS, "Player page in place");
     shot("13b_player_page");
-    tap(100, SET_Y + 0 * SET_H + 10);
-    check(app.set.show_remaining, "time left can be chosen");
-    tap(100, SET_Y + 0 * SET_H + 10);
+    set_choose(0, 1);
+    check(app.set.show_remaining && !app.choice_open, "time left can be chosen");
+    set_choose(0, 0);
     check(!app.set.plain_bg, "cover background on by default");
     tap(100, SET_Y + 1 * SET_H + 10);
     check(app.set.plain_bg, "cover background can be turned off");
@@ -1282,10 +1297,10 @@ int main(int argc, char **argv)
     tap(THEME_CHIP_X + 20, THEME_PRIDE_Y + 10);
     run(OV_TICKS + 2);
     hold(PRIDE_X1 - 6, PRIDE_Y + 22, 2);
-    check(app.pride_bar_drag && app.pride_scroll == 0, "its scroll bar, like the lists'");
+    check(app.dd_bar_drag && app.pride_scroll == 0, "its scroll bar, like the lists'");
     drag_to(PRIDE_X1 - 6, THEME_PRIDE_Y - 10, 4);
     release();
-    check(app.pride_open && !app.pride_bar_drag && app.pride_scroll == PRIDE_COUNT - PRIDE_ROWS, "dragged to the end");
+    check(app.pride_open && !app.dd_bar_drag && app.pride_scroll == PRIDE_COUNT - PRIDE_ROWS, "dragged to the end");
     shot("13m_pride_end");
     tap(PRIDE_X0 + 60, PRIDE_Y + 20 + (PRIDE_ROWS - 1) * 16 + 8);
     check(app.set.pride == PRIDE_ALLY, "the last one: Ally");
@@ -1387,10 +1402,39 @@ int main(int argc, char **argv)
         }
         check(all, "the icons are drawn 16 px wide");
     }
+    // a setting with choices: they open under its row, the one it is marked
     tap(100, SET_Y + 1 * SET_H + 10);
-    check(app.set.keyboard == KB_QWERTZ, "tap: QWERTZ");
-    tap(100, SET_Y + 1 * SET_H + 10);
-    check(app.set.keyboard == KB_AZERTY, "tap again: AZERTY");
+    {
+        Dropdown d;
+        bool open = app.choice_open && ui_dropdown(DD_CHOICE, &d);
+        check(open && app.menu_sel == -1 && d.n == KB_LAYOUTS && d.y0 == SET_Y + 2 * SET_H
+              && ui_choice_cur(SET_KEYBOARD) == KB_QWERTY, "Keyboard: its choices under it, nothing highlighted by a tap");
+        run(OV_TICKS / 2);
+        shot("13h_choices_rising");
+        run(OV_TICKS);
+        shot("13h_choices");
+        tap(20, 180);
+        check(!app.choice_open && app.set.keyboard == KB_QWERTY && app.overlay == OV_SETTINGS,
+              "a tap beside them: closed, nothing changed");
+        run(OV_TICKS);
+        // by D-pad: A on the row, the one it is highlighted, Down, A
+        press(KEY_DOWN);
+        press(KEY_DOWN);
+        check(app.menu_sel == 1, "Down, Down: Keyboard");
+        press(KEY_A);
+        check(app.choice_open && app.menu_sel == KB_QWERTY, "A: the choices, the one it is highlighted");
+        press(KEY_DOWN);
+        press(KEY_B);
+        check(!app.choice_open && app.set.keyboard == KB_QWERTY && app.menu_sel == 1, "B: closed, back on the row");
+        press(KEY_A);
+        press(KEY_DOWN);
+        press(KEY_A);
+        check(!app.choice_open && app.set.keyboard == KB_QWERTZ && app.menu_sel == 1, "Down, A: QWERTZ, back on the row");
+        press(KEY_UP);
+        run(OV_TICKS);
+    }
+    set_choose(1, KB_AZERTY);
+    check(app.set.keyboard == KB_AZERTY, "tap, AZERTY");
     {
         // AZERTY: a z e … on top, q s … m in the middle, w x c v b n
         Key ks[KB_MAX_KEYS];
@@ -1401,19 +1445,29 @@ int main(int argc, char **argv)
             az &= ks[i].x >= 0 && ks[i].x + ks[i].w <= SCREEN_W;
         check(az, "the AZERTY keys, all on the screen");
     }
-    tap(100, SET_Y + 1 * SET_H + 10);
-    check(app.set.keyboard == KB_QWERTY, "and again: QWERTY");
+    set_choose(1, KB_QWERTY);
+    check(app.set.keyboard == KB_QWERTY, "and QWERTY again");
     shot("13h_regional");
-    tap(100, SET_Y + 2 * SET_H + 10);
-    check(app.set.clock_12h, "tap Time: 12 h");
+    set_choose(2, 1);
+    check(app.set.clock_12h, "Time: 12 h");
+    set_choose(3, DATE_YMD);
+    check(app.set.date_fmt == DATE_YMD, "Date: 2026-11-27");
     tap(100, SET_Y + 3 * SET_H + 10);
-    check(app.set.date_fmt == DATE_YMD, "tap Date: 2026-11-27");
-    tap(100, SET_Y + 3 * SET_H + 10);
-    check(app.set.date_fmt == DATE_MDY, "again: 11/27/2026");
+    run(OV_TICKS);
+    {
+        Dropdown d;
+        check(ui_dropdown(DD_CHOICE, &d) && d.y0 == SET_Y + 4 * SET_H && d.y0 + DD_H(d.rows) <= SCREEN_H,
+              "the last row's choices: under it, on the screen");
+    }
+    shot("13i_date_choices");
+    tap(20, 8);
+    run(OV_TICKS);
+    set_choose(3, DATE_MDY);
+    check(app.set.date_fmt == DATE_MDY, "Date: 11/27/2026");
     run(4);
     shot("13i_regional_12h");
-    tap(100, SET_Y + 2 * SET_H + 10);
-    tap(100, SET_Y + 3 * SET_H + 10);
+    set_choose(2, 0);
+    set_choose(3, DATE_DMY);
     check(!app.set.clock_12h && app.set.date_fmt == DATE_DMY, "back to 24 h and 27.11.2026");
     press(KEY_B);
     run(20);
@@ -1503,6 +1557,8 @@ int main(int argc, char **argv)
     run(20);
     check(app.overlay == OV_INFO, "X opens the song info");
     {
+        player_seek_ms(0);                  // the test songs are short: not over halfway through this
+        run(2);
         uint32_t rated = app_current_track();
         int sx = ui_info_value_x(), sy = INFO_Y + INFO_RATING_ROW * 16;
         tap(sx + 3 * INFO_STAR_W + 8, sy + 8);
@@ -1540,6 +1596,76 @@ int main(int argc, char **argv)
     }
     press(KEY_B);
     check(app.overlay == OV_NONE && app.player_mode, "B closes the song info");
+    // Previous and Next at the queue's ends: faint, and they do nothing
+    {
+        int rep_was = queue_repeat(), n = queue_count();
+        queue_set_repeat(REPEAT_OFF);
+        check(n >= 3, "a queue of a few songs");
+        open_pos(0, 0, true, SA_NONE);
+        run(20);
+        uint32_t first = app_current_track(), at = player_position_ms();
+        check(!app_can_prev() && app_can_next(), "the first song: nothing before it");
+        press(KEY_L);
+        tap(78, 100);
+        check(app_current_track() == first && queue_pos() == 0 && app.sa_kind == SA_NONE
+              && player_state() == PLAYER_PLAYING && player_position_ms() >= at,
+              "L or Previous on the first song: nothing, not even the animation");
+        run(4);
+        shot("05e_player_first");
+
+        // Hold (🔒), left of the queue: L/R locked while the lid is closed
+        check(app.set.lr_skip_lid, "L/R change songs with the lid closed, by default");
+        tap((HOLD_X0 + HOLD_X1) / 2, 148);
+        check(!app.set.lr_skip_lid && strcmp(app.toast, txt(S_LR_HOLD)) == 0 && app.overlay == OV_NONE,
+              "Hold: L/R locked with the lid closed, a toast says so");
+        run(4);
+        shot("05g_player_hold");
+        sim_set_keys(KEY_LID, KEY_LID);
+        vblank_count++;
+        app_tick();
+        for (int i = 0; i < LID_OUT + 2; i++)
+            tick(KEY_LID);
+        sim_set_keys(KEY_LID | KEY_R, KEY_LID | KEY_R);
+        vblank_count++;
+        app_tick();
+        tick(KEY_LID);
+        check(lid_closed && queue_pos() == 0, "the lid closed, R: still the same song");
+        run(LID_IN + 2);
+        tap((HOLD_X0 + HOLD_X1) / 2, 148);
+        check(app.set.lr_skip_lid && strcmp(app.toast, txt(S_LR_LID)) == 0, "Hold again: L/R change songs again");
+        sim_set_keys(KEY_LID, KEY_LID);
+        vblank_count++;
+        app_tick();
+        for (int i = 0; i < LID_OUT + 2; i++)
+            tick(KEY_LID);
+        sim_set_keys(KEY_LID | KEY_R, KEY_LID | KEY_R);
+        vblank_count++;
+        app_tick();
+        tick(KEY_LID);
+        check(lid_closed && queue_pos() == 1, "and R with the lid closed: the next song");
+        run(LID_IN + 2);
+
+        open_pos(n - 1, 0, true, SA_NONE);
+        run(20);
+        uint32_t last = app_current_track();
+        at = player_position_ms();
+        check(app_can_prev() && !app_can_next(), "the last song: nothing after it");
+        press(KEY_R);
+        tap(178, 100);
+        check(app_current_track() == last && queue_pos() == n - 1 && player_state() == PLAYER_PLAYING
+              && player_position_ms() >= at, "R or Next on the last song: it plays on, where it was");
+        run(4);
+        shot("05f_player_last");
+        queue_set_repeat(REPEAT_ALL);
+        check(app_can_prev() && app_can_next(), "repeating: both");
+        press(KEY_R);
+        check(queue_pos() == 0, "Next on the last song, repeating: the first");
+        run(4);
+        press(KEY_L);
+        check(queue_pos() == n - 1, "Previous on the first, repeating: the last");
+        queue_set_repeat(rep_was);
+        run(SA_STACK_TICKS + 4);
+    }
     // the artist's name in the player's top line: its albums in the browser
     {
         uint32_t cur = app_current_track();
@@ -2582,12 +2708,22 @@ int main(int argc, char **argv)
             // beside "Language" in Settings › Regional
             FIT(font_text_width(lang_name(lang)) <= SCREEN_W - 30 - 8 && font_text_width(lang_short(lang)) <= LANG_VALUE_W
                 && font_text_width(txt(S_LANGUAGE)) + 30 + 16 + font_text_width(lang_short(lang)) <= 244);
+            // a setting's choices: room in their dropdown for its title and each of them
+            for (int pg = 0; pg < PAGE_COUNT; pg++)
+                for (int r = 0; r < ui_set_count(pg); r++)
+                {
+                    const SetItem *it = ui_set_item(pg, r);
+                    for (int c = 0; c < ui_choice_count(it->id); c++)
+                        FIT(24 + font_text_width(ui_choice_name(it->id, c)) + 8 <= 240
+                            && font_text_width(txt(it->label)) + 16 <= 240);
+                }
             // toasts: read at once, without scrolling. Without a name in them
             // they must fit; with one (a typical short name filled in) a warning
             // says which would scroll anyway
-            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + 1; i++)
+            static const int more[] = { S_EQ_FULL, S_LR_LID, S_LR_HOLD };     // Hold's two
+            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + 3; i++)
             {
-                int id = i <= S_MUSIC_NOW ? i : S_EQ_FULL;
+                int id = i <= S_MUSIC_NOW ? i : more[i - S_MUSIC_NOW - 1];
                 char filled[256] = "";
                 bool named = false;
                 for (const char *p = txt(id); *p; p++)
@@ -2653,13 +2789,26 @@ int main(int argc, char **argv)
         tap(100, SET_Y + 5 * SET_H + 10);
         run(20);
         tap(100, SET_Y + 0 * SET_H + 10);
+        run(OV_TICKS);
+        {
+            Dropdown d;
+            check(app.choice_open && ui_dropdown(DD_CHOICE, &d) && d.n == LANG_COUNT && d.y0 == SET_Y + SET_H,
+                  "Language: the languages under it, each in its own language");
+        }
+        shot("20_language_choices");
+        {
+            Dropdown d;
+            ui_dropdown(DD_CHOICE, &d);
+            tap(d.x0 + 40, d.y0 + 20 + lang_index(LANG_DE_DE) * DD_ROW + 8);
+            run(OV_TICKS);
+        }
         // the languages in turn, as listed: German first as in Germany, then the Swiss
         check(app.set.lang == LANG_DE_DE && strcmp(txt(S_SETTINGS), "Einstellungen") == 0
               && strcmp(txt(S_CASE), "Groß/klein beachten") == 0, "tap Language: Deutsch (Deutschland)");
         run(4);
         shot("20_dede_regional");
-        tap(100, SET_Y + 0 * SET_H + 10);
-        check(app.set.lang == LANG_DE_CH && strcmp(txt(S_CASE), "Gross/klein beachten") == 0, "tap again: Deutsch (Schweiz)");
+        set_choose(0, lang_index(LANG_DE_CH));
+        check(app.set.lang == LANG_DE_CH && strcmp(txt(S_CASE), "Gross/klein beachten") == 0, "Deutsch (Schweiz)");
         shot("20_de_regional");
         press(KEY_B);
         run(20);
@@ -2729,8 +2878,8 @@ int main(int argc, char **argv)
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);
         run(20);
-        tap(100, SET_Y + 0 * SET_H + 10);
-        check(app.set.lang == LANG_GSW && strcmp(txt(S_SETTINGS), "Iistellige") == 0, "tap again: Schwiizerdütsch");
+        set_choose(0, lang_index(LANG_GSW));
+        check(app.set.lang == LANG_GSW && strcmp(txt(S_SETTINGS), "Iistellige") == 0, "Schwiizerdütsch");
         run(4);
         shot("20_gsw_regional");
         // a look at the Swiss German screens
@@ -2756,13 +2905,13 @@ int main(int argc, char **argv)
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);
         run(20);
-        tap(100, SET_Y + 0 * SET_H + 10);
+        set_choose(0, lang_index(LANG_FR_FR));
         check(app.set.lang == LANG_FR_FR && strcmp(txt(S_SETTINGS), "Réglages") == 0
-              && strcmp(txt(S_DLDI), "Pilote DLDI correct ?") == 0, "tap again: Français (France)");
+              && strcmp(txt(S_DLDI), "Pilote DLDI correct ?") == 0, "Français (France)");
         run(4);
         shot("20_frfr_regional");
-        tap(100, SET_Y + 0 * SET_H + 10);
-        check(app.set.lang == LANG_FR_CH && strcmp(txt(S_DLDI), "Pilote DLDI correct?") == 0, "tap again: Français (Suisse)");
+        set_choose(0, lang_index(LANG_FR_CH));
+        check(app.set.lang == LANG_FR_CH && strcmp(txt(S_DLDI), "Pilote DLDI correct?") == 0, "Français (Suisse)");
         run(4);
         shot("20_fr_regional");
         // a look at the French screens
@@ -2787,7 +2936,7 @@ int main(int argc, char **argv)
         run(20);
         tap(100, SET_Y + 5 * SET_H + 10);
         run(20);
-        tap(100, SET_Y + 0 * SET_H + 10);
+        set_choose(0, lang_index(LANG_EN));
         check(app.set.lang == LANG_EN && strcmp(txt(S_SETTINGS), "Settings") == 0, "and back to English");
         press(KEY_B);
         run(20);

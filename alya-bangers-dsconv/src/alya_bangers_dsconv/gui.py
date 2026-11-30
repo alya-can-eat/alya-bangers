@@ -764,18 +764,21 @@ class Window(QWidget):
         self.card = output_for(self.card_dir, self.make_music.isChecked()) if self.card_dir else None
 
     # -- choosing
+    def _choose_dir(self, title: str, start: Path) -> Path | None:
+        """The folder dialog, for both folders: the chosen one, or None."""
+        d = QFileDialog.getExistingDirectory(self, title, str(start))
+        return Path(d) if d else None
+
     def _choose_src(self) -> None:
-        start = str(self.src) if self.src else str(Path.home())
-        d = QFileDialog.getExistingDirectory(self, T["music_dialog"], start)
+        d = self._choose_dir(T["music_dialog"], self.src or Path.home())
         if d:
-            self.src = Path(d)
+            self.src = d
             self._options_changed()
 
     def _choose_card(self) -> None:
-        start = str(self.card_dir if self.card_dir else next(iter(_mount_points()), Path.home()))
-        d = QFileDialog.getExistingDirectory(self, T["card_dialog"], start)
+        d = self._choose_dir(T["card_dialog"], self.card_dir or next(iter(_mount_points()), Path.home()))
         if d:
-            self.card_dir = Path(d)
+            self.card_dir = d
             self.make_music.blockSignals(True)
             self.make_music.setChecked(wants_music_folder(self.card_dir))
             self.make_music.blockSignals(False)

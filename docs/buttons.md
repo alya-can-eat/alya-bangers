@@ -14,7 +14,7 @@ Everything works by touch. The buttons do the same:
 | Y | row menu | queue |
 | SELECT | player | back to browsing |
 | START | play / pause | play / pause |
-| L / R | previous / next song (L restarts the song after 3 s) | same |
+| L / R | previous / next song (L restarts the song after 3 s; nothing before the first or after the last song, unless repeating) | same |
 
 - In menus: Up/Down, A chooses, B closes.
 - In the equalizer: X switches between the profiles (Up/Down) and the sliders (Left/Right: which one, Up/Down: 1 dB). A saves, Y deletes, B closes.

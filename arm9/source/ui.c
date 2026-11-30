@@ -367,15 +367,20 @@ void ui_init(void)
 }
 
 // The date in the format of Settings › Regional: 27.11.2026, 2026-11-27, 11/27/2026.
-static void ui_date(const struct tm *t, char *buf, int size)
+static void ui_date_as(const struct tm *t, int fmt, char *buf, int size)
 {
     int d = t->tm_mday, m = t->tm_mon + 1, y = t->tm_year + 1900;
-    switch (app.set.date_fmt)
+    switch (fmt)
     {
     case DATE_YMD: snprintf(buf, size, "%04d-%02d-%02d", y, m, d); break;
     case DATE_MDY: snprintf(buf, size, "%02d/%02d/%04d", m, d, y); break;
     default: snprintf(buf, size, "%02d.%02d.%04d", d, m, y); break;
     }
+}
+
+static void ui_date(const struct tm *t, char *buf, int size)
+{
+    ui_date_as(t, app.set.date_fmt, buf, size);
 }
 
 // The time: 18:40, or 6:40 pm.
@@ -1585,8 +1590,9 @@ static void draw_bar(int oy)
     gfx_fill(B, 0, y, SCREEN_W, 1, C_LINE);
     lit_box(16, y + 14, 28, 20, BTN_PLAY);
     play_pause(y + 14, 13, 14, 17, 18, 5, 12, 20, 5, pp_shape(), C_TEXT);
-    lit_box(48, y + 14, 28, 20, BTN_NEXT);
-    icon(B, 40, y + 5, 0x23ED, C_TEXT);     // its glyph sits 1 px low
+    if (app_can_next())
+        lit_box(48, y + 14, 28, 20, BTN_NEXT);
+    icon(B, 40, y + 5, 0x23ED, app_can_next() ? C_TEXT : C_FAINT);     // its glyph sits 1 px low
     if (app.add_mode)
         gfx_round_fill(B, 66, y + 4, 28, 20, 6, lit(BTN_ADD) ? gfx_mix(C_ACC, C_TEXT, 160) : C_ACC);
     else
@@ -1637,68 +1643,267 @@ static bool shifted(bool (*fn)(int), int arg, int x0, int y0, int x1, int y1, in
     return a;
 }
 
-static void draw_sort_menu(int oy)
+// ------------------------------------------------------------ dropdowns
+
+static bool theme_is(const Theme *a, const Theme *b);
+static const uint8_t sort_titles[SORT_SLOTS + 1] = { S_SORT_ARTISTS, S_SORT_ALBUMS, S_SORT_SONGS, S_SORT_SONGS,
+                                                     S_SORT_FOLDERS, S_SORT_SONGS };
+
+// Under a row, else over it, else (no room either way) at the bottom.
+static int dd_under(int row_y, int row_h, int h, int bottom)
 {
-    int slot = ui_sort_slot();
-    int n = ui_sort_option_count(slot);
-    int x0 = 96, x1 = 248;
-    int h = 20 + 16 * n + 4;
-    int y0 = oy + BAR_Y - h;
-    gfx_fill(B, x0, y0, x1 - x0, h + 1, C_PANEL);
-    gfx_rect(B, x0, y0, x1 - x0, h + 1, C_LINE);
-    static const uint8_t titles[SORT_SLOTS + 1] = { S_SORT_ARTISTS, S_SORT_ALBUMS, S_SORT_SONGS, S_SORT_SONGS,
-                                                    S_SORT_FOLDERS, S_SORT_SONGS };
-    text(B, x0 + 8, y0 + 2, txt(titles[slot]), C_DIM);
-    if (app.menu_sel >= 0)
-        highlight(x0 + 1, y0 + 20 + app.menu_vis, x1 - x0 - 2, 16, y0 + 20, y0 + 20 + 16 * n, C_SEL);
-    for (int i = 0; i < n; i++)
+    if (row_y + row_h + h <= bottom)
+        return row_y + row_h;
+    return row_y - h >= 0 ? row_y - h : bottom - h;
+}
+
+// The settings row a setting's choices hang from, and how wide they are.
+static void choice_box(Dropdown *d)
+{
+    const SetItem *it = ui_set_item(app.set_page, app.choice_row);
+    int w = font_text_width(txt(it->label)) + 16;
+    for (int i = 0; i < d->n; i++)
     {
-        int y = y0 + 20 + i * 16;
-        bool cur = *app_sort_of(slot) == i;
-        icon(B, x0 + 4, y, cur ? 0x25CF : 0x25CB, cur ? C_ACC : C_DIM);
-        text(B, x0 + 24, y, ui_sort_option(slot, i), C_TEXT);
+        int ow = 24 + font_text_width(ui_choice_name(it->id, i)) + 8;
+        w = ow > w ? ow : w;
     }
+    d->x1 = 248;
+    d->x0 = d->x1 - w < 8 ? 8 : d->x1 - w;
+    int row_y = ui_set_row_y(app.set_page, app.choice_row) - ui_set_scroll(app.set_page);
+    d->y0 = dd_under(row_y, ui_set_row_h(app.set_page, app.choice_row), DD_H(d->rows), SCREEN_H);
+}
+
+bool ui_dropdown(DdKind kind, Dropdown *d)
+{
+    *d = (Dropdown){ .kind = kind, .from = BAR_Y };
+    switch (kind)
+    {
+    case DD_SORT:           // rises from behind the bar
+        d->n = d->rows = ui_sort_option_count(ui_sort_slot());
+        d->x0 = 96, d->x1 = 248, d->y0 = BAR_Y - DD_H(d->rows);
+        return true;
+    case DD_ROWMENU:            // a row's: at the row
+        if (app.menu_item < 0 || app.menu_item >= app.n_items)
+            return false;
+        d->n = d->rows = app_row_count(app.menu_item);
+        d->x0 = 88, d->x1 = 240;
+        d->y0 = ui_rowmenu_y(list_y() + (app.menu_item - app.scroll) * ROW_H);
+        return true;
+    case DD_PL_ADD:         // New playlist, then the playlists
+        d->n = 1 + pl_count(), d->rows = PLADD_ROWS;
+        d->x0 = PLADD_X0, d->x1 = PLADD_X1, d->y0 = BAR_Y - PLADD_H;
+        d->scroll = &app.pl_scroll;
+        return true;
+    case DD_IM:             // the keyboard's input: rises from the screen's bottom
+        d->n = d->rows = IM_COUNT;
+        d->x0 = 4, d->x1 = 180, d->y0 = ui_im_menu_y(), d->from = SCREEN_H;
+        return true;
+    case DD_PRESETS:        // out of their button
+        d->n = d->rows = THEME_PRESETS;
+        d->x0 = PRESET_X0, d->x1 = PRESET_X1, d->y0 = PRESET_Y, d->from = THEME_PRESETS_Y - 4;
+        d->fixed = true;
+        return true;
+    case DD_PRIDE:
+        d->n = PRIDE_COUNT, d->rows = PRIDE_ROWS;
+        d->x0 = PRIDE_X0, d->x1 = PRIDE_X1, d->y0 = PRIDE_Y, d->from = THEME_PRIDE_Y - 4;
+        d->scroll = &app.pride_scroll;
+        d->fixed = true;
+        return true;
+    case DD_CHOICE:         // a setting's: at its row
+        if (app.choice_row < 0 || app.choice_row >= ui_set_count(app.set_page))
+            return false;
+        d->n = d->rows = ui_choice_count(ui_set_item(app.set_page, app.choice_row)->id);
+        if (d->n <= 0)
+            return false;
+        d->from = SCREEN_H;
+        choice_box(d);
+        return true;
+    default: return false;
+    }
+}
+
+int ui_dd_at(const Dropdown *d, int x, int y)
+{
+    int r0 = d->y0 + 20;
+    if (x < d->x0 || x >= d->x1 || y < d->y0 || y >= d->y0 + DD_H(d->rows))
+        return DD_AT_OUT;
+    if (d->n > d->rows && x >= d->x1 - DD_BAR_W && y >= r0 && y < r0 + DD_ROW * d->rows)
+        return DD_AT_BAR;
+    if (y < r0 || y >= r0 + DD_ROW * d->rows)
+        return DD_AT_BOX;
+    int i = (d->scroll ? *d->scroll : 0) + (y - r0) / DD_ROW;
+    return i < d->n ? i : DD_AT_BOX;
+}
+
+static void dd_title(const Dropdown *d, char *buf, int size)
+{
+    switch (d->kind)
+    {
+    case DD_SORT: snprintf(buf, size, "%s", txt(sort_titles[ui_sort_slot()])); break;
+    case DD_ROWMENU: ui_item_label(&app.items[app.menu_item], buf, size); break;
+    case DD_PL_ADD: snprintf(buf, size, "%s", txt(S_ADD_TO_PL)); break;
+    case DD_IM: snprintf(buf, size, "%s", txt(S_INPUT)); break;
+    case DD_PRESETS: snprintf(buf, size, "%s", txt(S_PRESETS)); break;
+    case DD_PRIDE: snprintf(buf, size, "%s", txt(S_PRIDE_WHERE)); break;
+    case DD_CHOICE: snprintf(buf, size, "%s", txt(ui_set_item(app.set_page, app.choice_row)->label)); break;
+    default: buf[0] = 0; break;
+    }
+}
+
+// One of the choices, the one in use marked: ● and ○.
+static void dd_choice_row(int x0, int y, const char *name, bool cur)
+{
+    icon(B, x0 + 4, y, cur ? 0x25CF : 0x25CB, cur ? C_ACC : C_DIM);
+    text(B, x0 + 24, y, name, C_TEXT);
+}
+
+// Option i at y; the row ends at x1 (the scroll bar's left, if it has one).
+static void dd_row(const Dropdown *d, int i, int x0, int y, int x1)
+{
+    switch (d->kind)
+    {
+    case DD_SORT:
+        dd_choice_row(x0, y, ui_sort_option(ui_sort_slot(), i), *app_sort_of(ui_sort_slot()) == i);
+        break;
+    case DD_CHOICE:
+    {
+        int id = ui_set_item(app.set_page, app.choice_row)->id;
+        dd_choice_row(x0, y, ui_choice_name(id, i), ui_choice_cur(id) == i);
+        break;
+    }
+    case DD_ROWMENU:
+    {
+        // play, next, to the queue; then to a playlist, out of the playlist, renaming or deleting it
+        static const uint32_t icons[3] = { 0x25B6, 0x21B3, '+' };
+        static const uint16_t names[3] = { S_PLAY_NOW, S_PLAY_NEXT, S_ADD_QUEUE };
+        uint32_t ic = i < 3 ? icons[i] : 0;
+        uint16_t nm = i < 3 ? names[i] : S_NONE;
+        if (i >= 3)
+        {
+            int a = app_row_action(app.menu_item, i);
+            ic = a == ROWX_ADD ? 0x1F3B5 : (a == ROWX_RENAME ? 0x1F589 : 0xD7);   // 🎵 🖉 ×
+            nm = a == ROWX_ADD ? S_ADD_TO_PL : (a == ROWX_REMOVE ? S_PL_REMOVE : (a == ROWX_RENAME ? S_PL_RENAME : S_EQ_DELETE));
+        }
+        icon(B, x0 + 4, y, ic, C_ACC);
+        text(B, x0 + 24, y, txt(nm), C_TEXT);
+        break;
+    }
+    case DD_PL_ADD:
+    {
+        if (i == 0)
+        {
+            icon(B, x0 + 4, y, '+', C_ACC);
+            text(B, x0 + 24, y, txt(S_PL_NEW), C_ACC);
+            break;
+        }
+        char c[12];
+        snprintf(c, sizeof(c), "%d", pl_size(i - 1));
+        int cw = font_text_width(c);
+        text_r(B, x1 - 6, y, c, C_DIM);
+        icon(B, x0 + 4, y, 0x1F3B5, C_DIM);
+        font_draw(B, x0 + 24, y, x1 - x0 - 36 - cw, pl_name(i - 1), C_TEXT);
+        break;
+    }
+    case DD_IM:
+    {
+        bool cur = i == app.im;
+        font_draw_ex(B, x0 + 8, y, 0, SCREEN_W, kb_im_label(i), cur ? C_ACC : C_TEXT, i == IM_KANA, 1);
+        text(B, x0 + 48, y, txt(S_IM_LATIN + i), cur ? C_TEXT : C_DIM);
+        break;
+    }
+    case DD_PRESETS:
+    {
+        // its three colours, its name
+        const Theme *t = &theme_presets[i].theme;
+        const uint16_t sw[3] = { t->bg, t->text, t->acc };
+        for (int k = 0; k < 3; k++)
+        {
+            gfx_fill(B, x0 + 8 + k * 11, y + 3, 10, 10, COLOR(16, 16, 18));
+            gfx_fill(B, x0 + 9 + k * 11, y + 4, 8, 8, sw[k] | 0x8000);
+        }
+        text(B, x0 + 46, y, txt(theme_presets[i].name), COLOR(31, 31, 31));
+        if (theme_is(t, &app.theme))
+            text_r(B, x1 - 6, y, "•", COLOR(31, 31, 31));
+        break;
+    }
+    case DD_PRIDE:
+        // a small flag, its name (none: the accent colour)
+        if (i == PRIDE_NONE)
+            gfx_fill(B, x0 + 8, y + 3, 18, 11, C_ACC);
+        else
+            for (int yy = 0; yy < 11; yy++)
+                for (int xx = 0; xx < 18; xx++)
+                    gfx_fill(B, x0 + 8 + xx, y + 3 + yy, 1, 1, pride_color(i, xx, yy, 18, 11));
+        text(B, x0 + 32, y, txt(i == PRIDE_NONE ? S_PRIDE_NONE : S_FLAG_RAINBOW + i - 1), COLOR(31, 31, 31));
+        if (i == app.set.pride)
+            text_r(B, x1 - 6, y, "•", COLOR(31, 31, 31));
+        break;
+    default: break;
+    }
+}
+
+// A dropdown, moved right by dx and down by oy; p: how far it has risen (0 .. 256).
+static void dd_draw(const Dropdown *d, int dx, int oy, int p)
+{
+    const int c0 = B->cx0, c1 = B->cy0, c2 = B->cx1, c3 = B->cy1;
+    int x0 = d->x0 + dx, x1 = d->x1 + dx, h = DD_H(d->rows), from = oy + d->from;
+    int y0 = oy + d->y0 + (d->from - d->y0) * (256 - p) / 256;
+    bool bar = d->n > d->rows;
+    int rx1 = bar ? x1 - DD_BAR_W : x1;
+    int r0 = y0 + 20, r1 = r0 + DD_ROW * d->rows;
+    uint16_t panel = d->fixed ? COLOR(5, 5, 6) : C_PANEL, edge = d->fixed ? COLOR(20, 20, 22) : C_ACC;
+    uint16_t dim = d->fixed ? COLOR(18, 18, 20) : C_DIM, sel = d->fixed ? COLOR(11, 11, 13) : C_SEL;
+#define DD_CLIP(a, b, c, e) gfx_clip(B, (a) > c0 ? (a) : c0, (b) > c1 ? (b) : c1, (c) < c2 ? (c) : c2, (e) < c3 ? (e) : c3)
+    DD_CLIP(x0, y0, x1, from);          // cut where it rises from
+    gfx_fill(B, x0, y0, x1 - x0, h, panel);
+    gfx_rect(B, x0, y0, x1 - x0, h, edge);
+    char title[256];
+    dd_title(d, title, sizeof(title));
+    font_draw(B, x0 + 8, y0 + 2, x1 - x0 - 16, title, dim);
+    int first = d->scroll ? *d->scroll : 0;
+    DD_CLIP(x0 + 1, r0, rx1, r1 < from ? r1 : from);
+    if (app.menu_sel >= 0)
+        gfx_fill(B, x0 + 1, r0 + app.menu_vis, rx1 - x0 - (bar ? 1 : 2), DD_ROW, sel);
+    for (int r = 0; r < d->rows && first + r < d->n; r++)
+        dd_row(d, first + r, x0, r0 + r * DD_ROW, rx1);
+    if (bar)
+    {
+        // the scroll bar of the lists
+        DD_CLIP(rx1, r0, x1, from);
+        int th = DD_ROW * d->rows, kh = th * d->rows / d->n, max = d->n - d->rows;
+        gfx_fill(B, rx1, r0, DD_BAR_W - 1, th, d->fixed ? COLOR(9, 9, 10) : C_BG);
+        uint16_t knob = app.dd_bar_drag ? (d->fixed ? COLOR(31, 31, 31) : C_ACC) : (d->fixed ? dim : C_ACC_DIM);
+        gfx_fill(B, rx1 + 3, r0 + (th - kh) * first / max, 6, kh, knob);
+    }
+#undef DD_CLIP
+    gfx_clip(B, c0, c1, c2, c3);
+}
+
+// The menu that's an overlay of the browser (sort, a row's, Add to playlist, the input).
+static bool dd_overlay(int oy)
+{
+    static const DdKind of[] = { [OV_SORT] = DD_SORT, [OV_ROWMENU] = DD_ROWMENU, [OV_PL_ADD] = DD_PL_ADD,
+                                 [OV_IM] = DD_IM };
+    Dropdown d;
+    if ((int)app.ov_vis >= (int)(sizeof(of) / sizeof(of[0])) || of[app.ov_vis] == DD_NONE
+        || !ui_dropdown(of[app.ov_vis], &d))
+        return false;
+    int p = ov_progress();
+    dd_draw(&d, 0, oy, p);
+    return p < 256;
+}
+
+// One that rises in the settings (Presets, Pride, a setting's choices): t of OV_TICKS.
+static void dd_rising(DdKind kind, int dx, int t)
+{
+    Dropdown d;
+    if (t > 0 && ui_dropdown(kind, &d))
+        dd_draw(&d, dx, 0, ease_out(clamp256(t * 256 / OV_TICKS)));
 }
 
 int ui_rowmenu_y(int row_y)
 {
-    // under the row, else over it, else (no room either way) on the bar
-    int h = 20 + 16 * app_row_count(app.menu_item) + 4;
-    if (row_y + ROW_H + h <= BAR_Y)
-        return row_y + ROW_H;
-    return row_y - h >= 0 ? row_y - h : BAR_Y - h;
-}
-
-static void draw_row_menu(int oy)
-{
-    if (app.menu_item < 0 || app.menu_item >= app.n_items)
-        return;
-    int row_y = list_y() + (app.menu_item - app.scroll) * ROW_H;
-    int y0 = oy + ui_rowmenu_y(row_y);
-    int rows = app_row_count(app.menu_item);
-    int x0 = 88, x1 = 240, h = 20 + 16 * rows + 4;
-    gfx_fill(B, x0, y0, x1 - x0, h, C_PANEL);
-    gfx_rect(B, x0, y0, x1 - x0, h, C_ACC);
-    char label[256];
-    ui_item_label(&app.items[app.menu_item], label, sizeof(label));
-    font_draw(B, x0 + 8, y0 + 2, x1 - x0 - 16, label, C_DIM);
-    // then: to a playlist, out of the playlist, renaming or deleting it
-    uint32_t icons[5] = { 0x25B6, 0x21B3, '+' };
-    uint16_t names[5] = { S_PLAY_NOW, S_PLAY_NEXT, S_ADD_QUEUE };
-    for (int r = 3; r < rows && r < 5; r++)
-    {
-        int a = app_row_action(app.menu_item, r);
-        icons[r] = a == ROWX_ADD ? 0x1F3B5 : (a == ROWX_RENAME ? 0x1F589 : 0xD7);   // 🎵 🖉 ×
-        names[r] = a == ROWX_ADD ? S_ADD_TO_PL : (a == ROWX_REMOVE ? S_PL_REMOVE : (a == ROWX_RENAME ? S_PL_RENAME : S_EQ_DELETE));
-    }
-    if (app.menu_sel >= 0)
-        highlight(x0 + 1, y0 + 20 + app.menu_vis, x1 - x0 - 2, 16, y0 + 20, y0 + 20 + 16 * rows, C_SEL);
-    for (int i = 0; i < rows; i++)
-    {
-        int y = y0 + 20 + i * 16;
-        icon(B, x0 + 4, y, icons[i], C_ACC);
-        text(B, x0 + 24, y, txt(names[i]), C_TEXT);
-    }
+    return dd_under(row_y, ROW_H, DD_H(app_row_count(app.menu_item)), BAR_Y);
 }
 
 #define SETTINGS_TOAST  28      // over the settings: at the bottom of the screen
@@ -1711,86 +1916,6 @@ static bool draw_toast(int oy)
     gfx_fill(B, 8, y, 228, 20, C_PANEL);
     gfx_rect(B, 8, y, 228, 20, C_ACC);
     marquee1(B, 16, y + 2, TOAST_W, app.toast, C_TEXT, app.frame - app.toast_from, false);
-    return true;
-}
-
-static bool w_sort(int oy) { draw_sort_menu(oy); return false; }
-static bool w_row(int oy) { draw_row_menu(oy); return false; }
-
-// Both menus rise from behind the bottom bar.
-static bool sort_menu_moving(int oy)
-{
-    int p = ov_progress();
-    if (p >= 256)
-    {
-        draw_sort_menu(oy);
-        return false;
-    }
-    int h = 20 + 16 * ui_sort_option_count(ui_sort_slot()) + 4;
-    int y0 = oy + BAR_Y - h;
-    shifted(w_sort, oy, 96, y0, 248, oy + BAR_Y + 1, (h + 1) * (256 - p) / 256, oy + BAR_Y + 1);
-    return true;
-}
-
-static bool row_menu_moving(int oy)
-{
-    int p = ov_progress();
-    if (p >= 256)
-    {
-        draw_row_menu(oy);
-        return false;
-    }
-    int y0 = oy + ui_rowmenu_y(list_y() + (app.menu_item - app.scroll) * ROW_H);
-    int h = 20 + 16 * app_row_count(app.menu_item) + 4;
-    shifted(w_row, oy, 88, y0, 240, y0 + h, (oy + BAR_Y - y0) * (256 - p) / 256, oy + BAR_Y);
-    return true;
-}
-
-// "Add to playlist": New playlist, then the playlists with their songs.
-static void draw_pl_add(int oy)
-{
-    int x0 = PLADD_X0, x1 = PLADD_X1, y0 = oy + BAR_Y - PLADD_H;
-    gfx_fill(B, x0, y0, x1 - x0, PLADD_H, C_PANEL);
-    gfx_rect(B, x0, y0, x1 - x0, PLADD_H, C_ACC);
-    text(B, x0 + 8, y0 + 2, txt(S_ADD_TO_PL), C_DIM);
-    int r0 = y0 + 20, n = 1 + pl_count();
-    if (app.menu_sel >= 0)
-        highlight(x0 + 1, r0 + app.menu_vis, x1 - x0 - 2, 16, r0, r0 + 16 * PLADD_ROWS, C_SEL);
-    for (int r = 0; r < PLADD_ROWS && app.pl_scroll + r < n; r++)
-    {
-        int i = app.pl_scroll + r, y = r0 + r * 16;
-        if (i == 0)
-        {
-            icon(B, x0 + 4, y, '+', C_ACC);
-            text(B, x0 + 24, y, txt(S_PL_NEW), C_ACC);
-            continue;
-        }
-        char c[12];
-        snprintf(c, sizeof(c), "%d", pl_size(i - 1));
-        int cw = font_text_width(c);
-        text_r(B, x1 - 10, y, c, C_DIM);
-        icon(B, x0 + 4, y, 0x1F3B5, C_DIM);
-        font_draw(B, x0 + 24, y, x1 - x0 - 40 - cw, pl_name(i - 1), C_TEXT);
-    }
-    if (n > PLADD_ROWS)
-    {
-        int h = 16 * PLADD_ROWS, th = h * PLADD_ROWS / n;
-        gfx_fill(B, x1 - 4, r0 + (h - th) * app.pl_scroll / (n - PLADD_ROWS), 2, th, C_ACC_DIM);
-    }
-}
-
-static bool w_pl_add(int oy) { draw_pl_add(oy); return false; }
-
-static bool pl_add_moving(int oy)
-{
-    int p = ov_progress();
-    if (p >= 256)
-    {
-        draw_pl_add(oy);
-        return false;
-    }
-    int y0 = oy + BAR_Y - PLADD_H;
-    shifted(w_pl_add, oy, PLADD_X0, y0, PLADD_X1, oy + BAR_Y + 1, (PLADD_H + 1) * (256 - p) / 256, oy + BAR_Y + 1);
     return true;
 }
 
@@ -2269,38 +2394,6 @@ int ui_im_menu_y(void)
     return 161 - (20 + 16 * IM_COUNT + 4) - 2;
 }
 
-static void draw_im_menu(int oy)
-{
-    int x0 = 4, x1 = 180, h = 20 + 16 * IM_COUNT + 4, y0 = oy + ui_im_menu_y();
-    gfx_fill(B, x0, y0, x1 - x0, h, C_PANEL);
-    gfx_rect(B, x0, y0, x1 - x0, h, C_ACC);
-    text(B, x0 + 8, y0 + 2, txt(S_INPUT), C_DIM);
-    if (app.menu_sel >= 0)
-        highlight(x0 + 1, y0 + 20 + app.menu_vis, x1 - x0 - 2, 16, y0 + 20, y0 + 20 + 16 * IM_COUNT, C_SEL);
-    for (int i = 0; i < IM_COUNT; i++)
-    {
-        int y = y0 + 20 + i * 16;
-        bool cur = i == app.im;
-        font_draw_ex(B, x0 + 8, y, 0, SCREEN_W, kb_im_label(i), cur ? C_ACC : C_TEXT, i == IM_KANA, 1);
-        text(B, x0 + 48, y, txt(S_IM_LATIN + i), cur ? C_TEXT : C_DIM);
-    }
-}
-
-static bool w_im(int oy) { draw_im_menu(oy); return false; }
-
-static bool im_menu_moving(int oy)
-{
-    int p = ov_progress();
-    if (p >= 256)
-    {
-        draw_im_menu(oy);
-        return false;
-    }
-    int y0 = oy + ui_im_menu_y(), h = 20 + 16 * IM_COUNT + 4;
-    shifted(w_im, oy, 4, y0, 180, y0 + h, (SCREEN_H - y0) * (256 - p) / 256, SCREEN_H);
-    return true;
-}
-
 static const uint8_t filter_names[FM_COUNT] = { S_SEARCH_IN, S_TAGS, S_INFO_RATING, S_INFO_YEAR, S_PLAYED, S_FOLDER };
 
 // The filters (kind -1), the tags (F_TAGS) or a filter's choices, with the left edge at dx.
@@ -2414,18 +2507,11 @@ static bool draw_panel(int oy)
         draw_bar(oy);
         if (app.tab == TAB_SEARCH)
             anim |= search_layers(oy);
-        if (app.ov_vis == OV_SORT)
-            anim |= sort_menu_moving(oy);
-        if (app.ov_vis == OV_ROWMENU)
-            anim |= row_menu_moving(oy);
-        if (app.ov_vis == OV_PL_ADD)
-            anim |= pl_add_moving(oy);
+        anim |= dd_overlay(oy);         // sort, a row's, Add to playlist, the input
         if (app.ov_vis == OV_PL_ASK)
             draw_pl_ask(oy);
         if (app.ov_vis == OV_FILTER)
             anim |= filter_menu_moving(oy);
-        if (app.ov_vis == OV_IM)
-            anim |= im_menu_moving(oy);
         anim |= draw_toast(oy);
     }
     gfx_unclip(B);
@@ -2558,11 +2644,15 @@ static bool draw_player_area(void)
     icon(B, 20, cy - 8, 0x1F500, sh ? C_ACC : C_DIM);
     if (sh)
         gfx_fill(B, 26, cy + 10, 4, 2, C_ACC);
-    lit_box(78, cy, 36, 32, BTN_PREV);
-    big_next(78, cy, C_TEXT, true);
+    // nothing before the first song or after the last: faint
+    bool prev = app_can_prev(), next = app_can_next();
+    if (prev)
+        lit_box(78, cy, 36, 32, BTN_PREV);
+    big_next(78, cy, prev ? C_TEXT : C_FAINT, true);
     play_button(cy);
-    lit_box(178, cy, 36, 32, BTN_PNEXT);
-    big_next(178, cy, C_TEXT, false);
+    if (next)
+        lit_box(178, cy, 36, 32, BTN_PNEXT);
+    big_next(178, cy, next ? C_TEXT : C_FAINT, false);
     int rep = queue_repeat();
     lit_box(228, cy + 1, 32, 30, BTN_REPEAT);
     icon(B, 220, cy - 8, rep == REPEAT_ONE ? 0x1F502 : 0x1F501, rep ? C_ACC : C_DIM);
@@ -2571,6 +2661,10 @@ static bool draw_player_area(void)
     icon(B, 12, 140, 0x24D8, C_TEXT);
     lit_box(48, 148, 28, 24, BTN_EQ);
     icon(B, 40, 140, ICON_EQ, eq_bands_active() ? C_ACC : C_TEXT);   // lit while it changes the sound
+    // Hold: L/R locked while the lid is closed (lit when it is)
+    bool hold = !app.set.lr_skip_lid;
+    lit_box((HOLD_X0 + HOLD_X1) / 2 + 2, 148, 28, 24, BTN_HOLD);
+    icon(B, (HOLD_X0 + HOLD_X1) / 2 - 6, 140, hold ? 0x1F512 : 0x1F513, hold ? C_ACC : C_DIM);
     lit_box(236, 148, 28, 24, BTN_QUEUE);
     icon(B, 228, 140, 0x2630, C_TEXT);
     pill(128, 140, 0x2B9D, lit(BTN_UP));
@@ -3087,12 +3181,70 @@ static bool set_on(int id)
     }
 }
 
-static const char *set_value(int id)
+static const char *const kb_names[KB_LAYOUTS] = { "QWERTY", "QWERTZ", "AZERTY" };
+
+int ui_choice_count(int id)
+{
+    switch (id)
+    {
+    case SET_RG: return RG_MODES;
+    case SET_TIME_RIGHT: return 2;
+    case SET_LANG: return LANG_COUNT;
+    case SET_KEYBOARD: return KB_LAYOUTS;
+    case SET_CLOCK: return 2;
+    case SET_DATE: return DATE_FORMATS;
+    default: return 0;      // a toggle, a page, the picker
+    }
+}
+
+const char *ui_choice_name(int id, int i)
 {
     static const uint8_t rg[RG_MODES] = { S_OFF, S_RG_TRACK, S_RG_ALBUM, S_AUTO };
     switch (id)
     {
-    case SET_RG: return txt(rg[app.set.rg_mode]);
+    case SET_RG: return txt(rg[i]);
+    case SET_TIME_RIGHT: return txt(i ? S_LEFT : S_LENGTH);
+    case SET_LANG: return lang_name(lang_order(i));     // each in its own language, in full
+    case SET_KEYBOARD: return kb_names[i];
+    case SET_CLOCK: return i ? "12 h" : "24 h";
+    case SET_DATE:
+    {
+        // today, the way it would be shown
+        static char d[40];
+        time_t now = time(NULL);
+        struct tm tmv;
+        localtime_r(&now, &tmv);
+        ui_date_as(&tmv, i, d, sizeof(d));
+        return d;
+    }
+    default: return "";
+    }
+}
+
+int ui_choice_cur(int id)
+{
+    switch (id)
+    {
+    case SET_RG: return app.set.rg_mode;
+    case SET_TIME_RIGHT: return app.set.show_remaining;
+    case SET_LANG: return lang_index(app.set.lang);
+    case SET_KEYBOARD: return app.set.keyboard < KB_LAYOUTS ? app.set.keyboard : 0;
+    case SET_CLOCK: return app.set.clock_12h;
+    case SET_DATE: return app.set.date_fmt;
+    default: return -1;
+    }
+}
+
+static const char *set_value(int id)
+{
+    switch (id)
+    {
+    case SET_RG:
+    case SET_TIME_RIGHT:
+    case SET_KEYBOARD:
+    case SET_CLOCK:
+    case SET_DATE:
+        return ui_choice_name(id, ui_choice_cur(id));
     case SET_MUSIC_DIR:
     case SET_LAUNCHER:
     {
@@ -3122,24 +3274,7 @@ static const char *set_value(int id)
         }
         return v;
     }
-    case SET_TIME_RIGHT: return txt(app.set.show_remaining ? S_LEFT : S_LENGTH);
     case SET_LANG: return lang_short(app.set.lang);     // "Deutsch (CH)": room for "Language"
-    case SET_KEYBOARD:
-    {
-        static const char *const names[KB_LAYOUTS] = { "QWERTY", "QWERTZ", "AZERTY" };
-        return names[app.set.keyboard < KB_LAYOUTS ? app.set.keyboard : 0];
-    }
-    case SET_CLOCK: return app.set.clock_12h ? "12 h" : "24 h";
-    case SET_DATE:
-    {
-        // today, the way it's shown
-        static char d[40];
-        time_t now = time(NULL);
-        struct tm tmv;
-        localtime_r(&now, &tmv);
-        ui_date(&tmv, d, sizeof(d));
-        return d;
-    }
     default: return "";
     }
 }
@@ -3177,36 +3312,6 @@ static bool theme_is(const Theme *a, const Theme *b)
     return ((a->bg ^ b->bg) & 0x7FFF) == 0 && ((a->text ^ b->text) & 0x7FFF) == 0 && ((a->acc ^ b->acc) & 0x7FFF) == 0;
 }
 
-// The preset themes, rising out of their button; fixed colours, each with
-// its three colours, the one in use marked.
-static void presets_list(int dx)
-{
-    int p = ease_out(clamp256(app.presets_t * 256 / OV_TICKS));
-    int x0 = dx + PRESET_X0, x1 = dx + PRESET_X1, h = THEME_PRESETS_Y - 4 - PRESET_Y;
-    int y0 = PRESET_Y + h * (256 - p) / 256;
-    gfx_clip(B, x0 < 0 ? 0 : x0, PRESET_Y, x1, THEME_PRESETS_Y - 4);
-    gfx_fill(B, x0, y0, x1 - x0, h, COLOR(5, 5, 6));
-    gfx_rect(B, x0, y0, x1 - x0, h, COLOR(20, 20, 22));
-    text(B, x0 + 8, y0 + 2, txt(S_PRESETS), COLOR(18, 18, 20));
-    if (app.menu_sel >= 0)
-        gfx_fill(B, x0 + 1, y0 + 20 + app.menu_vis, x1 - x0 - 2, 16, COLOR(11, 11, 13));
-    for (int i = 0; i < THEME_PRESETS; i++)
-    {
-        const Theme *t = &theme_presets[i].theme;
-        int y = y0 + 20 + i * 16;
-        const uint16_t sw[3] = { t->bg, t->text, t->acc };
-        for (int k = 0; k < 3; k++)
-        {
-            gfx_fill(B, x0 + 8 + k * 11, y + 3, 10, 10, COLOR(16, 16, 18));
-            gfx_fill(B, x0 + 9 + k * 11, y + 4, 8, 8, sw[k] | 0x8000);
-        }
-        text(B, x0 + 46, y, txt(theme_presets[i].name), COLOR(31, 31, 31));
-        if (theme_is(t, &app.theme))
-            text_r(B, x1 - 8, y, "•", COLOR(31, 31, 31));
-    }
-    gfx_clip(B, dx < 0 ? 0 : dx, 0, SCREEN_W, SCREEN_H);
-}
-
 // A small disc: the flag, or (none) the accent colour.
 static void pride_dot(int cx, int cy, int r, int flag)
 {
@@ -3223,47 +3328,6 @@ static void pride_dot(int cx, int cy, int r, int flag)
         for (int x = -dx; x <= dx; x++)
             gfx_fill(B, cx + x, cy + dy, 1, 1, pride_color(flag, x + r, dy + r, 2 * r + 1, 2 * r + 1));
     }
-}
-
-// The flags, rising out of the Pride button like the presets: in fixed
-// colours, a small flag and its name each, the one in use marked; the scroll
-// bar of the lists on the right.
-static void pride_list(int dx)
-{
-    int p = ease_out(clamp256(app.pride_t * 256 / OV_TICKS));
-    int x0 = dx + PRIDE_X0, x1 = dx + PRIDE_X1, h = THEME_PRIDE_Y - 4 - PRIDE_Y;
-    int y0 = PRIDE_Y + h * (256 - p) / 256;
-    gfx_clip(B, x0 < 0 ? 0 : x0, PRIDE_Y, x1, THEME_PRIDE_Y - 4);
-    gfx_fill(B, x0, y0, x1 - x0, h, COLOR(5, 5, 6));
-    gfx_rect(B, x0, y0, x1 - x0, h, COLOR(20, 20, 22));
-    text(B, x0 + 8, y0 + 2, txt(S_PRIDE_WHERE), COLOR(18, 18, 20));
-    int bx = x1 - 13;                       // the scroll bar's column
-    gfx_clip(B, x0 < 0 ? 0 : x0, y0 + 20 > PRIDE_Y ? y0 + 20 : PRIDE_Y, bx, THEME_PRIDE_Y - 8);
-    if (app.menu_sel >= 0)
-        gfx_fill(B, x0 + 1, y0 + 20 + app.menu_vis, bx - x0 - 1, 16, COLOR(11, 11, 13));
-    for (int r = 0; r < PRIDE_ROWS + 1; r++)
-    {
-        int i = app.pride_scroll + r, y = y0 + 20 + r * 16;
-        if (i >= PRIDE_COUNT)
-            break;
-        if (i == PRIDE_NONE)
-            gfx_fill(B, x0 + 8, y + 3, 18, 11, C_ACC);
-        else
-            for (int yy = 0; yy < 11; yy++)
-                for (int xx = 0; xx < 18; xx++)
-                    gfx_fill(B, x0 + 8 + xx, y + 3 + yy, 1, 1, pride_color(i, xx, yy, 18, 11));
-        text(B, x0 + 32, y, txt(i == PRIDE_NONE ? S_PRIDE_NONE : S_FLAG_RAINBOW + i - 1), COLOR(31, 31, 31));
-        if (i == app.set.pride)
-            text_r(B, bx - 4, y, "•", COLOR(31, 31, 31));
-    }
-    gfx_clip(B, x0 < 0 ? 0 : x0, PRIDE_Y, x1, THEME_PRIDE_Y - 4);
-    // the scroll bar
-    int ty = y0 + 20, th = 16 * PRIDE_ROWS, max = PRIDE_COUNT - PRIDE_ROWS;
-    gfx_fill(B, bx, ty, 12, th, COLOR(9, 9, 10));
-    int kh = th * PRIDE_ROWS / PRIDE_COUNT;
-    gfx_fill(B, bx + 3, ty + (th - kh) * app.pride_scroll / max, 6, kh,
-             app.pride_bar_drag ? COLOR(31, 31, 31) : COLOR(18, 18, 20));
-    gfx_clip(B, dx < 0 ? 0 : dx, 0, SCREEN_W, SCREEN_H);
 }
 
 static void theme_body(int dx)
@@ -3305,10 +3369,8 @@ static void theme_body(int dx)
     pride_dot(x + 14, THEME_PRIDE_Y + 11, 8, app.set.pride);
     text(B, x + 28, THEME_PRIDE_Y + 3, txt(S_PRIDE), popen ? COLOR(4, 4, 5) : COLOR(31, 31, 31));
     cp_draw(B, dx, app.theme_hsv);
-    if (app.presets_t > 0)
-        presets_list(dx);
-    if (app.pride_t > 0)
-        pride_list(dx);
+    dd_rising(DD_PRESETS, dx, app.presets_t);
+    dd_rising(DD_PRIDE, dx, app.pride_t);
 }
 
 // A settings page with its left edge at dx (pages slide in from the right).
@@ -3529,7 +3591,12 @@ static bool draw_settings(void)
             push_left(dx);
     }
     if (dx < SCREEN_W)
-        anim |= settings_page(app.set_shown, dx, app.set_page != PAGE_TOP && !app.picking);
+    {
+        anim |= settings_page(app.set_shown, dx, app.set_page != PAGE_TOP && !app.picking && !app.choice_open);
+        if (app.set_shown == app.set_page)
+            dd_rising(DD_CHOICE, dx, app.choice_t);     // a setting's choices, under its row
+        anim |= app.choice_t > 0 && app.choice_t < OV_TICKS;
+    }
     if (px < SCREEN_W)
     {
         push_left(px);

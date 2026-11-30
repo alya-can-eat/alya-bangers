@@ -7,11 +7,12 @@
 The cover of the song on a turning record, with a visualizer.
 
 - ⮟ in the bottom bar opens the player.
-- Buttons: seek bar, shuffle, previous, play/pause, next, repeat, ⓘ song info, ☰ queue, ⮝ back to browsing
+- Buttons: seek bar, shuffle, previous, play/pause, next, repeat, ⓘ song info, 🔒 hold, ☰ queue, ⮝ back to browsing
+- Previous on the first song and Next on the last are faint and do nothing (with repeat on they go round).
 - ⓘ: give the song stars.
 - ☰: the queue. Jump to a song, remove it or move it.
 - The slider button next to ⓘ: the equalizer (Bass, Mid, Treble), with your own profiles.
-- Close the lid and the music keeps playing. L/R change songs.
+- Close the lid and the music keeps playing. L/R change songs, unless 🔒 (hold) is on: then the DS can go in a pocket.
 - Switched on again, it's back at the same song.
 
 <br clear="right">
@@ -68,4 +69,5 @@ The cover of the song on a turning record, with a visualizer.
   - Every star doubles the chance of a song coming next (unrated counts as 3 stars). So 5 stars come up 4× as often as unrated ones.
   - A short queue still plays every song once per round, the good ones just come earlier.
 - Lid closed: the screens fade to dark and the music keeps playing. L/R change songs. (Both can be changed in the settings.)
+- Hold (🔒, left of ☰): L/R change no songs while the lid is closed, so nothing skips in a pocket. Lit while it's on, a toast says what it is now. It's the same as Settings › Playback › L/R skip, lid closed.
 - Switching on loads the last song at the same position, paused. With *Play on launch* it keeps playing, fading in over 1.5 s. The screens fade in from black, like when you open the lid.
