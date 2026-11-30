@@ -1906,18 +1906,22 @@ int ui_rowmenu_y(int row_y)
     return dd_under(row_y, ROW_H, DD_H(app_row_count(app.menu_item)), BAR_Y);
 }
 
-#define SETTINGS_TOAST  28      // over the settings: at the bottom of the screen
+#define SETTINGS_TOAST  168     // over the settings: at the bottom of the screen
+#define PLAYER_TOAST    2       // over the player: on top (its buttons are at the bottom)
 
-static bool draw_toast(int oy)
+// The toast, its top edge at y. Over a list it leaves the scroll bar free,
+// over the player it's in the middle.
+static bool draw_toast_at(int x, int y)
 {
     if (app.frame >= app.toast_until || !app.toast[0])
         return false;
-    int y = oy + 140;
-    gfx_fill(B, 8, y, 228, 20, C_PANEL);
-    gfx_rect(B, 8, y, 228, 20, C_ACC);
-    marquee1(B, 16, y + 2, TOAST_W, app.toast, C_TEXT, app.frame - app.toast_from, false);
+    gfx_fill(B, x, y, 228, 20, C_PANEL);
+    gfx_rect(B, x, y, 228, 20, C_ACC);
+    marquee1(B, x + 8, y + 2, TOAST_W, app.toast, C_TEXT, app.frame - app.toast_from, false);
     return true;
 }
+
+static bool draw_toast(int y) { return draw_toast_at(8, y); }
 
 // "Delete …?" for a playlist, like the equalizer's.
 static void draw_pl_ask(int oy)
@@ -2512,7 +2516,8 @@ static bool draw_panel(int oy)
             draw_pl_ask(oy);
         if (app.ov_vis == OV_FILTER)
             anim |= filter_menu_moving(oy);
-        anim |= draw_toast(oy);
+        if (oy < PANEL_DOWN / 2)
+            anim |= draw_toast(oy + 140);   // over the browser, above its bar (the player: ui_draw_bottom)
     }
     gfx_unclip(B);
     return anim;
@@ -3710,6 +3715,8 @@ bool ui_draw_bottom(void)
         }
     }
     anim |= draw_panel(oy);
+    if (oy >= PANEL_DOWN / 2)
+        anim |= draw_toast_at((SCREEN_W - 228) / 2, PLAYER_TOAST);   // the player's (Hold, a song that can't play)
     if (app.ov_vis == OV_SETTINGS || app.ov_vis == OV_EQ_NAME || app.ov_vis == OV_LANG)
     {
         shifted(app.ov_vis == OV_SETTINGS ? w_settings : (app.ov_vis == OV_LANG ? w_lang : w_eq_name), 0, 0, 0,
