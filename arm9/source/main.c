@@ -2061,7 +2061,7 @@ static void set_change(int id)
     }
     case SET_DEBUG:
         app.set.debug_screen ^= 1;
-        app.debug_shown = false;
+        app.debug_at = DEBUG_OFF;
         if (app.set.debug_screen)
             toast("%s", txt(S_DEBUG_HINT));
         break;
@@ -3374,8 +3374,9 @@ static void start_key(uint32_t down, uint32_t held)
 }
 
 // SELECT: between the player and the list. With Settings › Misc › Debug
-// screen, held for 3/4 s it shows or hides the debug screen: a short press then
-// acts when it's let go. Returns `down` with SELECT where it acts.
+// screen, held for 3/4 s it puts the debug screen on the top screen, then on
+// the bottom one, then away: a short press then acts when it's let go.
+// Returns `down` with SELECT where it acts.
 static uint32_t select_key(uint32_t down, uint32_t held)
 {
     static bool pressed, used;
@@ -3403,7 +3404,7 @@ static uint32_t select_key(uint32_t down, uint32_t held)
     else if (!used && ticks - since >= HOLD_SELECT)
     {
         used = true;
-        app.debug_shown = !app.debug_shown;
+        app.debug_at = (app.debug_at + 1) % 3;
         debug_invalidate();
         redraw = true;
     }
@@ -4070,10 +4071,16 @@ static void battery_look(void)
 
 static void app_tick_all(void);
 
+// Reading ahead and the equalizer beyond what's needed get what's left of a
+// frame: until this tick (perf_ticks), with the copy to the screens before.
+#define FRAME_BUDGET    (PERF_HZ / 1000 * 14)       // of a frame's 16.7 ms
+static uint32_t frame_deadline;
+
 // A frame's work, measured for the debug screen.
 static void app_tick(void)
 {
     uint32_t t0 = perf_ticks();
+    frame_deadline = t0 - perf_spent() + FRAME_BUDGET;
     app_tick_all();
     perf_frame(vblank_count, perf_ticks() - t0, player_ring_ready());
 }
@@ -4094,7 +4101,7 @@ static void app_tick_all(void)
     if (!lid_closed && !app.launch_t)
     {
         handle_keys(down, rep, held);
-        if (held & KEY_TOUCH)
+        if ((held & KEY_TOUCH) && app.debug_at != DEBUG_BOTTOM)     // nothing to tap under the debug screen
         {
             touchPosition t;
             touchRead(&t);
@@ -4108,7 +4115,8 @@ static void app_tick_all(void)
     }
 
     arm_next();
-    player_service();
+    // before drawing only what's needed (the lid closed: nothing is drawn)
+    player_service_until(lid_closed ? frame_deadline : perf_ticks());
     if (player_next_due())
         take_next();
     else if (player_state() == PLAYER_ENDED && app.sleep == SLEEP_SONG)
@@ -4421,14 +4429,17 @@ static void app_tick_all(void)
     }
     bool need_top = dirty_top || anim_top, need_bottom = dirty_bottom || anim_bottom;
     static uint32_t debug_drawn;
-    if (app.debug_shown)
+    if (app.debug_at == DEBUG_TOP)
         need_top = now - debug_drawn >= DEBUG_EVERY;    // it changes little from frame to frame
+    else if (app.debug_at == DEBUG_BOTTOM)
+        need_bottom = now - debug_drawn >= DEBUG_EVERY;
     if (need_top && (top_turn || !need_bottom))
     {
         uint32_t t0 = perf_ticks();
         anim_top = ui_draw_top();
         perf_add(PERF_TOP, perf_ticks() - t0);
-        debug_drawn = now;
+        if (app.debug_at == DEBUG_TOP)
+            debug_drawn = now;
         dirty_top = false;
         top_turn = false;
     }
@@ -4437,10 +4448,12 @@ static void app_tick_all(void)
         uint32_t t0 = perf_ticks();
         anim_bottom = ui_draw_bottom();
         perf_add(PERF_BOTTOM, perf_ticks() - t0);
+        if (app.debug_at == DEBUG_BOTTOM)
+            debug_drawn = now;
         dirty_bottom = false;
         top_turn = true;
     }
-    player_service();
+    player_service_until(frame_deadline);   // what's left of the frame: reading ahead, the equalizer
 }
 
 #ifndef DSPLAYER_NO_MAIN

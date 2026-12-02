@@ -1121,7 +1121,7 @@ static bool ui_draw_top_screen(void);
 bool ui_draw_top(void)
 {
     T = gfx_canvas(SCREEN_TOP);
-    if (app.debug_shown)
+    if (app.debug_at == DEBUG_TOP)
     {
         debug_draw(T);
         return true;
@@ -3768,6 +3768,11 @@ static bool (*panel_fn(Overlay ov))(int)
 bool ui_draw_bottom(void)
 {
     B = gfx_canvas(SCREEN_BOTTOM);
+    if (app.debug_at == DEBUG_BOTTOM)
+    {
+        debug_draw(B);
+        return true;
+    }
     gfx_unclip(B);
     int p = ov_progress();
     if (app.ov_vis == OV_SETTINGS && p >= 256)

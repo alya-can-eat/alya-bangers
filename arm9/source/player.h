@@ -55,6 +55,9 @@ const DsaHeader *player_header(void);
 
 // Keep the ring buffers full. Call often: every frame, and inside long loops.
 void player_service(void);
+// The same, but reading ahead and equalizing beyond what's needed only while
+// time is left before `deadline` (perf_ticks()): what a frame has to spare.
+void player_service_until(uint32_t deadline);
 
 void player_toggle_pause(void);
 void player_stop(void);

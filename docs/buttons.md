@@ -13,7 +13,7 @@ Everything works by touch. The buttons do the same:
 | X | add-to-queue mode | song info |
 | Y | row menu | queue |
 | SELECT | player | back to browsing |
-| SELECT held | the debug screen, if on in Settings › Misc (a short press then acts when let go) | same |
+| SELECT held | the debug screen, if on in Settings › Misc: on the top screen, on the bottom one, away (a short press then acts when let go) | same |
 | START | play / pause | play / pause |
 | L / R | previous / next song (L restarts the song after 3 s; nothing before the first or after the last song, unless repeating) | same |
 

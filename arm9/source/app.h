@@ -333,7 +333,7 @@ typedef struct {
     int choice_back_sel;        // the row highlighted before
     bool dd_bar_drag;           // a dropdown's scroll bar under the stylus
     bool lang_open;             // Settings › Regional › Language: the first start's page of languages
-    bool debug_shown;           // the debug screen is on the top screen (Settings › Misc, hold SELECT)
+    int debug_at;               // the debug screen: DEBUG_OFF, on the top or the bottom screen (Settings › Misc, hold SELECT)
     int lang_t;                 // it slides in: 0 .. TAB_TICKS
     int lang_back_sel;          // the row highlighted before
     int sleep;                  // the sleep timer: 0 off, a choice (1.. minutes, SLEEP_SONG)

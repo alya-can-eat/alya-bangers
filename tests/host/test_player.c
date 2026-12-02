@@ -11,6 +11,7 @@
 
 #include "eq.h"
 #include "hostsim.h"
+#include "perf.h"
 #include "player.h"
 
 #define BF 4096
@@ -141,7 +142,9 @@ static void test_straight(const char *path, const Song *s)
 
 // With the equalizer on, what's heard is the song run through it in one
 // go; switched off, the plain song is back within the equalizer's lead.
-static void test_eq(const char *path, const Song *s)
+// tight: frames never have time to spare (the app's player_service_until):
+// only what's needed is read, the equalizer does its minimum, all the same.
+static void test_eq(const char *path, const Song *s, bool tight)
 {
     char err[64];
     size_t n = (size_t)s->h.block_count * BF;
@@ -170,7 +173,14 @@ static void test_eq(const char *path, const Song *s)
         for (int k = 0; k < 7; k++)
         {
             player_tick(1);
-            player_service();
+            if (tight)
+            {
+                player_service_until(perf_ticks());
+                int ready = player_ring_ready();
+                CHECK(ready < 0 || ready >= 3, "no time to spare: still %d blocks ready", ready);
+            }
+            else
+                player_service();
         }
         if (player_state() != PLAYER_PLAYING || !sim_play_block(heard_l, heard_r))
             break;
@@ -486,7 +496,8 @@ int main(int argc, char **argv)
         }
         int before = failures;
         test_straight(argv[i], &s);
-        test_eq(argv[i], &s);
+        test_eq(argv[i], &s, false);
+        test_eq(argv[i], &s, true);
         test_pause_seek(argv[i], &s);
         printf("  %s (%lu blocks, %u ch)\n", failures == before ? "ok" : "FAILED",
                (unsigned long)s.h.block_count, s.h.channels);

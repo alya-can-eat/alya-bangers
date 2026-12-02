@@ -49,6 +49,8 @@ static inline uint32_t perf_us(uint32_t ticks) { return (uint32_t)((uint64_t)tic
 
 // Time spent in a part of this frame.
 void perf_add(PerfPart part, uint32_t ticks);
+// Ticks this frame has spent so far outside app_tick (the copy to the screens).
+uint32_t perf_spent(void);
 // A read of a song: bytes asked for, how many came, the ticks it took, whether it
 // had to seek first. Its time counts as PERF_SD.
 void perf_read(uint32_t asked, uint32_t got, uint32_t ticks, bool seeked);

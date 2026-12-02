@@ -11,9 +11,10 @@ The rest is technical stuff, in case you're curious :-D
   - The channel timer is `0x10000 - 512`, so they play at 16756991 / 512 = 32728.5 Hz. That's exactly the DS mixer's rate.
 - An ARM7 timer with the /1024 prescaler ticks once per sample (same crystal, 33513982 / 1024 Hz) and interrupts after every 4096 samples. The ARM9 then loads the next block into the slot that just finished.
   - A `.dsa` block holds all left samples, then all right samples, so each half is read straight from the card into its ring.
-- Playback comes before drawing:
-  - While 3 or more blocks are ready ahead, the ARM9 reads one block per call (twice per frame), so the reading is spread out.
-  - When fewer are ready, it reads everything that's missing at once.
+- Playback comes before drawing, but what can wait fills the time a frame has left:
+  - A frame has 16.7 ms. After the copy to the screens, the keys and the drawing, reading ahead and the equalizer get what's left of 14 ms (the rest is margin).
+  - While 4 or more blocks (0.5 s) are ready ahead, a block (about 9 ms on a DSpico) is read only if the frame has the time for it, one per frame.
+  - When fewer are ready, it reads everything that's missing at once, however long drawing has to wait.
   - The ARM7 (and with it the sound hardware) has priority on main RAM, so copying whole screens can't make the sound wait.
 - Seek restarts the stream at a block boundary (0.125 s steps).
 - Gapless: the next song in the queue is opened while this one plays. Where this one ends, in the middle of a block, the next one's first sample follows in the same block, and on from there; the hardware never stops.
@@ -28,7 +29,7 @@ The rest is technical stuff, in case you're curious :-D
   - Runs on the samples in the ring, in place, at most 4 blocks (0.5 s) ahead of the one playing. The reading stays up to 8 blocks ahead, so a change is heard within half a second without reading anything again.
   - Biquads (RBJ Audio EQ Cookbook) with 32-bit coefficients from `arm9/source/eq_tables.h`, samples carried with 12 extra bits, 64-bit sums.
   - The inner loop runs from ITCM in ARM mode, on a buffer in DTCM. Bands at 0 dB are skipped, so Flat costs nothing. Measured on a DS Lite (debug screen): 2 bands, the high cut and dither take about 200 ms a second, 20 % of the ARM9.
-  - The work is spread evenly: at most 640 frames a vblank (playback needs 548), so a frame does about 4 ms of it instead of a whole block (25 ms) at once. Only if fewer than 2 blocks are ready does it do all that's missing at once.
+  - The work is spread: at least 640 frames a vblank (playback needs 548, about 4 ms), more in the time a frame has left after drawing, never a whole block (25 ms) at once. Only if fewer than 2 blocks are equalized does it do all that's missing at once.
   - The loudest point of the curve (+0.25 dB) is worked out when a slider moves, and the input is turned down by that much.
 
 <img src="img/sound.png" width="256" align="right" alt="Settings › Sound: the high cut at 15.0 kHz, no mirrors below 17.0 kHz; Dither on">

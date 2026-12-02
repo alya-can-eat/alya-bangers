@@ -42,7 +42,8 @@
 #define RING_BYTES      (RING_BLOCKS * BLOCK_BYTES)
 #define EQ_LEAD         4                       // blocks equalized ahead of the one playing
 #define EQ_URGENT       2                       // fewer ready: all that's missing at once
-#define EQ_PER_VBLANK   640                     // otherwise frames per vblank (playback: 548), spread evenly
+#define EQ_PER_VBLANK   640                     // otherwise at least this many frames per vblank (playback: 548)
+#define READ_NEEDED     4                       // fewer blocks ready (half a second): read now, whatever the time
 #define FADE_FRAMES     480                     // pause and resume: 15 ms
 
 static int16_t ring_l[RING_BLOCKS * BLOCK_FRAMES] __attribute__((aligned(32)));
@@ -113,6 +114,15 @@ static EqState eq_st;
 static uint32_t eq_blk, eq_off;     // the next frame to equalize: block since start, frame in it
 static bool eq_was_on;
 static uint32_t eq_credit;          // frames the equalizer may do now (EQ_PER_VBLANK a vblank)
+static uint32_t eq_cost = 200;      // ticks per frame, measured (2 channels: about 6 µs)
+static bool limited;                // player_service_until: optional work only before the deadline
+static uint32_t deadline;
+
+// Ticks left for work that can wait (INT32_MAX: no limit).
+static int32_t time_left(void)
+{
+    return limited ? (int32_t)(deadline - perf_ticks()) : INT32_MAX;
+}
 
 static void event_handler(u32 value, void *userdata)
 {
@@ -310,7 +320,10 @@ static void eq_part(uint32_t rel, uint32_t off, int n)
         eq_run(&eq_st, r, n, 1);
     DC_FlushRange(l, n * 2);
     DC_FlushRange(r, n * 2);
-    perf_add(PERF_EQ, perf_ticks() - t0);
+    uint32_t t = perf_ticks() - t0;
+    perf_add(PERF_EQ, t);
+    if (n >= 256)
+        eq_cost = t / (uint32_t)n + 1;
 }
 
 // Keep the equalizer ahead of playback, over what's loaded. The block playing
@@ -332,7 +345,8 @@ static void eq_ahead(void)
         eq_off = 0;
         eq_was_on = true;
     }
-    // A little every frame: a whole block at once (25 ms) would make frames late.
+    // At least a little every frame (a whole block at once, 25 ms, would make
+    // the frame late), more in the time a frame has left.
     uint32_t target = p + 1 + EQ_LEAD < loaded ? p + 1 + EQ_LEAD : loaded;
     while (eq_blk < target)
     {
@@ -340,11 +354,14 @@ static void eq_ahead(void)
         bool urgent = eq_blk < p + 1 + EQ_URGENT;
         if (!urgent)
         {
-            if (eq_credit == 0)
+            int32_t left = time_left();
+            int fit = left == INT32_MAX ? n : (left > 0 ? (int)(left / (int32_t)eq_cost) : 0);
+            int may = fit > (int)eq_credit ? fit : (int)eq_credit;
+            if (may < 64)
                 break;
-            if ((uint32_t)n > eq_credit)
-                n = (int)eq_credit;
-            eq_credit -= (uint32_t)n;
+            if (n > may)
+                n = may;
+            eq_credit = eq_credit > (uint32_t)n ? eq_credit - (uint32_t)n : 0;
         }
         eq_part(eq_blk, eq_off, n);
         eq_off += n;
@@ -561,6 +578,20 @@ void player_take_next(void)
     perf_open(perf_ticks() - t0);
 }
 
+void player_service_until(uint32_t until)
+{
+    limited = true;
+    deadline = until;
+    player_service();
+    limited = false;
+}
+
+// A ring block's read, as long as the last one took and a bit (10 ms before the first).
+static int32_t block_cost(void)
+{
+    return perf.block_last ? (int32_t)(perf.block_last + perf.block_last / 4) : (int32_t)(PERF_HZ / 100);
+}
+
 void player_service(void)
 {
     if (state != PLAYER_PLAYING)
@@ -585,13 +616,17 @@ void player_service(void)
         loaded = p;
     }
     // Playback comes first, but the reading is spread out: while at least
-    // 3 blocks (0.375 s) are ready ahead, one block per call; below that, all
-    // that's missing at once, however long drawing has to wait.
+    // READ_NEEDED blocks (0.5 s) are ready ahead, one block per call if the
+    // frame has the time; below that, all that's missing at once, however
+    // long drawing has to wait.
     while (loaded < p + RING_BLOCKS)
     {
+        bool needed = loaded < p + READ_NEEDED;
+        if (!needed && time_left() < block_cost())
+            break;
         load_block(loaded++);
         p = played;
-        if (loaded >= p + 4)
+        if (!needed || loaded >= p + READ_NEEDED)
             break;
     }
     eq_ahead();

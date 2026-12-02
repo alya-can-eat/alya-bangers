@@ -3730,7 +3730,7 @@ int main(int argc, char **argv)
             open_pos(0, 0, true, SA_NONE);
             run(30);
         }
-        check(app.overlay == OV_NONE && !app.player_mode && !app.set.debug_screen && !app.debug_shown,
+        check(app.overlay == OV_NONE && !app.player_mode && !app.set.debug_screen && app.debug_at == DEBUG_OFF,
               "(the list, a song playing; the debug screen off at first)");
         press(KEY_SELECT);
         run(SLIDE_TICKS + 4);
@@ -3762,17 +3762,17 @@ int main(int argc, char **argv)
         check(!app.player_mode, "SELECT down: nothing yet");
         tick(0);
         run(SLIDE_TICKS + 4);
-        check(app.player_mode && !app.debug_shown, "let go soon: to the player");
+        check(app.player_mode && app.debug_at == DEBUG_OFF, "let go soon: to the player");
         // held: the debug screen on top, the player stays below
         sim_set_keys(KEY_SELECT, KEY_SELECT);
         vblank_count++;
         app_tick();
         for (int i = 0; i < HOLD_SELECT; i++)
             tick(KEY_SELECT);
-        check(app.debug_shown && app.player_mode, "held: the debug screen; the player stays");
+        check(app.debug_at == DEBUG_TOP && app.player_mode, "held: the debug screen on top; the player stays");
         tick(0);
         run(130);
-        check(app.debug_shown && app.player_mode, "let go: nothing more");
+        check(app.debug_at == DEBUG_TOP && app.player_mode, "let go: nothing more");
         check(perf.frames > 0 && perf.vblanks >= 60 && perf.part[PERF_TOP] > 0 && perf.sd_reads_total > 0
               && perf.open_last > 0 && perf.block_last > 0, "it measures: frames, drawing, the card");
         check(player_ring_ready() > 0 && player_ring_ready() <= player_ring_blocks(), "blocks ready ahead");
@@ -3823,7 +3823,26 @@ int main(int argc, char **argv)
         }
         // the D-pad and the stylus still work below it
         press(KEY_A);
-        check(player_state() == PLAYER_PAUSED && app.debug_shown, "A below it: pause");
+        check(player_state() == PLAYER_PAUSED && app.debug_at == DEBUG_TOP, "A below it: pause");
+        press(KEY_A);
+        // held again: on the bottom screen, the top one as always
+        sim_set_keys(KEY_SELECT, KEY_SELECT);
+        vblank_count++;
+        app_tick();
+        for (int i = 0; i < HOLD_SELECT; i++)
+            tick(KEY_SELECT);
+        tick(0);
+        run(10);
+        check(app.debug_at == DEBUG_BOTTOM && app.player_mode, "held again: on the bottom screen");
+        run(130);       // a whole second of it measured
+        check(perf.draws[1] >= 60 / DEBUG_EVERY - 2 && perf.draws[1] <= 60 / DEBUG_EVERY + 2,
+              "the page there: 15 times a second");
+        shot("13z_debug_bottom");
+        check(gfx_canvas(SCREEN_BOTTOM)->px[2 * SCREEN_W + 2] == COLOR(1, 1, 2), "(the page's background below)");
+        tap(128, 100);
+        check(player_state() == PLAYER_PLAYING, "a tap where the play button would be: nothing");
+        press(KEY_A);
+        check(player_state() == PLAYER_PAUSED, "the buttons still work");
         press(KEY_A);
         sim_set_keys(KEY_SELECT, KEY_SELECT);
         vblank_count++;
@@ -3832,17 +3851,18 @@ int main(int argc, char **argv)
             tick(KEY_SELECT);
         tick(0);
         run(10);
-        check(!app.debug_shown && app.player_mode, "held again: gone");
+        check(app.debug_at == DEBUG_OFF && app.player_mode, "a third time: gone");
+        check(gfx_canvas(SCREEN_BOTTOM)->px[2 * SCREEN_W + 2] != COLOR(1, 1, 2), "(the player below again)");
         sim_set_keys(KEY_SELECT, KEY_SELECT);
         vblank_count++;
         app_tick();
         for (int i = 0; i < HOLD_SELECT; i++)
             tick(KEY_SELECT);
         tick(0);
-        check(app.debug_shown, "and back");
+        check(app.debug_at == DEBUG_TOP, "and back on top");
         press(KEY_SELECT);
         run(SLIDE_TICKS + 4);
-        check(!app.player_mode && app.debug_shown, "a short press: to the list, the debug screen stays");
+        check(!app.player_mode && app.debug_at == DEBUG_TOP, "a short press: to the list, the debug screen stays");
         tap(240, BAR_Y + 14);
         run(20);
         for (int i = 0; i < 8; i++)
@@ -3851,7 +3871,7 @@ int main(int argc, char **argv)
         run(20);
         check(app.overlay == OV_SETTINGS && app.set_shown == PAGE_MISC, "(Settings › Misc)");
         tap(100, SET_Y + 3 * SET_H + 10);
-        check(!app.set.debug_screen && !app.debug_shown, "turned off: the debug screen goes with it");
+        check(!app.set.debug_screen && app.debug_at == DEBUG_OFF, "turned off: the debug screen goes with it");
         press(KEY_B);
         run(20);
         press(KEY_B);

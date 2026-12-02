@@ -45,6 +45,11 @@ void perf_add(PerfPart part, uint32_t ticks)
         sec.draws[part - PERF_TOP]++;
 }
 
+uint32_t perf_spent(void)
+{
+    return frame_part[PERF_COPY];
+}
+
 void perf_read(uint32_t asked, uint32_t got, uint32_t ticks, bool seeked)
 {
     frame_part[PERF_SD] += ticks;
