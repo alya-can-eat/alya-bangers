@@ -27,6 +27,8 @@ typedef struct {
     int ring_min;                           // the fewest blocks ready while playing (-1: not playing)
     int ring_now;                           // blocks ready after the last frame (-1: not playing)
     // since the start
+    uint32_t seconds;                       // whole seconds measured (the ones above are the last)
+    uint32_t frames_total;                  // frames in the lagometer so far
     uint32_t vblanks_total, missed_total;
     uint64_t sd_bytes_total;
     uint32_t sd_reads_total, seeks, sd_errors;

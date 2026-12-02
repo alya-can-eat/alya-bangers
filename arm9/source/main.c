@@ -3404,6 +3404,7 @@ static uint32_t select_key(uint32_t down, uint32_t held)
     {
         used = true;
         app.debug_shown = !app.debug_shown;
+        debug_invalidate();
         redraw = true;
     }
     return down;

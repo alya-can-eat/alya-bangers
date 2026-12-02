@@ -3780,6 +3780,26 @@ int main(int argc, char **argv)
         check(drawn >= 60 / DEBUG_EVERY - 2 && drawn <= 60 / DEBUG_EVERY + 2, "the page: 15 times a second");
         shot("13z_debug_screen");
         {
+            // drawn bit by bit, it ends up as drawn at once; nothing new: nothing drawn
+            Canvas *top = gfx_canvas(SCREEN_TOP);
+            for (int i = 0; i < 40; i++)
+            {
+                tick(0);
+                ui_draw_top();
+            }
+            static uint16_t step[SCREEN_W * SCREEN_H];
+            memcpy(step, top->px, sizeof(step));
+            debug_invalidate();
+            ui_draw_top();
+            bool same = true;
+            for (int y = DEBUG_GRAPH_Y; y < DEBUG_GRAPH_Y + DEBUG_GRAPH_H; y++)
+                same &= memcmp(step + y * SCREEN_W, top->px + y * SCREEN_W, SCREEN_W * 2) == 0;
+            check(same, "the lagometer moved along frame by frame: as if drawn whole");
+            top->dirty = false;
+            ui_draw_top();
+            check(!top->dirty, "nothing new: the top screen isn't drawn (nor copied)");
+        }
+        {
             // the lagometer with DS-like times (a PC is too fast to show any): saved, made up, put back
             static Perf real;
             real = perf;
@@ -3796,8 +3816,10 @@ int main(int argc, char **argv)
                 perf.hist_missed[i] = spike;
             }
             perf.frames = 59, perf.vblanks = 60, perf.missed = 1, perf.work = 59 * 61000, perf.work_max = 610000;
+            debug_invalidate();
             shot("13z_debug_lagometer");
             perf = real;
+            debug_invalidate();
         }
         // the D-pad and the stylus still work below it
         press(KEY_A);

@@ -98,6 +98,7 @@ void perf_frame(uint32_t vblank, uint32_t work, int ring_ready)
     }
     perf.hist_missed[perf.hist_head] = vblanks > 1;
     perf.hist_head = (perf.hist_head + 1) % PERF_HIST;
+    perf.frames_total++;
     memset(frame_part, 0, sizeof(frame_part));
 
     sec.frames++;
@@ -125,6 +126,7 @@ void perf_frame(uint32_t vblank, uint32_t work, int ring_ready)
         perf.sd_ticks = sec.sd_ticks;
         perf.sd_reads = sec.sd_reads;
         perf.ring_min = sec.ring_min;
+        perf.seconds++;
         memset(&sec, 0, sizeof(sec));
         sec.ring_min = -1;
     }

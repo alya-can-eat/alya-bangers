@@ -10,7 +10,13 @@
 #include "gfx.h"
 
 #define DEBUG_EVERY 4       // vblanks between redraws (15 per second)
+#define DEBUG_GRAPH_X 8     // the lagometer: 240 frames wide
+#define DEBUG_GRAPH_Y 26
+#define DEBUG_GRAPH_H 44    // 2 px per ms: 22 ms
 
+// Draws what changed since the last time (all of it after debug_invalidate()).
 void debug_draw(Canvas *c);
+// The top screen had something else on it: all of it again next time.
+void debug_invalidate(void);
 
 #endif
