@@ -3967,6 +3967,11 @@ int main(int argc, char **argv)
         }
         run(60);
         check(partial_like_whole(SCREEN_BOTTOM), "the player's title: only its rows, as drawn whole");
+        press(KEY_Y);
+        run(OV_TICKS + 4);
+        check(app.ov_vis == OV_QUEUE && partial_like_whole(SCREEN_BOTTOM), "the queue's row playing: the same");
+        press(KEY_B);
+        run(OV_TICKS + 4);
         // in the app's own frames: the title's rows, nothing else (paused: the
         // test's songs are short, their progress bars move all the time)
         toggle_pause();

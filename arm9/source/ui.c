@@ -2909,14 +2909,17 @@ static bool draw_info(void)
 static bool draw_queue(void)
 {
     gfx_fill(B, 0, 0, SCREEN_W, PANEL_DOWN, C_BG);
-    gfx_fill(B, 0, 0, SCREEN_W, 20, C_PANEL);
-    char head[48];
     int n = queue_count();
-    snprintf(head, sizeof(head), txt(n == 1 ? S_QUEUE_ONE : S_QUEUE_N), n);
-    font_draw(B, 8, 2, Q_SAVE_X - 14, head, C_TEXT);
-    if (n)
-        icon(B, Q_SAVE_X, 2, 0x1F4BE, C_ACC);      // 💾: the queue as a playlist
-    text(B, 236, 2, "×", C_TEXT);
+    if (gfx_rows_seen(B, 0, 20))
+    {
+        gfx_fill(B, 0, 0, SCREEN_W, 20, C_PANEL);
+        char head[48];
+        snprintf(head, sizeof(head), txt(n == 1 ? S_QUEUE_ONE : S_QUEUE_N), n);
+        font_draw(B, 8, 2, Q_SAVE_X - 14, head, C_TEXT);
+        if (n)
+            icon(B, Q_SAVE_X, 2, 0x1F4BE, C_ACC);      // 💾: the queue as a playlist
+        text(B, 236, 2, "×", C_TEXT);
+    }
     bool anim = false;
     bool dragging = app.q_drag_from >= 0;
     for (int r = 0; r < ROWS; r++)
@@ -2942,8 +2945,8 @@ static bool draw_queue(void)
         bool cur = i == queue_pos();
         if (cur)
             gfx_fill(B, 0, y, SCROLL_X, ROW_H, C_SEL);
-        if (i >= n)
-            continue;
+        if (i >= n || !gfx_rows_seen(B, y, y + ROW_H))
+            continue;               // (only some rows drawn again: the others stay)
         uint32_t t = queue_track(i);
         char num[12], title[200], dur[16];
         snprintf(num, sizeof(num), "%d", slot + 1);

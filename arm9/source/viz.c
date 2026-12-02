@@ -36,14 +36,14 @@ void viz_init(void)
     ready = true;
 }
 
-// Power of one band. Input / 4 keeps the filter state in 32 bits
-// (512 x 8192 < 2^31).
-static HOT int64_t goertzel(const int16_t *x, const int16_t *win, int32_t c)
+// Power of one band, from the windowed samples. Input / 4 keeps the filter
+// state in 32 bits (512 x 8192 < 2^31).
+static HOT int64_t goertzel(const int16_t *in_w, int32_t c)
 {
     int32_t s1 = 0, s2 = 0;
     for (int i = 0; i < N; i++)
     {
-        int32_t in = ((int32_t)x[i] * win[i]) >> 17;
+        int32_t in = in_w[i];
         int32_t s = in + (int32_t)(((int64_t)c * s1) >> 14) - s2;
         s2 = s1;
         s1 = s;
@@ -67,13 +67,16 @@ bool viz_update(bool playing)
     viz_init();
     static int16_t x[N];
     bool live = playing && player_peek(x, N);
+    if (live)
+        for (int i = 0; i < N; i++)
+            x[i] = (int16_t)(((int32_t)x[i] * window[i]) >> 17);    // once for all the bands
     bool up = false;
     for (int b = 0; b < VIZ_BANDS; b++)
     {
         int target = 0;
         if (live)
         {
-            int64_t p = goertzel(x, window, coeff[b]);
+            int64_t p = goertzel(x, coeff[b]);
             int l = log2_8(p > 0 ? (uint64_t)p : 0);
             target = (l - FLOOR_LOG2) * 256 / (TOP_LOG2 - FLOOR_LOG2);
             if (target < 0) target = 0;
