@@ -159,9 +159,11 @@ int app_row_count(int i);               // rows of the row menu for item i
 #define PL_SMART_ID(pl)     ((uint32_t)(PL_SMART0 - (pl)))
 #define PL_OF_SMART(id)     (PL_SMART0 - (int)(id))
 // "Add to playlist": rising from behind the bar
-#define HOLD_X0     190             // the player: Hold (🔒), left of the queue
+// The player's bottom row on the right mirrors the left (ⓘ at 20, the
+// equalizer at 48): ☰ at 236, Hold at 208, the sleep timer at 180; 28 px each.
+#define HOLD_X0     194             // the player: Hold, left of the queue
 #define HOLD_X1     222
-#define SLEEP_X0    152             // the sleep timer, left of Hold
+#define SLEEP_X0    166             // the sleep timer, left of Hold
 #define SLEEP_X1    HOLD_X0
 // The sleep timer: off, minutes, or the end of the song playing.
 #define SLEEP_CHOICES   7

@@ -2725,8 +2725,8 @@ static bool draw_player_area(void)
     icon(B, (SLEEP_X0 + SLEEP_X1) / 2 - 8, 140, ICON_SLEEP, app.sleep ? C_ACC : C_DIM);
     // Hold: L/R locked while the lid is closed (lit when it is)
     bool hold = !app.set.lr_skip_lid;
-    lit_box((HOLD_X0 + HOLD_X1) / 2 + 2, 148, 28, 24, BTN_HOLD);
-    icon(B, (HOLD_X0 + HOLD_X1) / 2 - 6, 140, hold ? ICON_HOLD_ON : ICON_HOLD_OFF, hold ? C_ACC : C_DIM);
+    lit_box((HOLD_X0 + HOLD_X1) / 2, 148, 28, 24, BTN_HOLD);
+    icon(B, (HOLD_X0 + HOLD_X1) / 2 - 8, 140, hold ? ICON_HOLD_ON : ICON_HOLD_OFF, hold ? C_ACC : C_DIM);
     lit_box(236, 148, 28, 24, BTN_QUEUE);
     icon(B, 228, 140, 0x2630, C_TEXT);
     pill(128, 140, 0x2B9D, lit(BTN_UP));
