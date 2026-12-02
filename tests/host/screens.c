@@ -1681,8 +1681,8 @@ int main(int argc, char **argv)
         check(!app.set.lr_skip_lid && strcmp(app.toast, txt(S_LR_HOLD)) == 0 && app.overlay == OV_NONE,
               "Hold: L/R locked with the lid closed, a toast says so");
         run(4);
-        check((gfx_canvas(SCREEN_BOTTOM)->px[2 * SCREEN_W + 100] & 0x7FFF) == (C_ACC & 0x7FFF),
-              "the toast shows over the player, on top");
+        check((gfx_canvas(SCREEN_BOTTOM)->px[PANEL_DOWN * SCREEN_W + 100] & 0x7FFF) == (C_ACC & 0x7FFF),
+              "the toast shows over the player, at the bottom over the tabs");
         shot("05g_player_hold");
         sim_set_keys(KEY_LID, KEY_LID);
         vblank_count++;

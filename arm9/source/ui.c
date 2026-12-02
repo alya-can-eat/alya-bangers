@@ -1963,7 +1963,7 @@ int ui_rowmenu_y(int row_y)
 }
 
 #define SETTINGS_TOAST  168     // over the settings: at the bottom of the screen
-#define PLAYER_TOAST    2       // over the player: on top (its buttons are at the bottom)
+#define PLAYER_TOAST    PANEL_DOWN  // over the player: over the tabs under it (not the song's title)
 
 // The toast, its top edge at y. Over a list it leaves the scroll bar free,
 // over the player it's in the middle.
