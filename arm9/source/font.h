@@ -35,5 +35,6 @@ bool font_has_kana(const char *s);
 
 // Opacity of the text drawn from now on: 256 solid, 0 invisible (for fades).
 void font_set_alpha(int a);
+int font_alpha(void);
 
 #endif

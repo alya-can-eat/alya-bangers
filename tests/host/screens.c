@@ -3967,6 +3967,7 @@ int main(int argc, char **argv)
         }
         run(60);
         check(partial_like_whole(SCREEN_BOTTOM), "the player's title: only its rows, as drawn whole");
+        check(ui_moving_own(SCREEN_BOTTOM) == 1, "(the title drawn again in place)");
         press(KEY_Y);
         run(OV_TICKS + 4);
         check(app.ov_vis == OV_QUEUE && partial_like_whole(SCREEN_BOTTOM), "the queue's row playing: the same");
@@ -4064,6 +4065,14 @@ int main(int argc, char **argv)
         app.sel_on = true;
         run(20);
         check(lr >= 0 && partial_like_whole(SCREEN_BOTTOM), "a long row in the list: the same");
+        check(ui_moving_own(SCREEN_BOTTOM) == 1, "(in place)");
+        // a menu open over the list: right all the same (in place only where nothing lies over it)
+        open_row_menu(app.sel);
+        run(OV_TICKS + 4);
+        check(app.ov_vis == OV_ROWMENU && partial_like_whole(SCREEN_BOTTOM), "a row's menu open: the same");
+        printf("row menu open: %d of the moving parts in place\n", ui_moving_own(SCREEN_BOTTOM));
+        press(KEY_B);
+        run(OV_TICKS + 4);
         show_tab(TAB_ARTIST);
         run(TAB_TICKS + 4);
         player_stop();

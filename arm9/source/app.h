@@ -417,8 +417,9 @@ bool ui_draw_bottom(void);
 // from its last drawing: if nothing else changed, drawing just these parts
 // again is enough. Up to max of them; how many.
 typedef struct { int16_t x0, y0, x1, y1; } UiRect;
-#define UI_MOVING_MAX 4
+#define UI_MOVING_MAX 6
 int ui_moving(Screen s, UiRect *out, int max);
+int ui_moving_own(Screen s);        // of them, drawn their own way (in place: text, the record's marks)
 // Drawing the same frame again for another part: no updates (the visualizer).
 extern bool ui_again;
 

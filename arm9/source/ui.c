@@ -172,8 +172,19 @@ static void moving_put(Screen s, int x0, int y0, int x1, int y1, bool alone)
         mv_alone[s][mv_n[s]] = alone;
         mv[s][mv_n[s]++] = (UiRect){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
     }
-    else if (!alone)
-        moving_put(s, x0 - 2 * near, y0 - 2 * near, x1 + 2 * near, y1 + 2 * near, false);   // no room: with one
+    else
+    {
+        // no room: together with one (not one drawn its own way, unless all are)
+        int i = 0;
+        while (i < mv_n[s] - 1 && mv_alone[s][i])
+            i++;
+        UiRect *r = &mv[s][i];
+        r->x0 = x0 < r->x0 ? x0 : r->x0;
+        r->y0 = y0 < r->y0 ? y0 : r->y0;
+        r->x1 = x1 > r->x1 ? x1 : r->x1;
+        r->y1 = y1 > r->y1 ? y1 : r->y1;
+        mv_alone[s][i] = false;
+    }
 }
 
 static void moving_add(Screen s, int x0, int y0, int x1, int y1)
@@ -181,11 +192,146 @@ static void moving_add(Screen s, int x0, int y0, int x1, int y1)
     moving_put(s, x0, y0, x1, y1, false);
 }
 
+int ui_moving_own(Screen s)
+{
+    int n = 0;
+    for (int i = 0; i < mv_n[s]; i++)
+        n += mv_alone[s][i];
+    return n;
+}
+
 int ui_moving(Screen s, UiRect *out, int max)
 {
     int n = mv_n[s] < max ? mv_n[s] : max;
     memcpy(out, mv[s], (size_t)n * sizeof(UiRect));
     return n;
+}
+
+// Scrolling text drawn again in place: what is under it kept from the last
+// whole drawing, the text drawn over that where it has moved to. Only if
+// nothing was drawn over it after it (checked at the end of the drawing);
+// else its part is drawn again the usual way, cut to it.
+#define MQ_MAX  4
+#define MQ_W    256
+typedef struct {
+    bool fresh;                 // made in this drawing: still to be checked
+    UiRect part;                // as moving_put keeps it
+    int x, y, w, n, tw, jp;
+    uint32_t base;              // its time: app.frame - base
+    uint16_t col[4];
+    char text[4][160];
+    uint32_t sum;               // the pixels as it left them
+    uint16_t under[MQ_W * ROW_H];
+} Mq;
+static Mq mq[2][MQ_MAX];
+static int mq_n[2];
+
+static uint32_t box_sum(const Canvas *c, int x, int y, int w)
+{
+    uint32_t a = 1, b = 0;
+    for (int j = 0; j < ROW_H; j++)
+        for (int i = 0; i < w; i++)
+        {
+            a = (a + c->px[(y + j) * SCREEN_W + x + i]) % 65521;
+            b = (b + a) % 65521;
+        }
+    return b << 16 | a;
+}
+
+// The moving part of a marquee, in place if it can be. -1: the usual way.
+static int mq_add(Screen s, const Canvas *c, int x, int y, int w, const char *const *p, const uint16_t *col,
+                  int n, uint32_t t, int tw, int jp)
+{
+    int h = ROW_H > FONT_HEIGHT ? ROW_H : FONT_HEIGHT;
+    if (c->limited)
+    {
+        // drawn again cut to a part: keeps what it had
+        for (int k = 0; k < mq_n[s]; k++)
+            if (mq[s][k].x == x && mq[s][k].y == y && mq[s][k].w == w)
+            {
+                moving_put(s, x, y, x + w, y + h, true);
+                return -1;
+            }
+        moving_add(s, x, y, x + w, y + h);
+        return -1;
+    }
+    bool fits = n <= 4 && w <= MQ_W && mq_n[s] < MQ_MAX && font_alpha() == 256 && x >= c->cx0 && x + w <= c->cx1
+                && y >= c->cy0 && y + h <= c->cy1;
+    for (int i = 0; i < n && fits; i++)
+        fits = strlen(p[i]) < sizeof(mq[0][0].text[0]);
+    if (!fits)
+    {
+        moving_add(s, x, y, x + w, y + h);
+        return -1;
+    }
+    int k = mq_n[s]++;
+    Mq *m = &mq[s][k];
+    m->fresh = true;
+    m->x = x, m->y = y, m->w = w, m->n = n, m->tw = tw, m->jp = jp;
+    m->base = app.frame - t;
+    for (int i = 0; i < n; i++)
+    {
+        m->col[i] = col[i];
+        snprintf(m->text[i], sizeof(m->text[i]), "%s", p[i]);
+    }
+    for (int j = 0; j < ROW_H; j++)
+        memcpy(m->under + j * w, c->px + (y + j) * SCREEN_W + x, (size_t)w * 2);
+    moving_put(s, x, y, x + w, y + h, true);
+    // as moving_put keeps it (even x)
+    m->part = (UiRect){ (int16_t)(x & ~1), (int16_t)y, (int16_t)((x + w + 1) & ~1), (int16_t)(y + h) };
+    return k;
+}
+
+static void marquee_scroll(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col, int n,
+                           uint32_t t, int tw, int jp);
+
+// A whole drawing begins: the in-place marquees are made anew.
+static void mq_begin(Screen s, const Canvas *c)
+{
+    if (!c->limited && !ui_again)
+        mq_n[s] = 0;
+}
+
+// A whole drawing ends: a marquee something was drawn over goes the usual way.
+static void mq_end(Screen s, const Canvas *c)
+{
+    if (c->limited)
+        return;
+    for (int k = 0; k < mq_n[s]; k++)
+    {
+        Mq *m = &mq[s][k];
+        if (!m->fresh)
+            continue;
+        m->fresh = false;
+        if (box_sum(c, m->x, m->y, m->w) == m->sum)
+            continue;
+        for (int i = 0; i < mv_n[s]; i++)
+            if (mv_alone[s][i] && mv[s][i].x0 == m->part.x0 && mv[s][i].y0 == m->part.y0
+                && mv[s][i].x1 == m->part.x1 && mv[s][i].y1 == m->part.y1)
+                mv_alone[s][i] = false;
+        *m = mq[s][--mq_n[s]];
+        k--;
+    }
+}
+
+// Drawing just one marquee's part (a limit that is exactly it): in place. True if it was one.
+static bool mq_in_place(Screen s, Canvas *c)
+{
+    for (int k = 0; k < mq_n[s]; k++)
+    {
+        Mq *m = &mq[s][k];
+        if (c->lx0 != m->part.x0 || c->ly0 != m->part.y0 || c->lx1 != m->part.x1 || c->ly1 != m->part.y1)
+            continue;
+        gfx_unclip(c);
+        for (int j = 0; j < ROW_H; j++)
+            memcpy(c->px + (m->y + j) * SCREEN_W + m->x, m->under + j * m->w, (size_t)m->w * 2);
+        const char *p[4] = { m->text[0], m->text[1], m->text[2], m->text[3] };
+        marquee_scroll(c, m->x, m->y, m->w, p, m->col, m->n, app.frame - m->base, m->tw, m->jp);
+        c->dirty = true;
+        moving_put(s, m->x, m->y, m->x + m->w, m->part.y1, true);
+        return true;
+    }
+    return false;
 }
 
 // Scrolling text made of colored pieces. Returns false even when it scrolls:
@@ -211,9 +357,24 @@ static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const 
             pen += font_draw_ex(c, pen, y, x, x + w, s[i], col[i], jp, 1);
         return false;
     }
-    for (int k = 0; k < 2; k++)
-        if (c == gfx_canvas((Screen)k))
-            moving_add((Screen)k, x, y, x + w, y + (ROW_H > FONT_HEIGHT ? ROW_H : FONT_HEIGHT));
+    int k = -1;
+    for (int sc = 0; sc < 2; sc++)
+        if (c == gfx_canvas((Screen)sc))
+        {
+            k = mq_add((Screen)sc, c, x, y, w, s, col, n, t, tw, jp);
+            marquee_scroll(c, x, y, w, s, col, n, t, tw, jp);
+            if (k >= 0)
+                mq[sc][k].sum = box_sum(c, x, y, w);
+            return false;
+        }
+    marquee_scroll(c, x, y, w, s, col, n, t, tw, jp);
+    return false;
+}
+
+// The scrolling itself: where the text is at time t, with soft ends.
+static void marquee_scroll(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col, int n,
+                           uint32_t t, int tw, int jp)
+{
     int period = tw + GAP;
     uint32_t lap = HOLD_FRAMES + period;
     uint32_t tt = t % lap;
@@ -234,7 +395,6 @@ static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const 
     if (away > 0)
         edge(c, x, y, left, EDGE_LEFT, (away > EDGE_RAMP ? EDGE_RAMP : away) * 256 / EDGE_RAMP);
     edge(c, x + w - EDGE_W, y, right, EDGE_RIGHT, 256);
-    return false;
 }
 
 static bool marquee1(Canvas *c, int x, int y, int w, const char *s, uint16_t col, uint32_t t,
@@ -1265,6 +1425,8 @@ static bool sheet_on_top(int *sy);
 static bool draw_sheet_top(int sy);
 static bool ui_draw_top_screen(void);
 
+static bool draw_top(void);
+
 bool ui_draw_top(void)
 {
     T = gfx_canvas(SCREEN_TOP);
@@ -1274,6 +1436,16 @@ bool ui_draw_top(void)
         debug_draw(T);
         return true;
     }
+    mq_begin(SCREEN_TOP, T);
+    bool anim = draw_top();
+    mq_end(SCREEN_TOP, T);
+    return anim;
+}
+
+static bool draw_top(void)
+{
+    if (T->limited && mq_in_place(SCREEN_TOP, T))
+        return false;               // only scrolling text moved there
     if (T->limited && rec_part.x1 > rec_part.x0 && T->lx0 == rec_part.x0 && T->ly0 == rec_part.y0
         && T->lx1 == rec_part.x1 && T->ly1 == rec_part.y1)
     {
@@ -3993,6 +4165,8 @@ static bool (*panel_fn(Overlay ov))(int)
     return ov == OV_INFO ? w_info : (ov == OV_QUEUE ? w_queue : (ov == OV_EQ ? w_eq : NULL));
 }
 
+static bool draw_bottom(void);
+
 bool ui_draw_bottom(void)
 {
     B = gfx_canvas(SCREEN_BOTTOM);
@@ -4002,6 +4176,16 @@ bool ui_draw_bottom(void)
         debug_draw(B);
         return true;
     }
+    mq_begin(SCREEN_BOTTOM, B);
+    bool anim = draw_bottom();
+    mq_end(SCREEN_BOTTOM, B);
+    return anim;
+}
+
+static bool draw_bottom(void)
+{
+    if (B->limited && mq_in_place(SCREEN_BOTTOM, B))
+        return false;               // only scrolling text moved there
     gfx_unclip(B);
     int p = ov_progress();
     if (app.ov_vis == OV_SETTINGS && p >= 256)

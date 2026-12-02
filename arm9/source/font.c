@@ -191,6 +191,11 @@ void font_set_alpha(int a)
     text_alpha = a < 0 ? 0 : (a > 256 ? 256 : a);
 }
 
+int font_alpha(void)
+{
+    return text_alpha;
+}
+
 static HOT void draw_glyph(Canvas *cv, int x, int y, int clip_x0, int clip_x1, const Glyph *g,
                            uint16_t color, int scale)
 {
