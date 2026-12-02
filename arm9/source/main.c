@@ -2154,12 +2154,6 @@ static void sleep_off(void)
 // Every loop: the fade, then the pause.
 static void sleep_tick(void)
 {
-    static int shown = -2;
-    if (app_sleep_left() != shown)
-    {
-        shown = app_sleep_left();
-        redraw = true;              // its minutes, in the player and next to the time
-    }
     if (app.sleep <= 0 || app.sleep == SLEEP_SONG)
         return;
     if (!sleep_fading && ticks + SLEEP_FADE >= app.sleep_until && player_state() == PLAYER_PLAYING)

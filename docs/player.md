@@ -71,7 +71,7 @@ The cover of the song on a turning record, with a visualizer.
   - A short queue still plays every song once per round, the good ones just come earlier.
 - Lid closed: the screens fade to dark and the music keeps playing (pausing instead: Settings › Playback). L/R change songs, unless hold is on.
 - Sleep timer (the crescent, left of hold): *Off*, 15, 30, 45, 60 or 90 minutes, or *End of this song*.
-  - While it runs, the crescent is lit with the minutes left, in the player and next to the time on the top screen; ♪ instead of minutes: after this song.
+  - While it runs, the crescent is lit, in the player and next to the time on the top screen.
   - The last 30 seconds fade out, then the music pauses; where it stopped is kept, so it plays on from there next time.
   - *End of this song*: the next song isn't played into; it waits, paused at its start.
 - Hold (the lock with L R in it, left of ☰): L/R change no songs while the lid is closed, so nothing skips in a pocket. Closed and lit while it's on, open while it's off; a toast says which.

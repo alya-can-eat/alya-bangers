@@ -405,8 +405,6 @@ static void clock_text(const struct tm *t, char *buf, int size)
         snprintf(buf, size, "%02d:%02d", t->tm_hour, t->tm_min);
 }
 
-static void sleep_left_text(char *buf, int size);
-
 static void header(void)
 {
     gfx_fill(T, 0, 0, SCREEN_W, 16, C_PANEL);
@@ -417,14 +415,10 @@ static void header(void)
     clock_text(&tmv, s, sizeof(s));
     text(T, 4, 0, s, C_TEXT);
     int after_clock = 4 + font_text_width(s) + 8;
-    char left[8];
-    sleep_left_text(left, sizeof(left));
-    if (left[0])
+    if (app.sleep)
     {
-        // the sleep timer runs: the crescent and its minutes, after the time
-        icon(T, after_clock, 0, ICON_SLEEP, C_ACC);
-        text(T, after_clock + 16, 0, left, C_ACC);
-        after_clock += 16 + font_text_width(left) + 8;
+        icon(T, after_clock, 0, ICON_SLEEP, C_ACC);     // the sleep timer runs: the crescent after the time
+        after_clock += 16 + 8;
     }
     ui_date(&tmv, d, sizeof(d));
     snprintf(s, sizeof(s), "%s %s", txt(S_SUN + tmv.tm_wday % 7), d);
@@ -1681,17 +1675,6 @@ static void sleep_choice_name(int i, char *buf, int size)
     else
         snprintf(buf, size, txt(S_MINUTES), sleep_minutes[i]);
 }
-
-// The sleep timer's state in a few characters: the minutes left, ♪ after
-// this song; "" off.
-static void sleep_left_text(char *buf, int size)
-{
-    int left = app_sleep_left();
-    if (left > 0)
-        snprintf(buf, size, "%d", left);
-    else
-        snprintf(buf, size, "%s", left < 0 ? "♪" : "");
-}
 static const uint8_t sort_titles[SORT_SLOTS + 1] = { S_SORT_ARTISTS, S_SORT_ALBUMS, S_SORT_SONGS, S_SORT_SONGS,
                                                      S_SORT_FOLDERS, S_SORT_SONGS };
 
@@ -2737,20 +2720,9 @@ static bool draw_player_area(void)
     icon(B, 12, 140, 0x24D8, C_TEXT);
     lit_box(48, 148, 28, 24, BTN_EQ);
     icon(B, 40, 140, ICON_EQ, eq_bands_active() ? C_ACC : C_TEXT);   // lit while it changes the sound
-    // the sleep timer: the crescent, lit with the minutes left while it runs
-    {
-        char left[8];
-        sleep_left_text(left, sizeof(left));
-        lit_box((SLEEP_X0 + SLEEP_X1) / 2, 148, 34, 24, BTN_SLEEP);
-        if (left[0])
-        {
-            int w = 16 + font_text_width(left), x0 = (SLEEP_X0 + SLEEP_X1) / 2 - w / 2;
-            icon(B, x0, 140, ICON_SLEEP, C_ACC);
-            text(B, x0 + 16, 140, left, C_ACC);
-        }
-        else
-            icon(B, (SLEEP_X0 + SLEEP_X1) / 2 - 8, 140, ICON_SLEEP, C_DIM);
-    }
+    // the sleep timer: the crescent, lit while it runs
+    lit_box((SLEEP_X0 + SLEEP_X1) / 2, 148, 28, 24, BTN_SLEEP);
+    icon(B, (SLEEP_X0 + SLEEP_X1) / 2 - 8, 140, ICON_SLEEP, app.sleep ? C_ACC : C_DIM);
     // Hold: L/R locked while the lid is closed (lit when it is)
     bool hold = !app.set.lr_skip_lid;
     lit_box((HOLD_X0 + HOLD_X1) / 2 + 2, 148, 28, 24, BTN_HOLD);
