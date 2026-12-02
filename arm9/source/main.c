@@ -118,9 +118,32 @@ static uint32_t rating_weight(uint32_t t)
     return w[r < 0 ? 0 : (r > 5 ? 5 : r)];
 }
 
+// Shuffle by album: a song's album and its place in it.
+static uint32_t track_album(uint32_t t)
+{
+    return lib_track(t)->album;
+}
+
+static uint32_t track_order(uint32_t t)
+{
+    const LibTrack *x = lib_track(t);
+    return (uint32_t)x->disc * 10000u + x->track;
+}
+
 static void apply_weighting(void)
 {
     queue_set_weight_fn(app.set.shuffle_weighted ? rating_weight : NULL);
+    queue_set_album_fn(track_album, track_order);
+}
+
+// Shuffle: off, songs, albums, round; a toast says which.
+static void shuffle_cycle(void)
+{
+    int m = (queue_shuffle_mode() + 1) % 3;
+    queue_set_shuffle_mode(m);
+    toast("%s", txt(S_SHUFFLE_OFF + m));
+    app.thumb_track = LIB_NONE;     // the next song shown may be another
+    touch_state();
 }
 
 // A song counts as played once it has been listened to for half its length
@@ -2760,7 +2783,7 @@ static void tap_player(int x, int y)
     int cy = 100;
     if (y >= cy - 24 && y < cy + 24)
     {
-        if (x < 48) { queue_set_shuffle(!queue_shuffle()); app.thumb_track = LIB_NONE; touch_state(); }
+        if (x < 48) shuffle_cycle();
         else if (x < 100) previous_song();
         else if (x < 156) toggle_pause();
         else if (x < 204) next_song(false);

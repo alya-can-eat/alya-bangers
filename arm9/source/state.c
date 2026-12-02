@@ -207,8 +207,8 @@ bool state_load(Settings *s, Theme *t, Resume *r)
         queue_restore(e, h.queue_count, h.queue_pos, h.shuffle, h.repeat);
     else
     {
-        queue_set_shuffle(false);
-        queue_set_shuffle(h.shuffle);
+        queue_set_shuffle_mode(SHUFFLE_OFF);
+        queue_set_shuffle_mode(h.shuffle <= SHUFFLE_ALBUMS ? h.shuffle : SHUFFLE_OFF);
         queue_set_repeat(h.repeat <= REPEAT_ONE ? h.repeat : REPEAT_OFF);
     }
     free(e);
@@ -229,7 +229,7 @@ bool state_save(const Settings *s, const Theme *t, const Resume *r)
     h.pos_ms = r->pos_ms;
     h.queue_pos = queue_pos();
     h.queue_count = queue_count() <= MAX_SAVED ? queue_count() : 0;
-    h.shuffle = queue_shuffle();
+    h.shuffle = (uint8_t)queue_shuffle_mode();     // 0 off, 1 songs, 2 albums
     h.repeat = queue_repeat();
     h.album_queue = r->album_queue;
     snprintf(h.path, sizeof(h.path), "%s", r->path);

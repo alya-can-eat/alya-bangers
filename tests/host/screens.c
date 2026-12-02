@@ -1857,6 +1857,120 @@ int main(int argc, char **argv)
     Theme t2;
     check(state_load(&s2, &t2, &r2) && queue_count() == 15 && r2.path[0], "state saved and restored");
 
+    // shuffle by album: each album's songs together, in their order; the albums shuffled
+    {
+        int was_mode = queue_shuffle_mode();
+        int nt = (int)lib_track_count();
+        uint32_t *all = malloc(nt * sizeof(uint32_t));
+        for (int i = 0; i < nt; i++)
+            all[i] = (uint32_t)i;
+        // a song in the middle of an album with several songs to start from
+        int start = -1;
+        for (int i = 0; i < nt && start < 0; i++)
+        {
+            const LibTrack *tr = lib_track(i);
+            if (tr->album != LIB_NONE && lib_album(tr->album)->count >= 5 && tr->track == 3)
+                start = i;
+        }
+        check(start >= 0, "an album with songs after its third");
+        queue_set_shuffle_mode(SHUFFLE_ALBUMS);
+        queue_set(all, nt, start);
+        uint32_t album = lib_track(start)->album;
+        // what comes first: the song, then the rest of its album, in order
+        bool rest_ok = queue_pos() == 0 && queue_track(0) == (uint32_t)start;
+        int k = 1;
+        uint32_t last = track_order(start);
+        while (k < queue_count() && lib_track(queue_track(k))->album == album)
+        {
+            rest_ok &= track_order(queue_track(k)) > last;
+            last = track_order(queue_track(k));
+            k++;
+        }
+        int after_start = 0;
+        for (int i = 0; i < nt; i++)
+            after_start += lib_track(i)->album == album && track_order(i) > track_order(start);
+        check(rest_ok && k - 1 == after_start, "by album: the song, then the rest of its album in order");
+        // every album together and in order, every song once
+        bool together = true;
+        char *seen = calloc(nt, 1), *done = calloc(lib_album_count() + 1, 1);
+        for (int i = 0; i < queue_count(); i++)
+        {
+            uint32_t t = queue_track(i), al = lib_track(t)->album;
+            together &= !seen[t];
+            seen[t] = 1;
+            if (al == LIB_NONE || al == album)
+                continue;
+            bool first = i == 0 || lib_track(queue_track(i - 1))->album != al;
+            if (first)
+            {
+                together &= !done[al];          // not seen before: one block
+                done[al] = 1;
+            }
+            else
+                together &= track_order(queue_track(i - 1)) < track_order(t);
+        }
+        check(together && queue_count() == nt, "each album in one piece, in its order; every song once");
+        // another start: another order of the albums (almost surely)
+        uint32_t first_other[2];
+        for (int r = 0; r < 2; r++)
+        {
+            queue_set(all, nt, start);
+            first_other[r] = queue_track(k < queue_count() ? k : 0);
+            int j = k;
+            for (int tries = 0; tries < 20 && r == 1 && first_other[1] == first_other[0]; tries++)
+            {
+                queue_set(all, nt, start);
+                first_other[1] = queue_track(j);
+            }
+        }
+        check(first_other[0] != first_other[1], "the albums' order is drawn");
+        // songs <-> albums: what's still to come changes, what was played stays
+        queue_jump(4);
+        uint32_t played[5];
+        for (int i = 0; i < 5; i++)
+            played[i] = queue_track(i);
+        queue_set_shuffle_mode(SHUFFLE_SONGS);
+        bool kept = queue_pos() == 4;
+        for (int i = 0; i < 5; i++)
+            kept &= queue_track(i) == played[i];
+        check(kept && queue_shuffle_mode() == SHUFFLE_SONGS, "to songs: the ones played and the one playing stay");
+        queue_set_shuffle_mode(SHUFFLE_OFF);
+        bool in_order = true;
+        for (int i = 0; i < queue_count(); i++)
+            in_order &= queue_track(i) == (uint32_t)i;
+        check(in_order && queue_track(queue_pos()) == played[4], "off: the list's own order again, on the same song");
+        free(seen);
+        free(done);
+
+        // the button: off, songs, albums, round; a toast for each
+        queue_set(all, nt, 0);
+        free(all);
+        open_pos(0, 0, true, SA_NONE);
+        if (!app.player_mode)
+        {
+            slide_to(true);
+            run(SLIDE_TICKS + 4);
+        }
+        app.overlay = OV_NONE;
+        tap(28, 100);
+        check(queue_shuffle_mode() == SHUFFLE_SONGS && strcmp(app.toast, txt(S_SHUFFLE_SONGS)) == 0, "shuffle: songs");
+        tap(28, 100);
+        check(queue_shuffle_mode() == SHUFFLE_ALBUMS && strcmp(app.toast, txt(S_SHUFFLE_ALBUMS)) == 0, "again: albums");
+        run(4);
+        shot("05l_shuffle_albums");
+        save_now();
+        Settings s4;
+        Theme t4;
+        Resume r4;
+        queue_set_shuffle_mode(SHUFFLE_OFF);
+        check(state_load(&s4, &t4, &r4) && queue_shuffle_mode() == SHUFFLE_ALBUMS, "by album: kept in state.bin");
+        tap(28, 100);
+        check(queue_shuffle_mode() == SHUFFLE_OFF && strcmp(app.toast, txt(S_SHUFFLE_OFF)) == 0, "again: off");
+        queue_set_shuffle_mode(was_mode);
+        slide_to(false);
+        run(SLIDE_TICKS + 4);
+    }
+
     // the theme is saved; a file from before themes still loads, with the default theme
     {
         Theme mine = { COLOR(3, 6, 2), COLOR(28, 30, 26), COLOR(10, 25, 31) }, kept = app.theme;
@@ -2978,8 +3092,9 @@ int main(int argc, char **argv)
             // toasts: read at once, without scrolling. Without a name in them
             // they must fit; with one (a typical short name filled in) a warning
             // says which would scroll anyway
-            static const int more[] = { S_EQ_FULL, S_LR_LID, S_LR_HOLD, S_SLEEP_AFTER, S_SLEEP_OFF };
-            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + 5; i++)
+            static const int more[] = { S_EQ_FULL, S_LR_LID, S_LR_HOLD, S_SLEEP_AFTER, S_SLEEP_OFF,
+                                        S_SHUFFLE_OFF, S_SHUFFLE_SONGS, S_SHUFFLE_ALBUMS };
+            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + 8; i++)
             {
                 int id = i <= S_MUSIC_NOW ? i : more[i - S_MUSIC_NOW - 1];
                 char filled[256] = "";

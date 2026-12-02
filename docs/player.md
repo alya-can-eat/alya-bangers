@@ -66,7 +66,10 @@ The cover of the song on a turning record, with a visualizer.
   - Hold a profile and drag it to move it. Delete asks first.
   - Boosting turns everything down by the same amount first, so nothing clips.
   - Saved in `/_nds/alya-bangers/eq.bin`, the chosen one in `state.bin`.
-- Shuffle by rating (Settings › Player):
+- Shuffle (🔀) goes round: off, songs (a bar under it), albums (a small record under it); a toast says which.
+  - By album: each album's songs together in their order, the albums in random order. The album playing plays to its end first. A song without an album is one of its own. Albums play gaplessly as they are.
+  - Turned off: the list's own order again, on the same song.
+- Shuffle by rating (Settings › Player), for shuffling songs:
   - Every star doubles the chance of a song coming next (unrated counts as 3 stars). So 5 stars come up 4× as often as unrated ones.
   - A short queue still plays every song once per round, the good ones just come earlier.
 - Lid closed: the screens fade to dark and the music keeps playing (pausing instead: Settings › Playback). L/R change songs, unless hold is on.

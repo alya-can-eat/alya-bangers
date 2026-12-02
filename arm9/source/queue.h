@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The play queue: track ids in play order. Shuffle reorders the list and
-// remembers the original order, so turning it off restores it.
+// remembers the original order, so turning it off restores it. Shuffle by
+// album keeps each album's songs together in their order and shuffles the
+// albums; the one playing plays to its end first.
 
 #ifndef DSPLAYER_QUEUE_H__
 #define DSPLAYER_QUEUE_H__
@@ -10,6 +12,7 @@
 #include <stdint.h>
 
 enum { REPEAT_OFF, REPEAT_ALL, REPEAT_ONE };
+enum { SHUFFLE_OFF, SHUFFLE_SONGS, SHUFFLE_ALBUMS };
 
 typedef struct {
     uint32_t track;
@@ -29,8 +32,13 @@ int queue_pos(void);                // -1 = nothing current
 uint32_t queue_track(int pos);
 void queue_jump(int pos);
 
-bool queue_shuffle(void);
-void queue_set_shuffle(bool on);
+bool queue_shuffle(void);                   // songs or albums
+void queue_set_shuffle(bool on);            // songs, or off
+int queue_shuffle_mode(void);
+void queue_set_shuffle_mode(int mode);
+// For shuffle by album: a song's album (0xFFFFFFFF: none, it's one of its
+// own) and its place in it (disc and track).
+void queue_set_album_fn(uint32_t (*album)(uint32_t track), uint32_t (*order)(uint32_t track));
 // Shuffle weighted: a song with twice the weight is twice as likely to come
 // next (weights 1..255; NULL = all the same).
 void queue_set_weight_fn(uint32_t (*weight)(uint32_t track));
@@ -46,6 +54,6 @@ int queue_prev_pos(void);
 
 // For saving and restoring.
 const QueueEntry *queue_entries(void);
-bool queue_restore(const QueueEntry *e, int n, int pos, bool shuffle, int repeat);
+bool queue_restore(const QueueEntry *e, int n, int pos, int shuffle, int repeat);
 
 #endif
