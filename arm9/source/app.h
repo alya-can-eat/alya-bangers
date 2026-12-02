@@ -50,6 +50,7 @@
 #define THEME_PRESETS_Y 162         // the Presets button under them
 #define THEME_PRIDE_Y 130           // Pride: the play button's flag (between them)
 #define THEME_SEL_PRIDE 3           // theme_sel past the three colours: Pride
+#define THEME_SEL_PRESETS 4         // then Presets
 #define PRIDE_X0    4               // its list, over the button (fixed colours, like Presets)
 #define PRIDE_X1    204
 #define PRIDE_ROWS  5
@@ -299,7 +300,7 @@ typedef struct {
 
     Settings set;
     Theme theme;
-    int theme_sel;              // theme page: 0 accent, 1 background, 2 text
+    int theme_sel;              // theme page: 0 accent, 1 background, 2 text, Pride, Presets
     Hsv theme_hsv;              // that colour, as the picker shows it
     int theme_drag;             // CP_RING or CP_TRIANGLE while the stylus drags
     bool slider_drag;           // settings: the high cut's slider under the stylus

@@ -120,3 +120,25 @@ for a, t, g in [("洛星涵", "星之河", "Vocal Synth"), ("洛星涵", "Glint"
 env = dict(os.environ, PYTHONPATH=os.path.join(REPO, "alya-bangers-dsconv", "src"))
 subprocess.run([sys.executable, "-m", "alya_bangers_dsconv", SRC, CARD, "--yes"], check=True, env=env)
 print("test card:", CARD)
+
+
+def gapless_songs():
+    """For test_player --gapless (outside the library): noise of odd lengths, stereo, mono,
+    stereo, so each song ends inside a block and the next follows from there."""
+    sys.path.insert(0, os.path.join(REPO, "alya-bangers-dsconv", "src"))
+    import numpy as np
+    from alya_bangers_dsconv.constants import BLOCK_FRAMES
+    from alya_bangers_dsconv.dsa import DsaWriter, encode_tags
+    out = os.path.join(OUT, "gapless")
+    os.makedirs(out, exist_ok=True)
+    for name, ch, blocks, seed in (("a", 2, 12.3, 1), ("b", 1, 10.7, 2), ("c", 2, 9.55, 3)):
+        x = (np.random.default_rng(seed).random((int(blocks * BLOCK_FRAMES), ch), dtype=np.float32) - 0.5) * 0.8
+        tags, _ = encode_tags({"title": [name]})
+        with open(os.path.join(out, f"{name}.dsa"), "wb") as f:
+            w = DsaWriter(f, ch, tags, None, None, {}, seed)
+            w.write(x)
+            w.close()
+    print("gapless test songs:", out)
+
+
+gapless_songs()

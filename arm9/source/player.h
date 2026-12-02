@@ -25,6 +25,16 @@ bool player_play(const char *path, char *err, int err_size);
 // Open a song at a position, playing or paused.
 bool player_open(const char *path, uint32_t start_ms, bool play, char *err, int err_size);
 
+// Gapless: the song after this one (NULL: none). Where this one ends playback
+// goes on into it without a stop (same rate only; mono and stereo mix).
+// LATE: its start is already in the buffer, it stays the one it was.
+enum { PLAYER_NEXT_LATE = -1, PLAYER_NEXT_NONE = 0, PLAYER_NEXT_SET = 1 };
+int player_set_next(const char *path);
+// Playback has gone on into the next song: take it over (it is then the
+// song playing: its path, tags, cover, position).
+bool player_next_due(void);
+void player_take_next(void);
+
 // Jump to a position (rounded to the nearest 125 ms block).
 void player_seek_ms(uint32_t ms);
 

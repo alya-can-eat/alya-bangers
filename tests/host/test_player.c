@@ -114,8 +114,7 @@ static void test_straight(const char *path, const Song *s)
     char err[64];
     CHECK(player_play(path, err, sizeof(err)), "play: %s", err);
     CHECK(sim_hw.timer_divider == 512, "timer divider %u", sim_hw.timer_divider);
-    CHECK(s->h.channels == 2 ? sim_hw.left != sim_hw.right : sim_hw.left == sim_hw.right,
-          "mono files play the same ring on both sides");
+    CHECK(sim_hw.left != sim_hw.right, "two rings, also for mono (it's copied into both)");
     long next = 0;
     int guard = 0;
     while (player_state() == PLAYER_PLAYING && guard++ < 1000000)
@@ -304,6 +303,159 @@ static void test_pause_seek(const char *path, const Song *s)
     CHECK(player_state() == PLAYER_IDLE && !sim_hw.running, "stopped");
 }
 
+// ---- gapless: songs one after another in one stream, sample for sample
+
+static int16_t *got_l, *got_r;
+static size_t got_n, got_cap;
+
+static void heard_block(void)
+{
+    if (got_n + BF > got_cap)
+    {
+        got_cap = got_cap ? got_cap * 2 : 64 * BF;
+        got_l = realloc(got_l, got_cap * 2);
+        got_r = realloc(got_r, got_cap * 2);
+    }
+    memcpy(got_l + got_n, heard_l, BF * 2);
+    memcpy(got_r + got_n, heard_r, BF * 2);
+    got_n += BF;
+}
+
+// What was heard from frame `at` on is song s, all of it.
+static bool heard_song(size_t at, const Song *s)
+{
+    size_t n = s->h.frame_count;
+    return at + n <= got_n && memcmp(got_l + at, s->left, n * 2) == 0 && memcmp(got_r + at, s->right, n * 2) == 0;
+}
+
+static bool heard_silence(size_t from, size_t to)
+{
+    for (size_t i = from; i < to && i < got_n; i++)
+        if (got_l[i] || got_r[i])
+            return false;
+    return true;
+}
+
+// Play on, taking over the next song when it's due and arming the one after
+// it from paths (k: the one playing). Returns the number of songs taken over.
+static int play_through(char **paths, int n, int k, int late_at)
+{
+    int taken = 0, guard = 0;
+    while (player_state() == PLAYER_PLAYING && guard++ < 100000)
+    {
+        player_service();
+        if (player_next_due())
+        {
+            player_take_next();
+            taken++;
+            k++;
+            CHECK(strcmp(player_path(), paths[k]) == 0, "now playing %s", player_path());
+            CHECK(player_position_ms() < 130, "the next song's position at the start: %lu ms",
+                  (unsigned long)player_position_ms());
+            if (k + 1 < n)
+                CHECK(player_set_next(paths[k + 1]) == PLAYER_NEXT_SET, "the one after it armed");
+        }
+        if (player_state() != PLAYER_PLAYING || !sim_play_block(heard_l, heard_r))
+            break;
+        heard_block();
+        if (late_at >= 0 && got_n / BF == (size_t)late_at)
+            CHECK(player_set_next(paths[k + 1]) == PLAYER_NEXT_SET, "armed late");
+    }
+    return taken;
+}
+
+static void test_gapless(char **paths, int n)
+{
+    Song s[3];
+    for (int i = 0; i < n; i++)
+        if (!load_song(paths[i], &s[i]))
+        {
+            failures++;
+            for (int k = 0; k < i; k++)
+            {
+                free(s[k].left);
+                free(s[k].right);
+            }
+            return;
+        }
+    char err[64];
+    printf("gapless: %d songs\n", n);
+    int before = failures;
+
+    // all of them in a row, the hardware never stopping
+    got_n = 0;
+    int starts = sim_hw.starts;
+    CHECK(player_play(paths[0], err, sizeof(err)), "play: %s", err);
+    CHECK(player_set_next(paths[1]) == PLAYER_NEXT_SET, "the next armed");
+    CHECK(player_set_next(paths[1]) == PLAYER_NEXT_SET, "armed again (not in the ring yet): fine");
+    int taken = play_through(paths, n, 0, -1);
+    CHECK(taken == n - 1, "took over %d of %d", taken, n - 1);
+    size_t at = 0;
+    for (int i = 0; i < n; i++)
+    {
+        CHECK(heard_song(at, &s[i]), "song %d heard from frame %lu on, right after the one before", i,
+              (unsigned long)at);
+        at += s[i].h.frame_count;
+    }
+    CHECK(heard_silence(at, got_n), "silence after the last");
+    CHECK(sim_hw.starts == starts + 1, "the hardware started once (%d)", sim_hw.starts - starts);
+    CHECK(player_state() == PLAYER_ENDED && strcmp(player_path(), paths[n - 1]) == 0, "ended on the last");
+    CHECK(player_underruns() == 0, "%lu dropouts", (unsigned long)player_underruns());
+
+    // its start in the ring: it can't be changed any more
+    got_n = 0;
+    CHECK(player_play(paths[0], err, sizeof(err)), "play: %s", err);
+    CHECK(player_set_next(paths[1]) == PLAYER_NEXT_SET, "the next armed");
+    // up to two blocks before its end: read to past it
+    while (got_n / BF + 2 < s[0].h.block_count)
+    {
+        player_service();
+        CHECK(!player_next_due(), "not due yet");
+        if (!sim_play_block(heard_l, heard_r))
+            break;
+        heard_block();
+    }
+    player_service();
+    CHECK(player_set_next(paths[2 % n]) == PLAYER_NEXT_LATE, "its start already in the ring: too late to change");
+    CHECK(player_set_next(NULL) == PLAYER_NEXT_LATE, "nor to drop it");
+
+    // a seek back: the ring made again, the next still follows
+    player_seek_ms(0);
+    got_n = 0;
+    play_through(paths, 2, 0, -1);
+    CHECK(heard_song(0, &s[0]) && heard_song(s[0].h.frame_count, &s[1]), "after a seek back: the song, then the next, gapless");
+
+    // armed late (the song's end already read, with silence after it): the
+    // next starts at the next block after a short pause, without a stop
+    got_n = 0;
+    starts = sim_hw.starts;
+    CHECK(player_play(paths[0], err, sizeof(err)), "play: %s", err);
+    int late = (int)(s[0].h.frame_count / BF) - 1;     // A's end read by then
+    play_through(paths, 2, 0, late);
+    size_t b1 = 0;
+    for (size_t b = s[0].h.frame_count / BF; b * BF < got_n; b++)
+        if (heard_song(b * BF, &s[1]))
+        {
+            b1 = b * BF;
+            break;
+        }
+    CHECK(heard_song(0, &s[0]) && b1 > s[0].h.frame_count && heard_silence(s[0].h.frame_count, b1),
+          "armed late: the song, silence up to a block, the next (at %lu)", (unsigned long)b1);
+    CHECK(sim_hw.starts == starts + 1, "no stop in between");
+
+    player_stop();
+    printf("  %s\n", failures == before ? "ok" : "FAILED");
+    for (int i = 0; i < n; i++)
+    {
+        free(s[i].left);
+        free(s[i].right);
+    }
+    free(got_l);
+    free(got_r);
+    got_l = got_r = NULL;
+    got_n = got_cap = 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2)
@@ -312,6 +464,12 @@ int main(int argc, char **argv)
         return 2;
     }
     player_init();
+    if (strcmp(argv[1], "--gapless") == 0)
+    {
+        test_gapless(argv + 2, argc - 2 > 3 ? 3 : argc - 2);
+        printf("%s: %d failure(s)\n", failures ? "FAILED" : "PASSED", failures);
+        return failures ? 1 : 0;
+    }
     for (int i = 1; i < argc; i++)
     {
         Song s;

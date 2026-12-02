@@ -1275,6 +1275,12 @@ int main(int argc, char **argv)
     run(OV_TICKS + 2);
     shot("13j_midnight_rose");
     press(KEY_A);
+    check(!app.presets_open && !app.pride_open, "A on a colour: nothing opens");
+    press(KEY_UP);
+    check(app.theme_sel == THEME_SEL_PRESETS, "Up from the accent: round to Presets");
+    run(4);
+    shot("13j_presets_dpad");
+    press(KEY_A);
     check(app.presets_open && app.menu_sel == 1, "A: the presets, Midnight Rose highlighted");
     run(OV_TICKS + 2);
     press(KEY_UP);
@@ -1283,10 +1289,14 @@ int main(int argc, char **argv)
           && C_ACC == theme_default.acc, "Up, A: Ultraviolet, the default theme");
     run(OV_TICKS + 2);
     press(KEY_DOWN);
+    check(app.theme_sel == 0, "Down from Presets: round to the accent");
+    press(KEY_DOWN);
     check(app.theme_sel == 1, "Down: the next colour");
     int h0 = app.theme_hsv.h;
+    uint16_t bg_was = app.theme.bg;
     press(KEY_RIGHT);
-    check(app.theme_hsv.h == (h0 + 16) % CP_HUES && app.set_page == PAGE_THEME, "Right turns the hue (and stays)");
+    check(app.theme_hsv.h == h0 && app.theme.bg == bg_was && app.set_page == PAGE_THEME,
+          "Right: nothing (the circle is for the stylus)");
     tap(THEME_CHIP_X + 20, THEME_PRESETS_Y + 10);
     run(OV_TICKS + 2);
     tap(PRESET_X0 + 60, PRESET_Y + 20 + 8);
@@ -1333,7 +1343,9 @@ int main(int argc, char **argv)
     press(KEY_A);
     check(app.set.pride == PRIDE_TRANS && !app.pride_open, "A: Trans");
     press(KEY_DOWN);
-    check(app.theme_sel == 0, "Down on Pride: round to the accent");
+    check(app.theme_sel == THEME_SEL_PRESETS, "Down on Pride: Presets");
+    press(KEY_DOWN);
+    check(app.theme_sel == 0, "Down on Presets: round to the accent");
     {
         Settings ps;
         Theme pt;
@@ -1688,6 +1700,30 @@ int main(int argc, char **argv)
         check(queue_pos() == n - 1, "Previous on the first, repeating: the last");
         queue_set_repeat(rep_was);
         run(SA_STACK_TICKS + 4);
+    }
+    // gapless: at a song's end the next one follows without a stop; the queue,
+    // the title and the play count follow it
+    {
+        int rep_was = queue_repeat();
+        queue_set_repeat(REPEAT_OFF);
+        open_pos(0, 0, true, SA_NONE);
+        run(10);
+        uint32_t second = queue_track(1);
+        uint32_t starts_was = song_starts;
+        player_seek_ms(player_duration_ms() > 1500 ? player_duration_ms() - 1500 : 0);
+        run(4);
+        int hw_starts = sim_hw.starts;
+        check(armed_pos == 1 && armed_track == second, "the next song waits in the player");
+        for (int i = 0; i < 400 && queue_pos() == 0; i++)
+            run(1);
+        check(queue_pos() == 1 && app_current_track() == second && player_state() == PLAYER_PLAYING
+              && sim_hw.starts == hw_starts && song_starts == starts_was + 1 && player_position_ms() < 300,
+              "a song's end: the next one, without a stop (the queue and the title with it)");
+        run(1);
+        check(armed_pos == 2 || queue_count() < 3, "and the one after it waits");
+        run(SA_STACK_TICKS + 4);
+        shot("05h_gapless_next");
+        queue_set_repeat(rep_was);
     }
     // the artist's name in the player's top line: its albums in the browser
     {

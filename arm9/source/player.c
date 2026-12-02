@@ -5,7 +5,15 @@
 // the next block of the file into the slot that was just freed.
 //
 // A .dsa block stores all left samples, then all right samples, so each half
-// is read straight from the card into its ring with no copying.
+// is read straight from the card into its ring with no copying. A mono song
+// is read into the left ring and copied into the right one.
+//
+// Gapless: the song after this one can wait in the player (player_set_next).
+// Where this one ends, in the middle of a block, the next one's samples follow
+// in the same block, and on from there: the hardware never stops. Its blocks
+// then lie across the ring's, so each ring block takes the end of one of its
+// blocks and the start of the next. When playback has reached it, the caller
+// takes it over (player_next_due, player_take_next).
 //
 // The equalizer runs over the samples in the ring, in place, at most
 // EQ_LEAD blocks ahead of the one playing: reading stays up to 8 blocks
@@ -39,16 +47,36 @@
 static int16_t ring_l[RING_BLOCKS * BLOCK_FRAMES] __attribute__((aligned(32)));
 static int16_t ring_r[RING_BLOCKS * BLOCK_FRAMES] __attribute__((aligned(32)));
 static uint16_t cover[DSA_COVER_SIZE * DSA_COVER_SIZE] __attribute__((aligned(32)));
+static bool ring_mono[RING_BLOCKS];     // only mono songs (or silence) in it: the right is the left
 
-static FILE *song_file;
-static char cur_path[512];
-static DsaHeader hdr;
+// A song being read: the one playing, or the one after it.
+typedef struct {
+    FILE *f;
+    DsaHeader hdr;
+    long file_pos;          // where the file is (-1: not known)
+    char path[512];
+    int16_t *stage;         // a whole block of it, for parts of blocks (stages[])
+    int32_t stage_block;    // which (-1: none)
+} Song;
+
+// Blocks are read whole and in order, straight into the ring when a ring
+// block is one of the song's. Parts of them (a song that started inside a
+// ring block, a song's end) come from a whole block read here first: the
+// reads stay whole sectors into word-aligned memory, as the card wants.
+static int16_t stages[2][2 * BLOCK_FRAMES] __attribute__((aligned(32)));
+
+static Song cur, nxt;               // nxt.f: the next one is waiting
 static DsaTags tags;
 static bool has_cover;
 static PlayerState state = PLAYER_IDLE;
 
+// Stream frames count from the hardware's start: block b of the ring's run
+// holds stream frames b * BLOCK_FRAMES on.
+static int64_t song0;               // the stream frame the song's first frame is at (<= 0 if it started inside)
+static bool nxt_in;                 // the next one's start is in the ring (from then on it can't change)
+static int64_t nxt0;                // the stream frame it starts at
+
 static bool running;                // hardware is playing
-static uint32_t base_block;         // song block that sits in ring slot 0 at start
 static uint32_t loaded;             // blocks loaded since start
 static uint32_t paused_block;       // where to continue after a pause
 static uint32_t paused_frame;       // and the sample in that block
@@ -56,7 +84,6 @@ static volatile uint32_t stop_frame;    // from the ARM7: samples played of the 
 static volatile uint32_t played;    // blocks finished since start, from the ARM7
 static volatile bool stop_ack;
 static uint8_t generation;
-static long file_pos = -1;
 static uint32_t underruns;
 static uint8_t volume = 127;
 static uint32_t fade_in_len, fade_in_t;     // a fade in: its length and how far, in vblanks
@@ -110,6 +137,14 @@ static void send_cmd(const StreamCmd *c)
     fifoSendDatamsg(FIFO_STREAM_CMD, sizeof(*c), (u8 *)c);
 }
 
+static void send_volume(void)
+{
+    StreamCmd c = { 0 };
+    c.cmd = STREAM_CMD_VOLUME;
+    c.volume = sent_volume = out_volume();
+    send_cmd(&c);
+}
+
 // Stop the hardware (after fading out over `fade` samples) and wait until the
 // ARM7 has confirmed, so `played` and `stop_frame` are final and the rings may
 // be overwritten.
@@ -134,55 +169,138 @@ static void hw_stop(void)
     hw_stop_fade(0);
 }
 
-static void load_block(uint32_t rel)
+// Up to `bytes` from offset `off` of a song's file; how many came.
+static size_t song_read(Song *s, long off, void *dst, size_t bytes)
 {
-    uint32_t block = base_block + rel;
-    int slot = rel % RING_BLOCKS;
-    int16_t *l = ring_l + slot * BLOCK_FRAMES;
-    int16_t *r = ring_r + slot * BLOCK_FRAMES;
-    bool stereo = hdr.channels == 2;
-
-    size_t got_l = 0, got_r = 0;
-    if (block < hdr.block_count)
+    if (off != s->file_pos && fseek(s->f, off, SEEK_SET) != 0)
     {
-        long off = (long)hdr.audio_offset + (long)block * BLOCK_BYTES * hdr.channels;
-        if (off == file_pos || fseek(song_file, off, SEEK_SET) == 0)
+        s->file_pos = -1;
+        return 0;
+    }
+    size_t got = fread(dst, 1, bytes, s->f);
+    s->file_pos = off + (long)got;
+    return got;
+}
+
+// One channel's block (BLOCK_BYTES) from offset `at`; what can't be read is silence.
+static void read_block(Song *s, long at, int16_t *dst)
+{
+    size_t got = song_read(s, at, dst, BLOCK_BYTES);
+    if (got < BLOCK_BYTES)
+        memset((uint8_t *)dst + got, 0, BLOCK_BYTES - got);
+}
+
+// Frames [f, f + n) of a song into l and r: block by block (one that starts
+// inside a block takes the end of one and the start of the next). Mono: the
+// same into both.
+static void song_frames(Song *s, int64_t f, int n, int16_t *l, int16_t *r)
+{
+    bool stereo = s->hdr.channels == 2;
+    while (n > 0)
+    {
+        uint32_t b = (uint32_t)(f / BLOCK_FRAMES), off = (uint32_t)(f % BLOCK_FRAMES);
+        int k = BLOCK_FRAMES - (int)off < n ? BLOCK_FRAMES - (int)off : n;
+        long at = (long)s->hdr.audio_offset + (long)b * BLOCK_BYTES * s->hdr.channels;
+        if (k == BLOCK_FRAMES)
         {
-            got_l = fread(l, 1, BLOCK_BYTES, song_file);
-            if (stereo && got_l == BLOCK_BYTES)
-                got_r = fread(r, 1, BLOCK_BYTES, song_file);
-            file_pos = off + (long)(got_l + got_r);
+            // a whole block: straight into the rings
+            read_block(s, at, l);
+            if (stereo)
+                read_block(s, at + BLOCK_BYTES, r);
+            else
+                memcpy(r, l, BLOCK_BYTES);
         }
         else
         {
-            file_pos = -1;
+            // a part: the block once into the stage, the part from there
+            if (s->stage_block != (int32_t)b)
+            {
+                read_block(s, at, s->stage);
+                if (stereo)
+                    read_block(s, at + BLOCK_BYTES, s->stage + BLOCK_FRAMES);
+                s->stage_block = (int32_t)b;
+            }
+            memcpy(l, s->stage + off, (size_t)k * 2);
+            memcpy(r, s->stage + (stereo ? BLOCK_FRAMES : 0) + off, (size_t)k * 2);
         }
+        f += k;
+        n -= k;
+        l += k;
+        r += k;
     }
-    // Past the end, or a read error: silence.
-    if (got_l < BLOCK_BYTES)
-        memset((uint8_t *)l + got_l, 0, BLOCK_BYTES - got_l);
-    if (stereo && got_r < BLOCK_BYTES)
-        memset((uint8_t *)r + got_r, 0, BLOCK_BYTES - got_r);
+}
+
+// How many frames of a song there are from frame f within n.
+static int frames_left(const Song *s, int64_t f, int n)
+{
+    int64_t left = (int64_t)s->hdr.frame_count - f;
+    return left <= 0 ? 0 : (left < n ? (int)left : n);
+}
+
+// Ring block `rel` (since the start): the song playing, then (where it has
+// ended) the next one, then silence.
+static void load_block(uint32_t rel)
+{
+    int slot = rel % RING_BLOCKS;
+    int16_t *l = ring_l + slot * BLOCK_FRAMES;
+    int16_t *r = ring_r + slot * BLOCK_FRAMES;
+    int64_t s0 = (int64_t)rel * BLOCK_FRAMES;
+
+    int pos = 0;
+    bool mono = true;
+    int64_t f = s0 - song0;
+    if (f >= 0)
+    {
+        pos = frames_left(&cur, f, BLOCK_FRAMES);
+        song_frames(&cur, f, pos, l, r);
+        mono = pos == 0 || cur.hdr.channels != 2;
+    }
+    if (pos < BLOCK_FRAMES && nxt.f)
+    {
+        if (!nxt_in)
+        {
+            // the next one starts right where this one ends (or here, if it came late)
+            nxt_in = true;
+            nxt0 = s0 + pos;
+        }
+        int64_t g = s0 + pos - nxt0;
+        int n = frames_left(&nxt, g, BLOCK_FRAMES - pos);
+        song_frames(&nxt, g, n, l + pos, r + pos);
+        mono = mono && (n == 0 || nxt.hdr.channels != 2);
+        pos += n;
+    }
+    if (pos < BLOCK_FRAMES)
+    {
+        memset(l + pos, 0, (size_t)(BLOCK_FRAMES - pos) * 2);
+        memset(r + pos, 0, (size_t)(BLOCK_FRAMES - pos) * 2);
+    }
+
+    ring_mono[slot] = mono;
 
     // The sound hardware reads main RAM, not the ARM9 cache.
     DC_FlushRange(l, BLOCK_BYTES);
-    if (stereo)
-        DC_FlushRange(r, BLOCK_BYTES);
+    DC_FlushRange(r, BLOCK_BYTES);
 }
 
-// Equalize n frames of a loaded block, both channels.
+// Equalize n frames of a loaded block, both channels (mono: the left, copied).
 static void eq_part(uint32_t rel, uint32_t off, int n)
 {
     int slot = rel % RING_BLOCKS;
     int16_t *l = ring_l + slot * BLOCK_FRAMES + off;
+    int16_t *r = ring_r + slot * BLOCK_FRAMES + off;
     eq_run(&eq_st, l, n, 0);
-    DC_FlushRange(l, n * 2);
-    if (hdr.channels == 2)
+    if (ring_mono[slot])
     {
-        int16_t *r = ring_r + slot * BLOCK_FRAMES + off;
-        eq_run(&eq_st, r, n, 1);
-        DC_FlushRange(r, n * 2);
+        memcpy(r, l, (size_t)n * 2);
+        // the right's filters as the left's: a stereo song after it goes on from there
+        memcpy(eq_st.b[1], eq_st.b[0], sizeof(eq_st.b[0]));
+        memcpy(eq_st.hc[1], eq_st.hc[0], sizeof(eq_st.hc[0]));
+        memcpy(eq_st.ns[1], eq_st.ns[0], sizeof(eq_st.ns[0]));
     }
+    else
+        eq_run(&eq_st, r, n, 1);
+    DC_FlushRange(l, n * 2);
+    DC_FlushRange(r, n * 2);
 }
 
 // Keep the equalizer ahead of playback, over what's loaded. The block playing
@@ -227,7 +345,7 @@ static void eq_ahead(void)
 static void fade_in(uint32_t from)
 {
     int16_t *rings[2] = { ring_l, ring_r };
-    for (int c = 0; c < (hdr.channels == 2 ? 2 : 1); c++)
+    for (int c = 0; c < 2; c++)
     {
         int16_t *x = rings[c];
         memset(x, 0, from * 2);
@@ -238,11 +356,13 @@ static void fade_in(uint32_t from)
 }
 
 // Start at `block`; with `fade`, from sample `from` of it with a fade in.
+// A next song waiting stays, its start in the ring is made again.
 static void hw_start_at(uint32_t block, uint32_t from, bool fade)
 {
     hw_stop();
 
-    base_block = block;
+    song0 = -(int64_t)block * BLOCK_FRAMES;
+    nxt_in = false;
     generation = (generation + 1) & 0xF; // first, so late events of the old run are ignored
     played = 0;
     tick_played = 0;
@@ -264,10 +384,10 @@ static void hw_start_at(uint32_t block, uint32_t from, bool fade)
     StreamCmd c = { 0 };
     c.cmd = STREAM_CMD_START;
     c.left = (uint32_t)ring_l;
-    c.right = (uint32_t)(hdr.channels == 2 ? ring_r : ring_l); // mono: same data on both sides
+    c.right = (uint32_t)ring_r;         // mono songs are in both
     c.ring_bytes = RING_BYTES;
     c.block_frames = BLOCK_FRAMES;
-    c.timer_divider = hdr.timer_divider;
+    c.timer_divider = cur.hdr.timer_divider;
     c.volume = sent_volume = out_volume();
     c.generation = generation;
     send_cmd(&c);
@@ -279,52 +399,79 @@ static void hw_start(uint32_t block)
     hw_start_at(block, 0, false);
 }
 
+static void song_close(Song *s)
+{
+    if (s->f != NULL)
+        fclose(s->f);
+    s->f = NULL;
+    s->file_pos = -1;
+}
+
 static void close_file(void)
 {
     hw_stop();
-    if (song_file != NULL)
-        fclose(song_file);
-    song_file = NULL;
-    file_pos = -1;
+    song_close(&cur);
+    song_close(&nxt);
+    nxt_in = false;
     has_cover = false;
     state = PLAYER_IDLE;
 }
 
+// Open a song and check its header; false with a reason in err.
+static bool song_open(Song *s, const char *path, char *err, int err_size)
+{
+    const Song *other = s == &cur ? &nxt : &cur;
+    s->stage = other->stage == stages[0] ? stages[1] : stages[0];
+    s->stage_block = -1;
+    s->f = fopen(path, "rb");
+    s->file_pos = -1;
+    if (s->f == NULL)
+    {
+        snprintf(err, err_size, "%s", txt(S_ERR_OPEN));
+        return false;
+    }
+    if (!dsa_read_header(s->f, &s->hdr, err, err_size))
+    {
+        song_close(s);
+        return false;
+    }
+    if (s->hdr.block_frames != BLOCK_FRAMES)
+    {
+        snprintf(err, err_size, txt(S_ERR_BLOCK), (unsigned long)s->hdr.block_frames);
+        song_close(s);
+        return false;
+    }
+    snprintf(s->path, sizeof(s->path), "%s", path);
+    return true;
+}
+
+// The tags and the cover of the song playing.
+static void read_extras(void)
+{
+    dsa_read_tags(cur.f, &cur.hdr, &tags);
+    has_cover = dsa_read_cover(cur.f, &cur.hdr, cover);
+    cur.file_pos = -1;
+}
+
 static uint32_t ms_to_block(uint32_t ms)
 {
-    uint64_t frames = (uint64_t)ms * hdr.sound_clock_hz / hdr.timer_divider / 1000;
+    uint64_t frames = (uint64_t)ms * cur.hdr.sound_clock_hz / cur.hdr.timer_divider / 1000;
     uint32_t block = (uint32_t)((frames + BLOCK_FRAMES / 2) / BLOCK_FRAMES);
-    if (hdr.block_count && block >= hdr.block_count)
-        block = hdr.block_count - 1;
+    if (cur.hdr.block_count && block >= cur.hdr.block_count)
+        block = cur.hdr.block_count - 1;
     return block;
 }
 
 bool player_open(const char *path, uint32_t start_ms, bool play, char *err, int err_size)
 {
     close_file();
-
-    song_file = fopen(path, "rb");
-    if (song_file == NULL)
-    {
-        snprintf(err, err_size, "%s", txt(S_ERR_OPEN));
-        return false;
-    }
-    if (!dsa_read_header(song_file, &hdr, err, err_size))
+    if (!song_open(&cur, path, err, err_size))
     {
         close_file();
         return false;
     }
-    if (hdr.block_frames != BLOCK_FRAMES)
-    {
-        snprintf(err, err_size, txt(S_ERR_BLOCK), (unsigned long)hdr.block_frames);
-        close_file();
-        return false;
-    }
-    dsa_read_tags(song_file, &hdr, &tags);
-    has_cover = dsa_read_cover(song_file, &hdr, cover);
-    file_pos = -1;
+    read_extras();
 
-    snprintf(cur_path, sizeof(cur_path), "%s", path);
     underruns = 0;
     uint32_t block = start_ms ? ms_to_block(start_ms) : 0;
     if (play)
@@ -346,13 +493,60 @@ bool player_play(const char *path, char *err, int err_size)
     return player_open(path, 0, true, err, err_size);
 }
 
+int player_set_next(const char *path)
+{
+    if (nxt_in)
+        return PLAYER_NEXT_LATE;
+    song_close(&nxt);
+    if (path == NULL || state == PLAYER_IDLE)
+        return PLAYER_NEXT_NONE;
+    char err[64];
+    if (!song_open(&nxt, path, err, sizeof(err)))
+        return PLAYER_NEXT_NONE;
+    if (nxt.hdr.sound_clock_hz != cur.hdr.sound_clock_hz || nxt.hdr.timer_divider != cur.hdr.timer_divider)
+    {
+        song_close(&nxt);       // another rate: it starts on its own, after a stop
+        return PLAYER_NEXT_NONE;
+    }
+    return PLAYER_NEXT_SET;
+}
+
+// Playback has reached the next song's first frame.
+static bool next_reached(void)
+{
+    return nxt_in && (int64_t)played * BLOCK_FRAMES >= nxt0;
+}
+
+bool player_next_due(void)
+{
+    return state == PLAYER_PLAYING && next_reached();
+}
+
+void player_take_next(void)
+{
+    if (!nxt_in)
+        return;
+    int16_t *free_stage = cur.stage;
+    song_close(&cur);
+    cur = nxt;
+    nxt.f = NULL;
+    nxt.file_pos = -1;
+    nxt.stage = free_stage;
+    song0 = nxt0;
+    nxt_in = false;
+    read_extras();
+    underruns = 0;
+}
+
 void player_service(void)
 {
     if (state != PLAYER_PLAYING)
         return;
 
     uint32_t p = played;
-    if ((uint64_t)(base_block + p) * BLOCK_FRAMES >= hdr.frame_count)
+    if (next_reached())
+        ;   // into the next one: the caller takes it over (player_next_due)
+    else if (!nxt_in && (int64_t)p * BLOCK_FRAMES - song0 >= (int64_t)cur.hdr.frame_count)
     {
         hw_stop();
         state = PLAYER_ENDED;
@@ -379,11 +573,18 @@ void player_service(void)
     eq_ahead();
 }
 
+// Where in the song (frames), from the hardware's run: 0 .. its length.
+static int64_t song_frame_at(int64_t stream)
+{
+    int64_t f = stream - song0;
+    return f < 0 ? 0 : (f > (int64_t)cur.hdr.frame_count ? (int64_t)cur.hdr.frame_count : f);
+}
+
 static uint32_t current_block(void)
 {
     if (state == PLAYER_PAUSED)
         return paused_block;
-    return base_block + played;
+    return (uint32_t)(song_frame_at((int64_t)played * BLOCK_FRAMES) / BLOCK_FRAMES);
 }
 
 void player_toggle_pause(void)
@@ -391,8 +592,12 @@ void player_toggle_pause(void)
     if (state == PLAYER_PLAYING)
     {
         hw_stop_fade(FADE_FRAMES);
-        paused_block = base_block + played;
-        paused_frame = stop_frame < BLOCK_FRAMES ? stop_frame : 0;
+        int64_t f = song_frame_at((int64_t)played * BLOCK_FRAMES + (stop_frame < BLOCK_FRAMES ? stop_frame : 0));
+        if (f >= (int64_t)cur.hdr.frame_count)
+            f = cur.hdr.frame_count ? cur.hdr.frame_count - 1 : 0;   // the next had begun: this one's end again
+        paused_block = (uint32_t)(f / BLOCK_FRAMES);
+        paused_frame = (uint32_t)(f % BLOCK_FRAMES);
+        nxt_in = false;         // the ring is made again from here on
         state = PLAYER_PAUSED;
     }
     else if (state == PLAYER_PAUSED)
@@ -406,8 +611,8 @@ static void jump_to_block(int64_t block)
 {
     if (block < 0)
         block = 0;
-    if (block >= hdr.block_count)
-        block = hdr.block_count ? hdr.block_count - 1 : 0;
+    if (block >= cur.hdr.block_count)
+        block = cur.hdr.block_count ? cur.hdr.block_count - 1 : 0;
     if (state == PLAYER_PAUSED)
     {
         paused_block = block;
@@ -425,7 +630,7 @@ void player_seek_seconds(int seconds)
     if (state == PLAYER_IDLE)
         return;
     // frames per second = clock / divider; round to the nearest block
-    int64_t frames = (int64_t)seconds * hdr.sound_clock_hz / hdr.timer_divider;
+    int64_t frames = (int64_t)seconds * cur.hdr.sound_clock_hz / cur.hdr.timer_divider;
     int64_t delta = (frames + (frames >= 0 ? BLOCK_FRAMES / 2 : -BLOCK_FRAMES / 2)) / BLOCK_FRAMES;
     jump_to_block((int64_t)current_block() + delta);
 }
@@ -447,13 +652,7 @@ void player_fade_out(uint32_t vblanks)
     fade_out_len = vblanks;
     fade_out_t = 0;
     if (!vblanks && state == PLAYER_PLAYING && sent_volume != out_volume())
-    {
-        // called off: the song's volume again
-        StreamCmd c = { 0 };
-        c.cmd = STREAM_CMD_VOLUME;
-        c.volume = sent_volume = out_volume();
-        send_cmd(&c);
-    }
+        send_volume();          // called off: the song's volume again
 }
 
 void player_set_volume(uint8_t v)
@@ -464,7 +663,7 @@ void player_set_volume(uint8_t v)
         return;
     volume = v;
     if (state == PLAYER_PLAYING)
-        hw_start(base_block + played);  // the new volume starts with the next block
+        send_volume();          // right away, without a stop (gapless: the next song's)
 }
 
 void player_tick(uint32_t elapsed)
@@ -477,14 +676,8 @@ void player_tick(uint32_t elapsed)
             fade_in_len = fade_in_t = 0;
         if (fade_out_len && fade_out_t < fade_out_len)
             fade_out_t += elapsed;
-        uint8_t v = out_volume();
-        if (v != sent_volume)
-        {
-            StreamCmd c = { 0 };
-            c.cmd = STREAM_CMD_VOLUME;
-            c.volume = sent_volume = v;
-            send_cmd(&c);
-        }
+        if (out_volume() != sent_volume)
+            send_volume();
     }
     uint32_t p = played;
     if (p != tick_played)
@@ -502,16 +695,15 @@ bool player_peek(int16_t *out, int n)
         return false;
     // The ARM7 reports whole blocks; within one, estimate from the frames
     // since the last report (60 frames per second).
-    uint32_t rate = hdr.sound_clock_hz / hdr.timer_divider;
+    uint32_t rate = cur.hdr.sound_clock_hz / cur.hdr.timer_divider;
     uint32_t off = tick_frames * rate / 60;
     if (off > BLOCK_FRAMES - (uint32_t)n)
         off = BLOCK_FRAMES - n;
     uint32_t start = (tick_played % RING_BLOCKS) * BLOCK_FRAMES + off;
-    const int16_t *r = hdr.channels == 2 ? ring_r : ring_l;
     for (int i = 0; i < n; i++)
     {
         uint32_t k = (start + i) % (RING_BLOCKS * BLOCK_FRAMES);
-        out[i] = (int16_t)(((int32_t)ring_l[k] + r[k]) >> 1);
+        out[i] = (int16_t)(((int32_t)ring_l[k] + ring_r[k]) >> 1);
     }
     return true;
 }
@@ -523,12 +715,10 @@ uint32_t player_position_smooth_ms(void)
     // the ARM7 reports whole 125 ms blocks; in between, count the frames. Both
     // from player_tick's snapshot: a report arriving in the middle of a frame
     // would otherwise move the bar a block ahead and then back again.
-    uint64_t frames = (uint64_t)(base_block + tick_played) * BLOCK_FRAMES;
-    if (frames > hdr.frame_count)
-        frames = hdr.frame_count;
-    uint32_t ms = (uint32_t)(frames * 1000 * hdr.timer_divider / hdr.sound_clock_hz);
+    uint64_t frames = (uint64_t)song_frame_at((int64_t)tick_played * BLOCK_FRAMES);
+    uint32_t ms = (uint32_t)(frames * 1000 * cur.hdr.timer_divider / cur.hdr.sound_clock_hz);
     uint32_t in_block = tick_frames * 1000 / 60;
-    uint32_t block_ms = (uint32_t)((uint64_t)BLOCK_FRAMES * 1000 * hdr.timer_divider / hdr.sound_clock_hz);
+    uint32_t block_ms = (uint32_t)((uint64_t)BLOCK_FRAMES * 1000 * cur.hdr.timer_divider / cur.hdr.sound_clock_hz);
     if (in_block > block_ms)
         in_block = block_ms;
     uint32_t dur = player_duration_ms();
@@ -537,7 +727,7 @@ uint32_t player_position_smooth_ms(void)
 
 const DsaHeader *player_header(void)
 {
-    return state == PLAYER_IDLE ? NULL : &hdr;
+    return state == PLAYER_IDLE ? NULL : &cur.hdr;
 }
 
 void player_restart(void)
@@ -560,20 +750,21 @@ uint32_t player_position_ms(void)
 {
     if (state == PLAYER_IDLE)
         return 0;
-    uint64_t frames = (uint64_t)current_block() * BLOCK_FRAMES + (state == PLAYER_PAUSED ? paused_frame : 0);
-    if (frames > hdr.frame_count)
-        frames = hdr.frame_count;
-    return (uint32_t)(frames * 1000 * hdr.timer_divider / hdr.sound_clock_hz);
+    uint64_t frames = state == PLAYER_PAUSED ? (uint64_t)paused_block * BLOCK_FRAMES + paused_frame
+                                             : (uint64_t)song_frame_at((int64_t)played * BLOCK_FRAMES);
+    if (frames > cur.hdr.frame_count)
+        frames = cur.hdr.frame_count;
+    return (uint32_t)(frames * 1000 * cur.hdr.timer_divider / cur.hdr.sound_clock_hz);
 }
 
 uint32_t player_duration_ms(void)
 {
-    return state == PLAYER_IDLE ? 0 : hdr.duration_ms;
+    return state == PLAYER_IDLE ? 0 : cur.hdr.duration_ms;
 }
 
 const char *player_path(void)
 {
-    return state == PLAYER_IDLE ? NULL : cur_path;
+    return state == PLAYER_IDLE ? NULL : cur.path;
 }
 
 const DsaTags *player_tags(void)

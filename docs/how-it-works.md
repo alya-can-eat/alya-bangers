@@ -16,6 +16,11 @@ The rest is technical stuff, in case you're curious :-D
   - When fewer are ready, it reads everything that's missing at once.
   - The ARM7 (and with it the sound hardware) has priority on main RAM, so copying whole screens can't make the sound wait.
 - Seek restarts the stream at a block boundary (0.125 s steps).
+- Gapless: the next song in the queue is opened while this one plays. Where this one ends, in the middle of a block, the next one's first sample follows in the same block, and on from there; the hardware never stops.
+  - The next one's blocks then lie across the ring's: each ring block takes the end of one of its blocks and the start of the next. Its blocks are still read whole and in order, into a buffer of their own first, so the card gets whole sectors into word-aligned memory (the DLDI driver reads anything else a sector at a time). Mono songs are copied into both rings, so mono and stereo follow each other too.
+  - When the blocks reported played reach it, the app takes it over: the queue, the title, the cover, the play count. ReplayGain's volume changes then, up to 0.125 s into the new song.
+  - Once its start is in the ring (the last second of the song before), it stays the next one; a change of the queue after that comes after it.
+  - A song shorter than a second: the one after it can only be opened once it plays, by then the ring is full of silence after it, so there's a short pause.
 - Pause and resume fade (15 ms each), so they don't click:
   - Pause: the ARM7 turns the channels' volume down step by step, counting samples on the same timer, then stops and reports the exact sample.
   - Resume: the stream starts at that block's beginning, silent up to that sample, and fades in from there. Nothing is heard twice.

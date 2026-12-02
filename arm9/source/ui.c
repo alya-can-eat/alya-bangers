@@ -3354,6 +3354,11 @@ static void theme_body(int dx)
     // from one that went wrong
     int x = dx + THEME_CHIP_X;
     bool open = app.presets_open;
+    if (app.theme_sel == THEME_SEL_PRESETS)
+    {
+        gfx_rect(B, x - 2, THEME_PRESETS_Y - 2, THEME_CHIP_W + 4, THEME_CHIP_H + 4, COLOR(31, 31, 31));
+        gfx_rect(B, x - 1, THEME_PRESETS_Y - 1, THEME_CHIP_W + 2, THEME_CHIP_H + 2, COLOR(0, 0, 0));
+    }
     gfx_round_fill(B, x, THEME_PRESETS_Y, THEME_CHIP_W, THEME_CHIP_H, 4, open ? COLOR(31, 31, 31) : COLOR(9, 9, 10));
     const char *ps = txt(S_PRESETS);
     text(B, x + (THEME_CHIP_W - font_text_width(ps)) / 2, THEME_PRESETS_Y + 3, ps,

@@ -21,7 +21,7 @@ Put your music on the card with the converter on your PC, then listen to it on y
 ## Features:
 - Browse your music by artist, album, song or folder
 - Search by name or tag (genre, …), also in Japanese, Chinese and Russian
-- A player with a turning record and a visualizer
+- A player with a turning record and a visualizer, gapless from song to song
 - A queue you can change, and playlists
 - An equalizer with your own profiles
 - Sound settings for cleaner highs

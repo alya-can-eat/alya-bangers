@@ -448,9 +448,73 @@ static void sa_start(SongAnim kind)
     app.sa_t = 0;
 }
 
+// ---- gapless: the queue's next song waits in the player, which goes on into
+// it without a stop; then it's taken over here like any other song change.
+static int armed_pos = -2;          // the next the player has (-2: nothing asked since it opened)
+static uint32_t armed_track = LIB_NONE;
+
+static void arm_next(void)
+{
+    if (player_state() != PLAYER_PLAYING && player_state() != PLAYER_PAUSED)
+        return;
+    int p = queue_next_pos(true);
+    uint32_t t = p >= 0 ? queue_track(p) : LIB_NONE;
+    if (p == armed_pos && t == armed_track)
+        return;
+    char path[600];
+    if (t != LIB_NONE)
+        full_path(path, sizeof(path), t);
+    if (player_set_next(t != LIB_NONE ? path : NULL) != PLAYER_NEXT_LATE)
+    {
+        armed_pos = p;              // also when it couldn't: not tried again every frame
+        armed_track = t;
+    }
+}
+
+static void song_started(SongAnim anim);
+static void next_song(bool automatic);
+
+// Playback went on into the armed song: the queue follows.
+static void take_next(void)
+{
+    int p = armed_pos;
+    if (p < 0 || p >= queue_count() || queue_track(p) != armed_track)
+    {
+        // the queue changed after the player had it: where is it now?
+        p = -1;
+        for (int i = 0; i < queue_count() && p < 0; i++)
+            if (queue_track((queue_pos() + 1 + i) % queue_count()) == armed_track)
+                p = (queue_pos() + 1 + i) % queue_count();
+    }
+    if (p < 0)
+    {
+        next_song(true);            // not in it any more: the queue's next, after a stop
+        return;
+    }
+    sa_capture();                   // the cover still the one before
+    player_take_next();
+    queue_jump(p);
+    armed_pos = -2;
+    armed_track = LIB_NONE;
+    player_set_volume(replaygain_volume());
+    song_started(by_layout(SA_FORWARD, SA_LIFT));
+}
+
+// A song began: its animation, its texts from the start, its play counted anew.
+static void song_started(SongAnim anim)
+{
+    sa_start(anim);
+    touch_state();
+    song_starts++;
+    app.text_t0 = app.frame;        // its texts scroll from the start
+    redraw = true;
+}
+
 // Open the song at queue position pos. Skips songs that can't be opened.
 static bool open_pos(int pos, uint32_t start_ms, bool play, SongAnim anim)
 {
+    armed_pos = -2;                 // the player forgets the next one it had
+    armed_track = LIB_NONE;
     if (anim != SA_NONE && !sa_captured)
         sa_capture();
     for (int tries = 0; tries < queue_count() && pos >= 0; tries++)
@@ -463,11 +527,7 @@ static bool open_pos(int pos, uint32_t start_ms, bool play, SongAnim anim)
             player_set_volume(replaygain_volume());
             if (play)
                 player_toggle_pause();
-            sa_start(anim);
-            touch_state();
-            song_starts++;
-            app.text_t0 = app.frame;        // its texts scroll from the start
-            redraw = true;
+            song_started(anim);
             return true;
         }
         toast(txt(S_CANT_PLAY), path_basename(path), err);
@@ -1879,13 +1939,18 @@ static uint16_t *theme_slot(int i)
     return i == 0 ? &app.theme.acc : (i == 1 ? &app.theme.bg : &app.theme.text);
 }
 
-// Up / Down go through the three colours and Pride (THEME_SEL_PRIDE); the
-// triangle keeps the last colour's while Pride is chosen.
+// Up / Down go through the three colours, Pride and Presets (round); the
+// circle keeps the last colour's while Pride or Presets is chosen.
+static int theme_col;               // that colour
+
 static void theme_select(int i)
 {
-    app.theme_sel = (i + THEME_SEL_PRIDE + 1) % (THEME_SEL_PRIDE + 1);
+    app.theme_sel = (i + THEME_SEL_PRESETS + 1) % (THEME_SEL_PRESETS + 1);
     if (app.theme_sel < THEME_SEL_PRIDE)
+    {
+        theme_col = app.theme_sel;
         app.theme_hsv = cp_rgb_to_hsv(*theme_slot(app.theme_sel), app.theme_hsv.h);
+    }
     redraw = true;
 }
 
@@ -1893,7 +1958,7 @@ static void theme_select(int i)
 static void theme_apply(void)
 {
     if (app.theme_sel >= THEME_SEL_PRIDE)
-        app.theme_sel = 0;              // the triangle touched: back to a colour, the accent
+        app.theme_sel = theme_col;      // the circle touched: back to the colour it shows
     *theme_slot(app.theme_sel) = cp_hsv_to_rgb(app.theme_hsv);
     palette_make(&app.theme);
     touch_state();
@@ -3025,21 +3090,17 @@ static void settings_keys(uint32_t down, uint32_t rep)
     }
     if (app.set_page == PAGE_THEME)
     {
-        // Up / Down: which colour (or Pride), Left / Right: its hue (the
-        // triangle is for the stylus), A: the presets (on Pride: the flags)
+        // The D-pad goes through the page: Up / Down the colours, Pride and
+        // Presets, A opens the flags or the presets, B or Left go back. The
+        // circle is for the stylus.
         if ((down & KEY_A) && app.theme_sel == THEME_SEL_PRIDE)
             pride_open(true);
-        else if (down & KEY_A)
+        else if ((down & KEY_A) && app.theme_sel == THEME_SEL_PRESETS)
             presets_open(true);
-        else if (down & KEY_B)
+        else if (down & (KEY_B | KEY_LEFT))
             set_back();
         else if (rep & (KEY_UP | KEY_DOWN))
             theme_select(app.theme_sel + ((rep & KEY_DOWN) ? 1 : -1));
-        else if ((rep & (KEY_LEFT | KEY_RIGHT)) && app.theme_sel < THEME_SEL_PRIDE)
-        {
-            app.theme_hsv.h = (app.theme_hsv.h + ((rep & KEY_RIGHT) ? 16 : -16) + CP_HUES) % CP_HUES;
-            theme_apply();
-        }
     }
     else if (app.menu_sel >= 0 && app.menu_sel < ui_set_count(app.set_page)
              && ui_set_item(app.set_page, app.menu_sel)->kind == SI_SLIDER && (rep & (KEY_LEFT | KEY_RIGHT)))
@@ -3777,8 +3838,11 @@ static void app_tick(void)
             touch_up();
     }
 
+    arm_next();
     player_service();
-    if (player_state() == PLAYER_ENDED)
+    if (player_next_due())
+        take_next();
+    else if (player_state() == PLAYER_ENDED)
         next_song(true);
 
     count_plays(elapsed);
