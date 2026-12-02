@@ -1963,7 +1963,10 @@ int ui_rowmenu_y(int row_y)
 }
 
 #define SETTINGS_TOAST  168     // over the settings: at the bottom of the screen
-#define PLAYER_TOAST    PANEL_DOWN  // over the player: over the tabs under it (not the song's title)
+#define LIST_TOAST      140     // over the lists: its bottom 4 px above the bar
+// over the player: over the tabs under it (not the song's title), as far from
+// the screen's bottom as the lists' is from the bar
+#define PLAYER_TOAST    (SCREEN_H - (BAR_Y - (LIST_TOAST + 20)) - 20)
 
 // The toast, its top edge at y. Over a list it leaves the scroll bar free,
 // over the player it's in the middle.
@@ -2573,7 +2576,7 @@ static bool draw_panel(int oy)
         if (app.ov_vis == OV_FILTER)
             anim |= filter_menu_moving(oy);
         if (oy < PANEL_DOWN / 2)
-            anim |= draw_toast(oy + 140);   // over the browser, above its bar (the player: ui_draw_bottom)
+            anim |= draw_toast(oy + LIST_TOAST);    // over the browser, above its bar (the player: ui_draw_bottom)
     }
     gfx_unclip(B);
     return anim;
