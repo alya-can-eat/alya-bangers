@@ -234,9 +234,6 @@ static const char *const en[S_COUNT] = {
     [S_SLEEP_IN] = "Stops in %d min",
     [S_SLEEP_AFTER] = "Stops after this song",
     [S_SLEEP_OFF] = "Sleep timer off",
-    [S_SHUFFLE_OFF] = "Shuffle off",
-    [S_SHUFFLE_SONGS] = "Shuffle: songs",
-    [S_SHUFFLE_ALBUMS] = "Shuffle: albums",
 };
 
 // German as written in Switzerland: ss, never ß; «».
@@ -462,9 +459,6 @@ static const char *const de[S_COUNT] = {
     [S_SLEEP_IN] = "Stoppt in %d Min.",
     [S_SLEEP_AFTER] = "Stoppt nach diesem Song",
     [S_SLEEP_OFF] = "Schlaftimer aus",
-    [S_SHUFFLE_OFF] = "Zufall aus",
-    [S_SHUFFLE_SONGS] = "Zufall: Songs",
-    [S_SHUFFLE_ALBUMS] = "Zufall: Alben",
 };
 
 // French as written in Switzerland: tu, like the German du; «» without spaces
@@ -691,9 +685,6 @@ static const char *const fr[S_COUNT] = {
     [S_SLEEP_IN] = "Arrêt dans %d min",
     [S_SLEEP_AFTER] = "Arrêt après ce morceau",
     [S_SLEEP_OFF] = "Minuterie arrêtée",
-    [S_SHUFFLE_OFF] = "Aléatoire : non",
-    [S_SHUFFLE_SONGS] = "Aléatoire : morceaux",
-    [S_SHUFFLE_ALBUMS] = "Aléatoire : albums",
 };
 
 // Swiss German, as spoken in the Aargau: Alya's translation.
@@ -924,9 +915,6 @@ static const char *const gsw[S_COUNT] = {
     [S_SLEEP_IN] = "Hört i %d Min. uf",
     [S_SLEEP_AFTER] = "Hört nach dem Lied uf",
     [S_SLEEP_OFF] = "Schloftimer us",
-    [S_SHUFFLE_OFF] = "Zuefall us",
-    [S_SHUFFLE_SONGS] = "Zuefall: Lieder",
-    [S_SHUFFLE_ALBUMS] = "Zuefall: Albe",
 };
 
 // German as in Germany: ß, „“. Only what differs from the Swiss German

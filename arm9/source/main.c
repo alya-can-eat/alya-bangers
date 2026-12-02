@@ -136,12 +136,10 @@ static void apply_weighting(void)
     queue_set_album_fn(track_album, track_order);
 }
 
-// Shuffle: off, songs, albums, round; a toast says which.
+// Shuffle: off, songs, albums, round (its icon says which).
 static void shuffle_cycle(void)
 {
-    int m = (queue_shuffle_mode() + 1) % 3;
-    queue_set_shuffle_mode(m);
-    toast("%s", txt(S_SHUFFLE_OFF + m));
+    queue_set_shuffle_mode((queue_shuffle_mode() + 1) % 3);
     app.thumb_track = LIB_NONE;     // the next song shown may be another
     touch_state();
 }

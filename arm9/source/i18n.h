@@ -72,8 +72,6 @@ typedef enum {
     S_SMART_TOP, S_SMART_MOST, S_SMART_RECENT, S_SMART_FORGOTTEN, S_SMART_NEVER, S_SMART_YEAR,
     // the sleep timer: its title, a choice, minutes, the toasts
     S_SLEEP, S_SLEEP_SONG, S_MINUTES, S_SLEEP_IN, S_SLEEP_AFTER, S_SLEEP_OFF,
-    // shuffle's three ways, as toasts (SHUFFLE_OFF, SONGS, ALBUMS)
-    S_SHUFFLE_OFF, S_SHUFFLE_SONGS, S_SHUFFLE_ALBUMS,
     S_COUNT
 } StrId;
 

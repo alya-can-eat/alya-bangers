@@ -66,7 +66,7 @@ The cover of the song on a turning record, with a visualizer.
   - Hold a profile and drag it to move it. Delete asks first.
   - Boosting turns everything down by the same amount first, so nothing clips.
   - Saved in `/_nds/alya-bangers/eq.bin`, the chosen one in `state.bin`.
-- Shuffle (🔀) goes round: off, songs, albums (a record at its bottom left); a toast says which.
+- Shuffle (🔀) goes round: off, songs, albums (a record at its bottom left).
   - By album: each album's songs together in their order, the albums in random order. The album playing plays to its end first. A song without an album is one of its own. Albums play gaplessly as they are.
   - Turned off: the list's own order again, on the same song.
 - Shuffle by rating (Settings › Player), for shuffling songs:

@@ -1987,10 +1987,11 @@ int main(int argc, char **argv)
             run(SLIDE_TICKS + 4);
         }
         app.overlay = OV_NONE;
+        app.toast_until = 0;
         tap(28, 100);
-        check(queue_shuffle_mode() == SHUFFLE_SONGS && strcmp(app.toast, txt(S_SHUFFLE_SONGS)) == 0, "shuffle: songs");
+        check(queue_shuffle_mode() == SHUFFLE_SONGS && app.frame >= app.toast_until, "shuffle: songs, no toast");
         tap(28, 100);
-        check(queue_shuffle_mode() == SHUFFLE_ALBUMS && strcmp(app.toast, txt(S_SHUFFLE_ALBUMS)) == 0, "again: albums");
+        check(queue_shuffle_mode() == SHUFFLE_ALBUMS && app.frame >= app.toast_until, "again: albums");
         run(4);
         shot("05l_shuffle_albums");
         save_now();
@@ -2000,7 +2001,7 @@ int main(int argc, char **argv)
         queue_set_shuffle_mode(SHUFFLE_OFF);
         check(state_load(&s4, &t4, &r4) && queue_shuffle_mode() == SHUFFLE_ALBUMS, "by album: kept in state.bin");
         tap(28, 100);
-        check(queue_shuffle_mode() == SHUFFLE_OFF && strcmp(app.toast, txt(S_SHUFFLE_OFF)) == 0, "again: off");
+        check(queue_shuffle_mode() == SHUFFLE_OFF, "again: off");
         queue_set_shuffle_mode(was_mode);
         slide_to(false);
         run(SLIDE_TICKS + 4);
@@ -3127,9 +3128,8 @@ int main(int argc, char **argv)
             // toasts: read at once, without scrolling. Without a name in them
             // they must fit; with one (a typical short name filled in) a warning
             // says which would scroll anyway
-            static const int more[] = { S_EQ_FULL, S_LR_LID, S_LR_HOLD, S_SLEEP_AFTER, S_SLEEP_OFF,
-                                        S_SHUFFLE_OFF, S_SHUFFLE_SONGS, S_SHUFFLE_ALBUMS };
-            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + 8; i++)
+            static const int more[] = { S_EQ_FULL, S_LR_LID, S_LR_HOLD, S_SLEEP_AFTER, S_SLEEP_OFF };
+            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + 5; i++)
             {
                 int id = i <= S_MUSIC_NOW ? i : more[i - S_MUSIC_NOW - 1];
                 char filled[256] = "";
