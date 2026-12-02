@@ -68,6 +68,8 @@ typedef enum {
     S_PRESS_START, S_NO_SD, S_DLDI,
     // the player's Hold button: L/R locked while the lid is closed (unlocked: S_LR_LID)
     S_LR_HOLD,
+    // the smart playlists, in SmartKind's order (smart.h); %d: the year
+    S_SMART_TOP, S_SMART_MOST, S_SMART_RECENT, S_SMART_FORGOTTEN, S_SMART_NEVER, S_SMART_YEAR,
     S_COUNT
 } StrId;
 

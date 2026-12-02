@@ -222,6 +222,12 @@ static const char *const en[S_COUNT] = {
     [S_NO_SD] = "Can't read the SD card.",
     [S_DLDI] = "Is the DLDI driver OK?",
     [S_LR_HOLD] = "L/R locked when lid closed",
+    [S_SMART_TOP] = "Top rated",
+    [S_SMART_MOST] = "Most played",
+    [S_SMART_RECENT] = "Recently played",
+    [S_SMART_FORGOTTEN] = "Not heard in a while",
+    [S_SMART_NEVER] = "Never played",
+    [S_SMART_YEAR] = "Most played %d",
 };
 
 // German as written in Switzerland: ss, never ß; «».
@@ -435,6 +441,12 @@ static const char *const de[S_COUNT] = {
     [S_NO_SD] = "SD-Karte nicht lesbar.",
     [S_DLDI] = "Ist der DLDI-Treiber OK?",
     [S_LR_HOLD] = "Zugeklappt: L/R gesperrt",
+    [S_SMART_TOP] = "Am besten bewertet",
+    [S_SMART_MOST] = "Meistgespielt",
+    [S_SMART_RECENT] = "Zuletzt gespielt",
+    [S_SMART_FORGOTTEN] = "Länger nicht gehört",
+    [S_SMART_NEVER] = "Nie gespielt",
+    [S_SMART_YEAR] = "Meistgespielt %d",
 };
 
 // French as written in Switzerland: tu, like the German du; «» without spaces
@@ -649,6 +661,12 @@ static const char *const fr[S_COUNT] = {
     [S_NO_SD] = "Carte SD illisible.",
     [S_DLDI] = "Pilote DLDI correct?",
     [S_LR_HOLD] = "L/R bloqués si fermée",
+    [S_SMART_TOP] = "Les mieux notés",
+    [S_SMART_MOST] = "Les plus écoutés",
+    [S_SMART_RECENT] = "Écoutés récemment",
+    [S_SMART_FORGOTTEN] = "Pas écoutés depuis longtemps",
+    [S_SMART_NEVER] = "Jamais écoutés",
+    [S_SMART_YEAR] = "Les plus écoutés en %d",
 };
 
 // Swiss German, as spoken in the Aargau: Alya's translation.
@@ -867,6 +885,12 @@ static const char *const gsw[S_COUNT] = {
     [S_NO_SD] = "SD-Charte ned läsbar.",
     [S_DLDI] = "Isch de DLDI-Triiber OK?",
     [S_LR_HOLD] = "Zueklappt: L/R gsperrt",
+    [S_SMART_TOP] = "Am beschte bewärtet",
+    [S_SMART_MOST] = "Am meischte abgspillt",
+    [S_SMART_RECENT] = "Zletscht abgspillt",
+    [S_SMART_FORGOTTEN] = "Scho lang nümm glost",
+    [S_SMART_NEVER] = "No nie abgspillt",
+    [S_SMART_YEAR] = "Am meischte abgspillt %d",
 };
 
 // German as in Germany: ß, „“. Only what differs from the Swiss German

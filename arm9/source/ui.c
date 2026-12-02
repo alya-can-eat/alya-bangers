@@ -18,6 +18,7 @@
 #include "player.h"
 #include "playlist.h"
 #include "pride.h"
+#include "smart.h"
 #include "queue.h"
 #include "stats.h"
 #include "util.h"
@@ -268,13 +269,19 @@ void ui_item_label(const Item *it, char *buf, int size)
     case ITEM_PLAYLIST:
         snprintf(buf, size, "%s", pl_name((int)it->id));
         break;
+    case ITEM_SMART:
+        smart_name(it->id, buf, size);
+        break;
     case ITEM_UP:
     {
         if (app.pl != PL_FOLDERS)
         {
-            // "Playlists", "Playlists › Night drive"
-            if (app.pl >= 0)
-                snprintf(buf, size, "%s › %s", txt(S_PLAYLISTS), pl_name(app.pl));
+            // "Playlists", "Playlists › Night drive", "Playlists › Most played"
+            char name[64];
+            if (PL_IS_SMART(app.pl))
+                smart_name(PL_SMART_ID(app.pl), name, sizeof(name));
+            if (app.pl >= 0 || PL_IS_SMART(app.pl))
+                snprintf(buf, size, "%s › %s", txt(S_PLAYLISTS), app.pl >= 0 ? pl_name(app.pl) : name);
             else
                 snprintf(buf, size, "%s", txt(S_PLAYLISTS));
             break;
@@ -311,10 +318,13 @@ static void item_meta(const Item *it, char *buf, int size)
         mmss(buf, size, lib_track(it->id)->duration_ms);
         break;
     case ITEM_PLAYLISTS:
-        snprintf(buf, size, "%d", pl_count());
+        snprintf(buf, size, "%d", pl_count() + smart_count());
         break;
     case ITEM_PLAYLIST:
         snprintf(buf, size, "%d", pl_size((int)it->id));
+        break;
+    case ITEM_SMART:
+        snprintf(buf, size, "%d", smart_size(it->id));
         break;
     default:
         break;
@@ -328,7 +338,7 @@ int ui_sort_slot(void)
     case TAB_ARTIST: return SLOT_ARTIST;
     case TAB_ALBUM: return SLOT_ALBUM;
     case TAB_TITLE: return app.album != LIB_NONE ? SLOT_TITLE_IN_ALBUM : SLOT_TITLE;
-    case TAB_FOLDER: return app.pl >= 0 ? SLOT_PLAYLIST : SLOT_FOLDER;
+    case TAB_FOLDER: return app.pl >= 0 || PL_IS_SMART(app.pl) ? SLOT_PLAYLIST : SLOT_FOLDER;
     default: return SLOT_FOLDER;
     }
 }
@@ -1345,10 +1355,13 @@ static bool draw_list(int oy)
             }
             x = 28;
         }
-        if (it->kind == ITEM_FOLDER || it->kind == ITEM_UP || it->kind == ITEM_PLAYLISTS || it->kind == ITEM_PLAYLIST)
+        if (it->kind == ITEM_FOLDER || it->kind == ITEM_UP || it->kind == ITEM_PLAYLISTS || it->kind == ITEM_PLAYLIST
+            || it->kind == ITEM_SMART)
         {
             uint32_t ic = it->kind == ITEM_FOLDER ? 0x1F5C0 : (it->kind == ITEM_UP ? 0x2B9D : 0x1F3B5);   // 🗀 ⮝ 🎵
-            icon(B, x - 2, y, ic, C_DIM);
+            if (it->kind == ITEM_SMART)
+                ic = smart_icon(it->id);        // ★ 🔥 🕒 💤 ✨ 📅
+            icon(B, x - 2, y, ic, it->kind == ITEM_SMART ? C_ACC : C_DIM);
             x += 18;
         }
         int mw = 0;

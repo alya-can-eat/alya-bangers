@@ -5,18 +5,21 @@
 // its path.
 //
 // The file: a header ("ABST", version, size, record count), the records
-// sorted by key, then a CRC-32. It is written to stats.new first and then
-// renamed, so a save cut short (empty battery, power switch) can't lose what
-// was there.
+// sorted by key, then (version 2) the plays per year: their count and the
+// records sorted by key and year; then a CRC-32. It is written to stats.new
+// first and then renamed, so a save cut short (empty battery, power switch)
+// can't lose what was there. A version 1 file is read too: its plays go to
+// the year each song was last played.
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "stats.h"
 #include "util.h"
 
-#define STATS_VERSION 1
+#define STATS_VERSION 2
 #define ZERO_STARS    6     // rating byte: rated, with no stars
 
 typedef struct {
@@ -37,10 +40,74 @@ typedef struct {
 
 _Static_assert(sizeof(StatRec) == 24, "24 bytes per song in the file");
 
+typedef struct {
+    uint64_t key;
+    uint16_t year;
+    uint16_t reserved;
+    uint32_t plays;
+} YearRec;
+
+_Static_assert(sizeof(YearRec) == 16, "16 bytes per song and year in the file");
+
 static char file_path[256] = "/_nds/alya-bangers/stats.bin";
 static StatRec *recs;
 static uint32_t n_recs, cap_recs;
+static YearRec *yrecs;
+static uint32_t n_yrecs, cap_yrecs;
 static bool dirty;
+static uint32_t changes;
+
+static int year_of(uint32_t unix_time)
+{
+    time_t t = (time_t)unix_time;
+    struct tm tmv;
+    localtime_r(&t, &tmv);
+    return tmv.tm_year + 1900;
+}
+
+static bool year_before(uint64_t key, int year, const YearRec *r)
+{
+    return r->key < key || (r->key == key && r->year < year);
+}
+
+// Index of (key, year) among the plays per year, or where it would go.
+static uint32_t year_find(uint64_t key, int year, bool *found)
+{
+    uint32_t lo = 0, hi = n_yrecs;
+    while (lo < hi)
+    {
+        uint32_t mid = (lo + hi) / 2;
+        if (year_before(key, year, &yrecs[mid]))
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    *found = lo < n_yrecs && yrecs[lo].key == key && yrecs[lo].year == year;
+    return lo;
+}
+
+static void year_add(uint64_t key, int year, uint32_t plays)
+{
+    bool found;
+    uint32_t i = year_find(key, year, &found);
+    if (found)
+    {
+        yrecs[i].plays += plays;
+        return;
+    }
+    if (n_yrecs == cap_yrecs)
+    {
+        uint32_t cap = cap_yrecs ? cap_yrecs * 2 : 256;
+        YearRec *r = realloc(yrecs, cap * sizeof(YearRec));
+        if (!r)
+            return;
+        yrecs = r;
+        cap_yrecs = cap;
+    }
+    memmove(&yrecs[i + 1], &yrecs[i], (n_yrecs - i) * sizeof(YearRec));
+    yrecs[i] = (YearRec){ key, (uint16_t)year, 0, plays };
+    n_yrecs++;
+}
 
 static uint64_t key_of(const char *rel)
 {
@@ -120,31 +187,58 @@ static bool load_from(const char *path)
         return false;
     StatsHeader h;
     bool ok = fread(&h, 1, sizeof(h), f) == sizeof(h) && memcmp(h.magic, "ABST", 4) == 0
-              && h.version == STATS_VERSION && h.header_size == sizeof(h)
+              && (h.version == 1 || h.version == STATS_VERSION) && h.header_size == sizeof(h)
               && h.record_size == sizeof(StatRec) && h.count <= 1000000;
     StatRec *r = NULL;
+    YearRec *y = NULL;
+    uint32_t ny = 0;
     if (ok && h.count)
     {
         r = malloc(h.count * sizeof(StatRec));
         ok = r && fread(r, sizeof(StatRec), h.count, f) == h.count;
     }
+    if (ok && h.version >= 2)
+    {
+        ok = fread(&ny, 1, 4, f) == 4 && ny <= 4000000;
+        if (ok && ny)
+        {
+            y = malloc(ny * sizeof(YearRec));
+            ok = y && fread(y, sizeof(YearRec), ny, f) == ny;
+        }
+    }
     uint32_t crc = 0;
     if (ok)
     {
         uint32_t c = crc32(&h, sizeof(h)) ^ (h.count ? crc32(r, h.count * sizeof(StatRec)) : 0);
+        if (h.version >= 2)
+            c ^= crc32(&ny, 4) ^ (ny ? crc32(y, ny * sizeof(YearRec)) : 0);
         ok = fread(&crc, 1, 4, f) == 4 && crc == c;
     }
     for (uint32_t i = 1; ok && i < h.count; i++)
         ok = r[i - 1].key < r[i].key;
+    for (uint32_t i = 1; ok && i < ny; i++)
+        ok = year_before(y[i].key, y[i].year, &y[i - 1]);       // strictly ascending
     fclose(f);
     if (!ok)
     {
         free(r);
+        free(y);
         return false;
     }
     free(recs);
     recs = r;
     n_recs = cap_recs = h.count;
+    free(yrecs);
+    yrecs = y;
+    n_yrecs = cap_yrecs = ny;
+    if (h.version == 1)
+    {
+        // from before the years: each song's plays in the year it was last played
+        for (uint32_t i = 0; i < n_recs; i++)
+            if (recs[i].plays && recs[i].last_played)
+                year_add(recs[i].key, year_of(recs[i].last_played), recs[i].plays);
+        dirty = true;
+    }
     return true;
 }
 
@@ -152,9 +246,15 @@ void stats_load(void)
 {
     char tmp[256];
     new_path(tmp, sizeof(tmp));
+    dirty = false;
     if (!load_from(file_path))
         load_from(tmp);     // a save that stopped between the two steps
-    dirty = false;
+    changes++;
+}
+
+uint32_t stats_changes(void)
+{
+    return changes;
 }
 
 bool stats_dirty(void)
@@ -174,12 +274,15 @@ bool stats_save(void)
     h.header_size = sizeof(h);
     h.count = n_recs;
     h.record_size = sizeof(StatRec);
-    uint32_t crc = crc32(&h, sizeof(h)) ^ (n_recs ? crc32(recs, n_recs * sizeof(StatRec)) : 0);
+    uint32_t crc = crc32(&h, sizeof(h)) ^ (n_recs ? crc32(recs, n_recs * sizeof(StatRec)) : 0)
+                   ^ crc32(&n_yrecs, 4) ^ (n_yrecs ? crc32(yrecs, n_yrecs * sizeof(YearRec)) : 0);
     FILE *f = fopen(tmp, "wb");
     if (!f)
         return false;
     bool ok = fwrite(&h, 1, sizeof(h), f) == sizeof(h)
               && (n_recs == 0 || fwrite(recs, sizeof(StatRec), n_recs, f) == n_recs)
+              && fwrite(&n_yrecs, 1, 4, f) == 4
+              && (n_yrecs == 0 || fwrite(yrecs, sizeof(YearRec), n_yrecs, f) == n_yrecs)
               && fwrite(&crc, 1, 4, f) == 4;
     ok = fclose(f) == 0 && ok;
     if (!ok)
@@ -208,6 +311,7 @@ void stats_set_rating(const char *rel, int stars)
         return;
     r->rating = stars == STATS_UNRATED ? 0 : (stars <= 0 ? ZERO_STARS : (uint8_t)stars);
     dirty = true;
+    changes++;
 }
 
 uint32_t stats_plays(const char *rel)
@@ -223,5 +327,52 @@ void stats_count_play(const char *rel, uint32_t unix_time)
         return;
     r->plays++;
     r->last_played = unix_time;
+    year_add(r->key, year_of(unix_time), 1);
     dirty = true;
+    changes++;
+}
+
+uint64_t stats_key(const char *rel)
+{
+    return key_of(rel);
+}
+
+void stats_info(uint64_t key, StatsInfo *out)
+{
+    bool found;
+    uint32_t i = find(key, &found);
+    const StatRec *r = found ? &recs[i] : NULL;
+    out->plays = r ? r->plays : 0;
+    out->last_played = r ? r->last_played : 0;
+    out->rating = !r || r->rating == 0 ? STATS_UNRATED : (r->rating == ZERO_STARS ? 0 : r->rating);
+}
+
+uint32_t stats_plays_in(uint64_t key, int year)
+{
+    bool found;
+    uint32_t i = year_find(key, year, &found);
+    return found ? yrecs[i].plays : 0;
+}
+
+int stats_years(int *out, int max)
+{
+    int n = 0;
+    for (uint32_t i = 0; i < n_yrecs; i++)
+    {
+        int y = yrecs[i].year, k = 0;
+        while (k < n && out[k] != y)
+            k++;
+        if (k == n && n < max)
+        {
+            // newest first
+            int j = n++;
+            while (j > 0 && out[j - 1] < y)
+            {
+                out[j] = out[j - 1];
+                j--;
+            }
+            out[j] = y;
+        }
+    }
+    return n;
 }

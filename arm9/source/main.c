@@ -28,6 +28,7 @@
 #include "playlist.h"
 #include "pride.h"
 #include "queue.h"
+#include "smart.h"
 #include "stats.h"
 #include "util.h"
 
@@ -211,25 +212,32 @@ static void rebuild_list(void)
     case TAB_FOLDER:
     {
         int n = 0;
+        uint32_t smart[SMART_MAX];
+        int n_smart = smart_lists(smart, NULL, SMART_MAX);
         if (app.pl >= pl_count())
-            app.pl = pl_count() ? PL_LIST : PL_FOLDERS;   // that playlist is gone
-        if (app.pl == PL_LIST && pl_count() == 0)
+            app.pl = pl_count() || n_smart ? PL_LIST : PL_FOLDERS;   // that playlist is gone
+        if (app.pl == PL_LIST && pl_count() == 0 && n_smart == 0)
             app.pl = PL_FOLDERS;
         if (app.pl == PL_LIST)
         {
+            // the smart ones on top, then mine
             app.items[n++] = (Item){ ITEM_UP, 0 };
+            for (int i = 0; i < n_smart; i++)
+                app.items[n++] = (Item){ ITEM_SMART, smart[i] };
             for (int i = 0; i < pl_count(); i++)
             {
                 int k = sort == SORT_NAME_DOWN ? pl_count() - 1 - i : i;   // (the folders' sort)
                 app.items[n++] = (Item){ ITEM_PLAYLIST, (uint32_t)k };
             }
         }
-        else if (app.pl >= 0)
+        else if (app.pl >= 0 || PL_IS_SMART(app.pl))
         {
             // its songs: in its order, or sorted for showing (the order it keeps doesn't change)
             app.items[n++] = (Item){ ITEM_UP, 0 };
-            const uint32_t *t = pl_tracks(app.pl);
-            for (int i = 0; i < pl_size(app.pl) && n < item_cap; i++)
+            const uint32_t *t = app.pl >= 0 ? pl_tracks(app.pl) : tracks_buf;
+            int size = app.pl >= 0 ? pl_size(app.pl)
+                                   : smart_tracks(PL_SMART_ID(app.pl), app.smart_seed, tracks_buf, tracks_cap);
+            for (int i = 0; i < size && n < item_cap; i++)
                 app.items[n++] = (Item){ ITEM_TRACK, t[i] };
             if (sort > 0)
             {
@@ -241,7 +249,7 @@ static void rebuild_list(void)
         {
             if (app.folder[0])
                 app.items[n++] = (Item){ ITEM_UP, 0 };
-            else if (pl_count())
+            else if (pl_count() || n_smart)
                 app.items[n++] = (Item){ ITEM_PLAYLISTS, 0 };   // on top of the folders
             n += lib_list_folder(app.items + n, app.folder, sort);
         }
@@ -647,6 +655,8 @@ static int item_tracks(const Item *it)
             memcpy(tracks_buf, pl_tracks((int)it->id), n * sizeof(uint32_t));
         return n;
     }
+    if (it->kind == ITEM_SMART)
+        return smart_tracks(it->id, app.smart_seed, tracks_buf, tracks_cap);
     if (it->kind == ITEM_PLAYLISTS)
         return 0;
     return lib_item_tracks(it, app.folder, tracks_buf, tracks_cap);
@@ -738,6 +748,11 @@ static void activate(int i)
         app.pl = (int)it->id;
         show_tab_dir(TAB_FOLDER, 1);
         break;
+    case ITEM_SMART:
+        app.pl = PL_OF_SMART(it->id);
+        app.smart_seed = (uint32_t)time(NULL) * 2654435761u ^ app.frame;     // Never played: shuffled anew
+        show_tab_dir(TAB_FOLDER, 1);
+        break;
     case ITEM_FOLDER:
     {
         char name[256];
@@ -753,10 +768,12 @@ static void activate(int i)
         {
             // a playlist: back to the playlists; the playlists: back to the folders
             int was = app.pl;
-            app.pl = was >= 0 ? PL_LIST : PL_FOLDERS;
+            app.pl = was >= 0 || PL_IS_SMART(was) ? PL_LIST : PL_FOLDERS;
             show_tab_dir(TAB_FOLDER, -1);
             if (was >= 0)
                 select_item(ITEM_PLAYLIST, (uint32_t)was);
+            else if (PL_IS_SMART(was))
+                select_item(ITEM_SMART, PL_SMART_ID(was));
             else
                 select_item(ITEM_PLAYLISTS, 0);
             app.sel_vis = (app.sel - app.scroll) * ROW_H;

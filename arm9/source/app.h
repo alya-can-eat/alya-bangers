@@ -152,6 +152,11 @@ int app_row_count(int i);               // rows of the row menu for item i
 // the folder tab: the folders, the playlists (PL_LIST) or one playlist (its index)
 #define PL_FOLDERS  -1
 #define PL_LIST     -2
+// a smart playlist (smart.h's SMART_ID) as app.pl: below PL_SMART0
+#define PL_SMART0           -16
+#define PL_IS_SMART(pl)     ((pl) <= PL_SMART0)
+#define PL_SMART_ID(pl)     ((uint32_t)(PL_SMART0 - (pl)))
+#define PL_OF_SMART(id)     (PL_SMART0 - (int)(id))
 // "Add to playlist": rising from behind the bar
 #define HOLD_X0     190             // the player: Hold (🔒), left of the queue
 #define HOLD_X1     222
@@ -251,7 +256,8 @@ typedef struct {
     bool eq_ask;                // "Delete …?" is open
     int eq_ask_sel;             // its highlighted answer: 0 delete, 1 keep
     uint8_t name_for;           // NAME_EQ, NAME_PL, NAME_PL_QUEUE
-    int pl;                     // folder tab: PL_FOLDERS, PL_LIST or a playlist
+    int pl;                     // folder tab: PL_FOLDERS, PL_LIST, a playlist or a smart one (PL_OF_SMART)
+    uint32_t smart_seed;        // Never played's order, new each time it opens
     Item pl_item;               // what "Add to playlist" adds (or the playlist to delete)
     int pl_scroll;              // "Add to playlist": first row shown
     int pl_drag_from, pl_drag_to;   // a playlist's song held and moved: list rows, -1: none

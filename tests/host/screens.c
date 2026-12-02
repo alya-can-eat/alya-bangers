@@ -2477,9 +2477,12 @@ int main(int argc, char **argv)
         shot("51_pl_folder");
         tap(100, LIST_Y + 8);
         run(TAB_TICKS + 4);
-        check(app.pl == PL_LIST && app.n_items == 2 && app.items[1].kind == ITEM_PLAYLIST, "Playlists: Bus");
+        int ns = smart_count();
+        check(app.pl == PL_LIST && app.n_items == 2 + ns && app.items[1 + ns].kind == ITEM_PLAYLIST
+              && (ns == 0 || app.items[1].kind == ITEM_SMART), "Playlists: the smart ones, then Bus");
         shot("51a_pl_list");
-        tap(100, LIST_Y + ROW_H + 8);
+        select_index(1 + ns);
+        press(KEY_A);
         run(TAB_TICKS + 4);
         check(app.pl == 0 && app.n_items == 1 + pl_size(0) && app.items[1].id == song, "Bus: its songs in its order");
         app.scroll = 0;
@@ -2540,7 +2543,8 @@ int main(int argc, char **argv)
         app.scroll = 0;
         tap(100, LIST_Y + 8);       // ‹ Playlists
         run(TAB_TICKS + 4);
-        check(app.pl == PL_LIST && app.sel == 1, "‹: the playlists, on Bus");
+        check(app.pl == PL_LIST && app.sel == 1 + ns, "‹: the playlists, on Bus");
+        app.scroll = 0;
         tap(100, LIST_Y + 8);       // ‹ the folders
         run(TAB_TICKS + 4);
         check(app.pl == PL_FOLDERS && app.items[app.sel].kind == ITEM_PLAYLISTS, "‹: the folders, on Playlists");
@@ -2633,12 +2637,137 @@ int main(int argc, char **argv)
         char gone[1300];
         snprintf(gone, sizeof(gone), "%s/all.m3u", pl_dir);
         FILE *gf = fopen(gone, "rb");
-        check(pl_count() == 1 && pl_find("all") < 0 && gf == NULL && app.n_items == 2, "Delete: gone, its file too");
+        check(pl_count() == 1 && pl_find("all") < 0 && gf == NULL && app.n_items == 2 + smart_count(),
+              "Delete: gone, its file too");
         if (gf)
             fclose(gf);
         app.pl = PL_FOLDERS;
         show_tab(TAB_ARTIST);
         run(30);
+    }
+
+    // ---- smart playlists: from the ratings and plays, on top of the playlists
+    {
+        uint32_t now = (uint32_t)time(NULL);
+        uint32_t t[6];
+        int k = 0;
+        for (uint32_t i = 0; i < lib_track_count() && k < 6; i++)
+            if (stats_plays(lib_path(i)) == 0 && stats_rating(lib_path(i)) == STATS_UNRATED)
+                t[k++] = i;
+        check(k == 6, "six songs not rated or played yet");
+        stats_set_rating(lib_path(t[0]), 5);
+        stats_set_rating(lib_path(t[1]), 4);
+        stats_set_rating(lib_path(t[2]), 3);
+        for (int i = 0; i < 40; i++)
+            stats_count_play(lib_path(t[2]), now - 3600);
+        stats_count_play(lib_path(t[1]), now + 60);                 // the last one played
+        stats_count_play(lib_path(t[3]), now - 100 * 86400u);       // not since 100 days
+        stats_count_play(lib_path(t[4]), 1717243200u);              // 2024-06-01
+        uint32_t ids[SMART_MAX];
+        int counts[SMART_MAX];
+        int n = smart_lists(ids, counts, SMART_MAX);
+        int years[4], ny = stats_years(years, 4);
+        struct tm tmv;
+        time_t tt = (time_t)now;
+        localtime_r(&tt, &tmv);
+        int this_year = tmv.tm_year + 1900;
+        check(n >= 7 && ids[0] == SMART_ID(SMART_TOP_RATED, 0) && ids[1] == SMART_ID(SMART_MOST_PLAYED, 0)
+              && ids[2] == SMART_ID(SMART_RECENT, 0) && ids[3] == SMART_ID(SMART_FORGOTTEN, 0)
+              && ids[4] == SMART_ID(SMART_NEVER, 0) && ids[5] == SMART_ID(SMART_YEAR, this_year)
+              && ids[6] == SMART_ID(SMART_YEAR, 2024) && ny >= 2 && years[0] == this_year,
+              "the lists: Top rated, Most played, Recently played, Not heard in a while, Never played, then the years, newest first");
+        uint32_t got[400];
+        int g = smart_tracks(ids[0], 0, got, 400);
+        bool top_ok = g >= 2;
+        for (int i = 0; i < g; i++)
+            top_ok &= stats_rating(lib_path(got[i])) >= 4
+                      && (i == 0 || stats_rating(lib_path(got[i - 1])) >= stats_rating(lib_path(got[i])));
+        bool has0 = false, has1 = false, has2 = false;
+        for (int i = 0; i < g; i++)
+            has0 |= got[i] == t[0], has1 |= got[i] == t[1], has2 |= got[i] == t[2];
+        check(top_ok && has0 && has1 && !has2 && counts[0] == g, "Top rated: 5 stars, then 4; 3 stars not");
+        g = smart_tracks(ids[1], 0, got, 400);
+        bool most_ok = g > 0 && g <= SMART_LIMIT && got[0] == t[2];
+        for (int i = 1; i < g; i++)
+            most_ok &= stats_plays(lib_path(got[i - 1])) >= stats_plays(lib_path(got[i]));
+        check(most_ok, "Most played: the most plays first, 50 at most");
+        g = smart_tracks(ids[2], 0, got, 400);
+        check(g > 0 && got[0] == t[1], "Recently played: the last one first");
+        g = smart_tracks(ids[3], 0, got, 400);
+        bool forgot = false, fresh = false;
+        for (int i = 0; i < g; i++)
+            forgot |= got[i] == t[3], fresh |= got[i] == t[1];
+        check(forgot && !fresh, "Not heard in a while: played 100 days ago, not today's");
+        uint32_t a[SMART_LIMIT], b[SMART_LIMIT];
+        int na = smart_tracks(ids[4], 1, a, SMART_LIMIT), nb = smart_tracks(ids[4], 2, b, SMART_LIMIT);
+        bool never_ok = na > 1 && na == nb && na <= SMART_LIMIT;
+        for (int i = 0; i < na; i++)
+            never_ok &= stats_plays(lib_path(a[i])) == 0;
+        check(never_ok && memcmp(a, b, na * sizeof(uint32_t)) != 0, "Never played: no plays, another order each time");
+        g = smart_tracks(ids[6], 0, got, 400);
+        check(g == 1 && got[0] == t[4], "Most played 2024: the song played then");
+        char name[64];
+        smart_name(ids[6], name, sizeof(name));
+        check(strcmp(name, "Most played 2024") == 0, "its name: Most played 2024");
+
+        // in the folder tab: Playlists › the smart ones on top, with their icons
+        app.folder[0] = 0;
+        app.pl = PL_LIST;
+        show_tab(TAB_FOLDER);
+        run(TAB_TICKS + 4);
+        check(app.items[1].kind == ITEM_SMART && app.items[1].id == ids[0] && app.items[2].id == ids[1],
+              "Playlists: the smart ones first");
+        app.scroll = 0;
+        shot("55_smart_lists");
+        select_index(2);
+        press(KEY_A);
+        run(TAB_TICKS + 4);
+        char up[128];
+        ui_item_label(&app.items[0], up, sizeof(up));
+        check(app.pl == PL_OF_SMART(ids[1]) && app.items[1].kind == ITEM_TRACK && app.items[1].id == t[2]
+              && strcmp(up, "Playlists › Most played") == 0, "Most played opened: its songs, the most played first");
+        app.scroll = 0;
+        shot("55a_smart_most");
+        hold(100, LIST_Y + ROW_H + 8, 35);
+        release();
+        check(app.overlay == OV_ROWMENU && app_row_action(app.menu_item, 3) == ROWX_ADD && app_row_count(app.menu_item) == 4,
+              "a song in it: Add to playlist, nothing to remove");
+        app.overlay = OV_NONE;
+        run(OV_TICKS + 2);
+        tap(100, LIST_Y + 2 * ROW_H + 8);
+        run(10);
+        check(queue_count() == app.n_items - 1 && queue_track(queue_pos()) == app.items[2].id,
+              "tap a song: the list plays from it");
+        app.scroll = 0;
+        tap(100, LIST_Y + 8);
+        run(TAB_TICKS + 4);
+        check(app.pl == PL_LIST && app.items[app.sel].kind == ITEM_SMART && app.items[app.sel].id == ids[1],
+              "‹: back on Most played");
+        app.pl = PL_FOLDERS;
+        show_tab(TAB_ARTIST);
+        run(30);
+
+        // a stats.bin from before the years: its plays in the year each song was last played
+        char v1[1300];
+        snprintf(v1, sizeof(v1), "%s/stats_v1.bin", out_dir);
+        FILE *f = fopen(v1, "wb");
+        struct { char magic[4]; uint16_t version, header_size; uint32_t count, record_size; } h = { "ABST", 1, 16, 1, 24 };
+        struct { uint64_t key; uint32_t plays, last; uint8_t rating, reserved[7]; } r = { stats_key("x/old.dsa"), 7, 1717243200u, 5, { 0 } };
+        uint32_t crc = crc32(&h, sizeof(h)) ^ crc32(&r, sizeof(r));
+        fwrite(&h, 1, sizeof(h), f);
+        fwrite(&r, 1, sizeof(r), f);
+        fwrite(&crc, 1, 4, f);
+        fclose(f);
+        stats_save();
+        stats_set_file(v1);
+        stats_load();
+        check(stats_plays("x/old.dsa") == 7 && stats_rating("x/old.dsa") == 5 && stats_plays_in(stats_key("x/old.dsa"), 2024) == 7,
+              "version 1 read: 7 plays, all in 2024 (when it was last played)");
+        check(stats_save(), "saved as version 2");
+        stats_load();
+        check(stats_plays_in(stats_key("x/old.dsa"), 2024) == 7, "and read again");
+        stats_set_file(stats_file);
+        stats_load();
     }
 
     // ---- low battery: a chime over the music, a toast, 🪫 next to the date

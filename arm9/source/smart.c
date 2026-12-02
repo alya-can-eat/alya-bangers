@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Each list goes through all songs of the library once (a song's path to its
+// key, its numbers from stats.c), keeps the ones that belong and sorts them.
+// Which lists have songs is counted in one go and kept while neither the
+// numbers nor the library change.
+
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+#include "i18n.h"
+#include "library.h"
+#include "smart.h"
+#include "stats.h"
+
+typedef struct {
+    uint32_t track;
+    uint32_t a, b;          // sorted by a, then b, both the larger first
+} Cand;
+
+static int cmp_cand(const void *pa, const void *pb)
+{
+    const Cand *x = pa, *y = pb;
+    if (x->a != y->a)
+        return x->a > y->a ? -1 : 1;
+    if (x->b != y->b)
+        return x->b > y->b ? -1 : 1;
+    return x->track < y->track ? -1 : 1;
+}
+
+// A song's place in Never played: from its number and the seed.
+static uint32_t mix(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
+// Played, but not for a while (the DS's clock has to be right for it).
+static bool forgotten(const StatsInfo *s, uint32_t now)
+{
+    uint32_t span = SMART_FORGET_DAYS * 86400u;
+    return s->plays > 0 && s->last_played && now > span && s->last_played < now - span;
+}
+
+static int limit(uint32_t id, int n)
+{
+    int lim = SMART_KIND(id) == SMART_TOP_RATED ? n : SMART_LIMIT;
+    return n < lim ? n : lim;
+}
+
+static uint32_t c_changes = 0xFFFFFFFFu, c_fp;
+static uint32_t c_ids[SMART_MAX];
+static int c_counts[SMART_MAX], c_n;
+
+// The lists with songs and their sizes, counted again if the numbers or the library changed.
+static void refresh(void)
+{
+    if (!lib_loaded())
+    {
+        c_n = 0;
+        c_changes = 0xFFFFFFFFu;
+        return;
+    }
+    if (c_changes != stats_changes() || c_fp != lib_fingerprint())
+    {
+        int years[SMART_MAX - SMART_YEAR];
+        int ny = stats_years(years, SMART_MAX - SMART_YEAR);
+        int count[SMART_MAX] = { 0 };
+        uint32_t now = (uint32_t)time(NULL);
+        for (uint32_t t = 0; t < lib_track_count(); t++)
+        {
+            uint64_t key = stats_key(lib_path(t));
+            StatsInfo s;
+            stats_info(key, &s);
+            count[SMART_TOP_RATED] += s.rating >= 4;
+            count[SMART_MOST_PLAYED] += s.plays > 0;
+            count[SMART_RECENT] += s.last_played > 0;
+            count[SMART_FORGOTTEN] += forgotten(&s, now);
+            count[SMART_NEVER] += s.plays == 0;
+            for (int k = 0; k < ny && s.plays; k++)
+                count[SMART_YEAR + k] += stats_plays_in(key, years[k]) > 0;
+        }
+        c_n = 0;
+        for (int k = 0; k < SMART_YEAR + ny; k++)
+        {
+            uint32_t id = k < SMART_YEAR ? SMART_ID(k, 0) : SMART_ID(SMART_YEAR, years[k - SMART_YEAR]);
+            if (count[k] > 0)
+            {
+                c_ids[c_n] = id;
+                c_counts[c_n++] = limit(id, count[k]);
+            }
+        }
+        c_changes = stats_changes();
+        c_fp = lib_fingerprint();
+    }
+}
+
+int smart_lists(uint32_t *ids, int *counts, int max)
+{
+    refresh();
+    int n = c_n < max ? c_n : max;
+    for (int i = 0; i < n; i++)
+    {
+        ids[i] = c_ids[i];
+        if (counts)
+            counts[i] = c_counts[i];
+    }
+    return n;
+}
+
+int smart_count(void)
+{
+    refresh();
+    return c_n;
+}
+
+int smart_size(uint32_t id)
+{
+    refresh();
+    for (int i = 0; i < c_n; i++)
+        if (c_ids[i] == id)
+            return c_counts[i];
+    return 0;
+}
+
+int smart_tracks(uint32_t id, uint32_t seed, uint32_t *out, int max)
+{
+    uint32_t total = lib_loaded() ? lib_track_count() : 0;
+    Cand *c = total ? malloc(total * sizeof(Cand)) : NULL;
+    if (!c)
+        return 0;
+    int kind = SMART_KIND(id), year = SMART_YEAR_OF(id), n = 0;
+    uint32_t now = (uint32_t)time(NULL);
+    for (uint32_t t = 0; t < total; t++)
+    {
+        uint64_t key = stats_key(lib_path(t));
+        StatsInfo s;
+        stats_info(key, &s);
+        Cand k = { t, 0, 0 };
+        bool in = false;
+        switch (kind)
+        {
+        case SMART_TOP_RATED: in = s.rating >= 4, k.a = (uint32_t)s.rating, k.b = s.plays; break;
+        case SMART_MOST_PLAYED: in = s.plays > 0, k.a = s.plays, k.b = s.last_played; break;
+        case SMART_RECENT: in = s.last_played > 0, k.a = s.last_played; break;
+        case SMART_FORGOTTEN: in = forgotten(&s, now), k.a = s.plays, k.b = ~s.last_played; break;
+        case SMART_NEVER: in = s.plays == 0, k.a = mix(t ^ mix(seed)); break;
+        case SMART_YEAR:
+            if (s.plays)
+            {
+                k.a = stats_plays_in(key, year);
+                k.b = s.plays;
+                in = k.a > 0;
+            }
+            break;
+        default: break;
+        }
+        if (in)
+            c[n++] = k;
+    }
+    qsort(c, n, sizeof(Cand), cmp_cand);
+    n = limit(id, n);
+    n = n < max ? n : max;
+    for (int i = 0; i < n; i++)
+        out[i] = c[i].track;
+    free(c);
+    return n;
+}
+
+void smart_name(uint32_t id, char *buf, int size)
+{
+    if (SMART_KIND(id) == SMART_YEAR)
+        snprintf(buf, size, txt(S_SMART_YEAR), SMART_YEAR_OF(id));
+    else
+        snprintf(buf, size, "%s", txt(S_SMART_TOP + SMART_KIND(id)));
+}
+
+uint32_t smart_icon(uint32_t id)
+{
+    // ★ 🔥 🕒 💤 ✨ 📅
+    static const uint32_t icons[] = { 0x2605, 0x1F525, 0x1F552, 0x1F4A4, 0x2728, 0x1F4C5 };
+    int k = SMART_KIND(id);
+    return k <= SMART_YEAR ? icons[k] : 0x1F3B5;
+}
