@@ -36,6 +36,11 @@ bool queue_shuffle(void);                   // songs or albums
 void queue_set_shuffle(bool on);            // songs, or off
 int queue_shuffle_mode(void);
 void queue_set_shuffle_mode(int mode);
+// Some album has more than one song in the queue: only then does shuffling
+// by album differ from shuffling songs, and it shows and works as songs
+// otherwise (queue_shuffle_shown).
+bool queue_has_albums(void);
+int queue_shuffle_shown(void);
 // For shuffle by album: a song's album (0xFFFFFFFF: none, it's one of its
 // own) and its place in it (disc and track).
 void queue_set_album_fn(uint32_t (*album)(uint32_t track), uint32_t (*order)(uint32_t track));

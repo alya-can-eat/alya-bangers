@@ -16,6 +16,7 @@ static int repeat_mode;
 static uint32_t rng = 0x2545F491u;
 static uint32_t (*weight_fn)(uint32_t track);
 static uint32_t (*album_fn)(uint32_t track), (*order_fn)(uint32_t track);
+static uint32_t songs_changed;      // counts every change of which songs are in it
 
 #define NO_ALBUM 0xFFFFFFFFu
 
@@ -184,11 +185,46 @@ static bool shuffle_albums(int from)
     return n == m;
 }
 
+static int cmp_u32(const void *a, const void *b)
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+bool queue_has_albums(void)
+{
+    static uint32_t seen = 0xFFFFFFFFu;
+    static bool has;
+    if (seen != songs_changed)
+    {
+        // the queue's albums sorted: two the same next to each other
+        has = false;
+        uint32_t *a = album_fn && count > 1 ? malloc(count * sizeof(uint32_t)) : NULL;
+        if (a)
+        {
+            for (int i = 0; i < count; i++)
+                a[i] = album_fn(q[i].track);
+            qsort(a, count, sizeof(uint32_t), cmp_u32);
+            for (int i = 1; i < count && !has; i++)
+                has = a[i] == a[i - 1] && a[i] != NO_ALBUM;
+            free(a);
+        }
+        seen = songs_changed;
+    }
+    return has;
+}
+
+int queue_shuffle_shown(void)
+{
+    int m = queue_shuffle_mode();
+    return m == SHUFFLE_ALBUMS && !queue_has_albums() ? SHUFFLE_SONGS : m;
+}
+
 static void shuffle_rest(int from)
 {
     if (count - from < 1)
         return;
-    if (shuffle_mode == SHUFFLE_ALBUMS && album_fn && order_fn && shuffle_albums(from))
+    if (shuffle_mode == SHUFFLE_ALBUMS && album_fn && order_fn && queue_has_albums() && shuffle_albums(from))
         return;
     if (count - from < 2)
         return;
@@ -212,6 +248,7 @@ void queue_set_album_fn(uint32_t (*album)(uint32_t track), uint32_t (*order)(uin
 {
     album_fn = album;
     order_fn = order;
+    songs_changed++;
 }
 
 void queue_reshuffle_rest(void)
@@ -224,6 +261,7 @@ void queue_clear(void)
 {
     count = 0;
     pos = -1;
+    songs_changed++;
 }
 
 bool queue_set(const uint32_t *tracks, int n, int start)
@@ -234,6 +272,7 @@ bool queue_set(const uint32_t *tracks, int n, int start)
         q[i] = (QueueEntry){ tracks[i], (uint32_t)i * SEQ_STEP };
     count = n;
     pos = n ? (start >= 0 && start < n ? start : 0) : -1;
+    songs_changed++;
     if (shuffle_on && n)
     {
         // the chosen song first, the rest in random order
@@ -265,6 +304,7 @@ bool queue_insert_next(const uint32_t *tracks, int n)
     for (int i = 0; i < n; i++)
         q[at + i] = (QueueEntry){ tracks[i], base + 1 + (uint32_t)i };
     count += n;
+    songs_changed++;
     if (pos < 0)
         pos = 0;
     renumber();
@@ -279,6 +319,7 @@ bool queue_append(const uint32_t *tracks, int n)
     for (int i = 0; i < n; i++)
         q[count + i] = (QueueEntry){ tracks[i], s + SEQ_STEP * (uint32_t)(i + 1) };
     count += n;
+    songs_changed++;
     if (pos < 0)
         pos = 0;
     renumber();
@@ -291,6 +332,7 @@ void queue_remove(int p)
         return;
     memmove(&q[p], &q[p + 1], (count - p - 1) * sizeof(QueueEntry));
     count--;
+    songs_changed++;
     if (p < pos)
         pos--;
     if (pos >= count)
@@ -420,6 +462,7 @@ bool queue_restore(const QueueEntry *e, int n, int p, int shuffle, int repeat)
         return false;
     memcpy(q, e, n * sizeof(QueueEntry));
     count = n;
+    songs_changed++;
     pos = (p >= 0 && p < n) ? p : (n ? 0 : -1);
     shuffle_on = shuffle != SHUFFLE_OFF;
     shuffle_mode = shuffle == SHUFFLE_ALBUMS ? SHUFFLE_ALBUMS : SHUFFLE_SONGS;

@@ -2022,6 +2022,41 @@ int main(int argc, char **argv)
         check(state_load(&s4, &t4, &r4) && queue_shuffle_mode() == SHUFFLE_ALBUMS, "by album: kept in state.bin");
         tap(28, 100);
         check(queue_shuffle_mode() == SHUFFLE_OFF, "again: off");
+        // songs without an album, or alone in theirs: only off and songs
+        {
+            uint32_t singles[64];
+            int ns = 0;
+            char *had = calloc(lib_album_count() + 1, 1);
+            for (uint32_t i = 0; i < lib_track_count() && ns < 64; i++)
+            {
+                uint32_t al = lib_track(i)->album;
+                if (al == LIB_NONE || !had[al])
+                {
+                    singles[ns++] = i;
+                    if (al != LIB_NONE)
+                        had[al] = 1;
+                }
+            }
+            free(had);
+            queue_set(singles, ns, 0);
+            check(ns > 2 && !queue_has_albums(), "a queue of singles: no album with two songs");
+            open_pos(0, 0, true, SA_NONE);
+            run(4);
+            tap(28, 100);
+            check(queue_shuffle_shown() == SHUFFLE_SONGS, "tap: songs");
+            tap(28, 100);
+            check(queue_shuffle_shown() == SHUFFLE_OFF && queue_shuffle_mode() == SHUFFLE_OFF, "tap again: off (no albums)");
+            queue_set_shuffle_mode(SHUFFLE_ALBUMS);
+            check(queue_shuffle_shown() == SHUFFLE_SONGS, "by album chosen before: shown and shuffled as songs");
+            tap(28, 100);
+            check(queue_shuffle_mode() == SHUFFLE_OFF, "and the next tap: off");
+            int with = 0;
+            while (with < ns && lib_track(singles[with])->album == LIB_NONE)
+                with++;
+            uint32_t again = singles[with < ns ? with : 0];
+            queue_append(&again, 1);
+            check(with < ns && queue_has_albums(), "a second song of an album: albums again");
+        }
         queue_set_shuffle_mode(was_mode);
         slide_to(false);
         run(SLIDE_TICKS + 4);

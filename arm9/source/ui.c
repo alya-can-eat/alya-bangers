@@ -507,7 +507,7 @@ static bool top_text_column(int x0, const SongText *st, uint32_t t, int alpha)
     font_draw_ex(T, x0, 84, x0, x0 + w, st->extra, C_DIM, -1, 1);
     font_set_alpha(256);
     // shuffle and repeat, since the controls are hidden while browsing
-    icon(T, x0, 136, queue_shuffle_mode() == SHUFFLE_ALBUMS ? ICON_SHUFFLE_ALBUMS : 0x1F500,
+    icon(T, x0, 136, queue_shuffle_shown() == SHUFFLE_ALBUMS ? ICON_SHUFFLE_ALBUMS : 0x1F500,
          queue_shuffle() ? C_ACC : C_FAINT);
     icon(T, x0 + 20, 136, queue_repeat() == REPEAT_ONE ? 0x1F502 : 0x1F501,
          queue_repeat() != REPEAT_OFF ? C_ACC : C_FAINT);
@@ -2712,7 +2712,7 @@ static bool draw_player_area(void)
     text_r(B, 240, y + 12, s, C_DIM);
 
     int cy = 100;
-    int sh = queue_shuffle_mode();
+    int sh = queue_shuffle_shown();
     lit_box(28, cy + 1, 32, 30, BTN_SHUFFLE);
     icon(B, 20, cy - 8, sh == SHUFFLE_ALBUMS ? ICON_SHUFFLE_ALBUMS : 0x1F500, sh ? C_ACC : C_DIM);
     // nothing before the first song or after the last: faint

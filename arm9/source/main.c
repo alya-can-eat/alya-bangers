@@ -136,10 +136,13 @@ static void apply_weighting(void)
     queue_set_album_fn(track_album, track_order);
 }
 
-// Shuffle: off, songs, albums, round (its icon says which).
+// Shuffle: off, songs, albums, round (its icon says which); albums only if
+// some album has more than one song in the queue, else off and songs.
 static void shuffle_cycle(void)
 {
-    queue_set_shuffle_mode((queue_shuffle_mode() + 1) % 3);
+    int shown = queue_shuffle_shown();
+    queue_set_shuffle_mode(shown == SHUFFLE_OFF ? SHUFFLE_SONGS
+                           : shown == SHUFFLE_SONGS && queue_has_albums() ? SHUFFLE_ALBUMS : SHUFFLE_OFF);
     app.thumb_track = LIB_NONE;     // the next song shown may be another
     touch_state();
 }
