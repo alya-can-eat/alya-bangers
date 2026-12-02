@@ -1569,16 +1569,21 @@ int main(int argc, char **argv)
     start_backlight(0);
     check(app.set.brightness == 3 && sim_backlight == 3, "the DS can't say (not a DS Lite): the one set last");
     start_backlight(5);
-    // the launcher's own brightness (Pico Launcher Enhanced): the one set here goes there, nothing else
+    // the launchers' own brightness: the one set here goes where they keep theirs, nothing else
     {
-        char ls[1300];
+        char ls[1300], ak[1300], ini[1400];
         snprintf(ls, sizeof(ls), "%s/launcher_settings.json", out_dir);
+        snprintf(ak, sizeof(ak), "%s/akmenunext", out_dir);
+        snprintf(ini, sizeof(ini), "%s/backlight.ini", ak);
+        mkdir(ak, 0777);
+        remove(ini);
         static const char before[] = "{\n  \"theme\": \"material\",\n  \"backlightLevel\": 3,\n  \"x\": 12\n}\n";
         FILE *f = fopen(ls, "wb");
         fputs(before, f);
         fclose(f);
-        launcher_settings = ls;
-        cycle_brightness();                 // 5 -> 2: the launcher's 0
+        ple_settings = ls;
+        akmenu_dir = ak;
+        cycle_brightness();                 // 5 -> 2: the launchers' 0
         save_now();
         char got[256] = { 0 };
         f = fopen(ls, "rb");
@@ -1587,19 +1592,37 @@ int main(int argc, char **argv)
         char want[sizeof(before)];
         snprintf(want, sizeof(want), "%s", before);
         *strstr(want, "3,") = '0';
-        check(n == strlen(before) && strcmp(got, want) == 0, "the launcher's backlightLevel: 0, the rest as it was");
+        check(n == strlen(before) && strcmp(got, want) == 0, "Pico Launcher Enhanced: backlightLevel 0, the rest as it was");
+        memset(got, 0, sizeof(got));
+        f = fopen(ini, "rb");
+        n = f ? fread(got, 1, sizeof(got) - 1, f) : 0;
+        if (f)
+            fclose(f);
+        check(strcmp(got, "[brightness]\nbrightness = 0\n") == 0, "akmenu-next without its backlight.ini: made, as it makes it");
+        static const char ak_before[] = "[other]\nbrightness = 2\n\n[brightness]\nbrightness = 1\n";
+        f = fopen(ini, "wb");
+        fputs(ak_before, f);
+        fclose(f);
         static const char none[] = "{\"theme\":\"material\"}";
         f = fopen(ls, "wb");
         fputs(none, f);
         fclose(f);
+        cycle_brightness();                 // 2 -> 3: the launchers' 1 ... and once more: 2
         cycle_brightness();
         save_now();
+        f = fopen(ini, "rb");
+        n = fread(got, 1, sizeof(got) - 1, f);
+        got[n] = 0;
+        fclose(f);
+        check(strcmp(got, "[other]\nbrightness = 2\n\n[brightness]\nbrightness = 2\n") == 0,
+              "akmenu-next: its [brightness] 2, the rest as it was");
         f = fopen(ls, "rb");
         n = fread(got, 1, sizeof(got) - 1, f);
         got[n] = 0;
         fclose(f);
-        check(strcmp(got, none) == 0, "no brightness of its own there: nothing written");
-        launcher_settings = "/nonexistent/_pico/settings.json";
+        check(strcmp(got, none) == 0, "Pico Launcher Enhanced without a brightness of its own: nothing written");
+        ple_settings = "/nonexistent/_pico/settings.json";
+        akmenu_dir = "/nonexistent/_nds/akmenunext";
         app.set.brightness = 4;
         cycle_brightness();                 // back to 5 for what follows
         launcher_bl_pending = false;

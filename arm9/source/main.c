@@ -1110,46 +1110,73 @@ static void toggle_add_mode(void)
     redraw = true;
 }
 
-// Pico Launcher Enhanced keeps a brightness of its own ("backlightLevel",
-// 0..3, in its settings.json) and sets it when it starts, so going back to it
-// would undo the one set here. If it has one (the brightness is set there),
-// the one set here goes there too: that one digit, overwritten in place;
-// nothing else of the file changes, and without it nothing is written.
-static const char *launcher_settings = "/_pico/settings.json";
+// Launchers keep a brightness of their own and set it when they start, so
+// going back to one would undo the brightness set here. There's no place
+// all of them read (the DS Lite's firmware has one, but they don't), so it
+// goes where the ones known keep theirs, if they're on the card:
+// - akmenu-next: /_nds/akmenunext/backlight.ini, "[brightness]" "brightness = 0..3"
+//   (without the file it starts at 1, so the file is made, as it makes it)
+// - Pico Launcher Enhanced: /_pico/settings.json, "backlightLevel": 0..3
+//   (without it, it leaves the brightness alone: nothing written)
+// Only that one digit is overwritten, in place; nothing else of a file changes.
+static const char *akmenu_dir = "/_nds/akmenunext";
+static const char *ple_settings = "/_pico/settings.json";
 static bool launcher_bl_pending;
 
-static void launcher_brightness_save(void)
+// In the file: after `after` (or from the start), `key`, then `sep`, then a
+// digit 0..3 alone: that digit becomes `want`. False if it isn't there.
+static bool set_level_digit(const char *path, const char *after, const char *key, char sep, char want)
 {
-    launcher_bl_pending = false;
-    FILE *f = fopen(launcher_settings, "r+b");
+    FILE *f = fopen(path, "r+b");
     if (!f)
-        return;
+        return false;
+    bool found = false;
     char *s = NULL;
     long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
     if (size > 0 && size <= 65536 && (s = malloc((size_t)size + 1)) != NULL && fseek(f, 0, SEEK_SET) == 0
         && fread(s, 1, (size_t)size, f) == (size_t)size)
     {
         s[size] = 0;
-        static const char key[] = "\"backlightLevel\"";
-        char *p = strstr(s, key);
+        char *p = after ? strstr(s, after) : s;
+        p = p ? strstr(p + (after ? strlen(after) : 0), key) : NULL;
         if (p)
         {
-            p += sizeof(key) - 1;
-            while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+            p += strlen(key);
+            while (*p == ' ' || *p == '\t')
                 p++;
-            if (*p++ == ':')
+            if (*p++ == sep)
             {
-                while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+                while (*p == ' ' || *p == '\t')
                     p++;
-                char want = (char)('0' + (app.set.brightness - 2));
-                if (*p >= '0' && *p <= '3' && !(p[1] >= '0' && p[1] <= '9') && *p != want
-                    && fseek(f, (long)(p - s), SEEK_SET) == 0)
+                found = *p >= '0' && *p <= '3' && !(p[1] >= '0' && p[1] <= '9');
+                if (found && *p != want && fseek(f, (long)(p - s), SEEK_SET) == 0)
                     fputc(want, f);
             }
         }
     }
     free(s);
     fclose(f);
+    return found;
+}
+
+static void launcher_brightness_save(void)
+{
+    launcher_bl_pending = false;
+    char want = (char)('0' + (app.set.brightness - 2));
+    char ini[300];
+    snprintf(ini, sizeof(ini), "%s/backlight.ini", akmenu_dir);
+    struct stat st;
+    if (!set_level_digit(ini, "[brightness]", "brightness", '=', want) && stat(akmenu_dir, &st) == 0
+        && S_ISDIR(st.st_mode))
+    {
+        FILE *f = fopen(ini, "wb");
+        if (f)
+        {
+            fprintf(f, "[brightness]\nbrightness = %c\n", want);
+            fclose(f);
+        }
+    }
+    set_level_digit(ple_settings, NULL, "\"backlightLevel\"", ':', want);
 }
 
 static void cycle_brightness(void)
