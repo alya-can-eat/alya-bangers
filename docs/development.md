@@ -39,6 +39,7 @@ python3 tests/card/make_test_card.py /tmp/testcard   # the test library, made up
 cd tests/host
 make test_player && ./test_player "/tmp/testcard/card/music/CD/Track 01.dsa"   # checks the audio sample by sample
 ./test_player --gapless /tmp/testcard/gapless/a.dsa /tmp/testcard/gapless/b.dsa /tmp/testcard/gapless/c.dsa   # one song into the next, sample by sample
+# (both run everything twice: whole blocks at once, then in steps with blocks half loaded between calls)
 make test_eq && ./test_eq   # the equalizer, high cut and dither against exact references, curves, no clipping
 make screens-run CARD=/tmp/testcard/card/music   # clicks through the UI, checks it, screenshots in shots/
 ```

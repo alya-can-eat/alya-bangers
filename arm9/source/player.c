@@ -44,6 +44,7 @@
 #define EQ_URGENT       2                       // fewer ready: all that's missing at once
 #define EQ_PER_VBLANK   640                     // otherwise at least this many frames per vblank (playback: 548)
 #define READ_NEEDED     4                       // fewer blocks ready (half a second): read now, whatever the time
+#define READ_STEP       4096                    // bytes read in one step (about 2 ms on a DSpico)
 #define FADE_FRAMES     480                     // pause and resume: 15 ms
 
 static int16_t ring_l[RING_BLOCKS * BLOCK_FRAMES] __attribute__((aligned(32)));
@@ -198,17 +199,36 @@ static size_t song_read(Song *s, long off, void *dst, size_t bytes)
     return got;
 }
 
-// One channel's block (BLOCK_BYTES) from offset `at`; what can't be read is silence.
-static void read_block(Song *s, long at, int16_t *dst)
-{
-    size_t got = song_read(s, at, dst, BLOCK_BYTES);
-    if (got < BLOCK_BYTES)
-        memset((uint8_t *)dst + got, 0, BLOCK_BYTES - got);
-}
-
 // Frames [f, f + n) of a song into l and r: block by block (one that starts
 // inside a block takes the end of one and the start of the next). Mono: the
 // same into both.
+// Loading a ring block goes in steps (a read of at most READ_STEP bytes, a
+// copy, silence), so it can be spread over a few frames, in the time each has
+// left. They are planned when the block starts and run in order.
+enum { OP_READ, OP_COPY, OP_ZERO };
+typedef struct {
+    uint8_t kind;
+    Song *s;                // OP_READ: whose file (cur or nxt: neither changes while a block loads)
+    long at;                // OP_READ: where in it
+    uint8_t *dst;
+    const uint8_t *src;     // OP_COPY
+    uint32_t bytes, done;
+} LoadOp;
+#define MAX_OPS 24
+static LoadOp ops[MAX_OPS];
+static int op_n, op_i;              // planned, the next to run
+static bool op_busy;                // ring block `loaded` is being loaded
+static bool op_mono;                // it is mono (or silence)
+static uint32_t op_ticks;           // time it took so far
+static uint32_t step_ticks;         // the last read step's time: what the next will take
+static int step_limit;              // tests: optional steps per call (0: as time allows)
+
+static void op_add(int kind, Song *s, long at, void *dst, const void *src, uint32_t bytes)
+{
+    if (op_n < MAX_OPS)
+        ops[op_n++] = (LoadOp){ (uint8_t)kind, s, at, dst, src, bytes, 0 };
+}
+
 static void song_frames(Song *s, int64_t f, int n, int16_t *l, int16_t *r)
 {
     bool stereo = s->hdr.channels == 2;
@@ -220,24 +240,24 @@ static void song_frames(Song *s, int64_t f, int n, int16_t *l, int16_t *r)
         if (k == BLOCK_FRAMES)
         {
             // a whole block: straight into the rings
-            read_block(s, at, l);
+            op_add(OP_READ, s, at, l, NULL, BLOCK_BYTES);
             if (stereo)
-                read_block(s, at + BLOCK_BYTES, r);
+                op_add(OP_READ, s, at + BLOCK_BYTES, r, NULL, BLOCK_BYTES);
             else
-                memcpy(r, l, BLOCK_BYTES);
+                op_add(OP_COPY, NULL, 0, r, l, BLOCK_BYTES);
         }
         else
         {
             // a part: the block once into the stage, the part from there
             if (s->stage_block != (int32_t)b)
             {
-                read_block(s, at, s->stage);
+                op_add(OP_READ, s, at, s->stage, NULL, BLOCK_BYTES);
                 if (stereo)
-                    read_block(s, at + BLOCK_BYTES, s->stage + BLOCK_FRAMES);
+                    op_add(OP_READ, s, at + BLOCK_BYTES, s->stage + BLOCK_FRAMES, NULL, BLOCK_BYTES);
                 s->stage_block = (int32_t)b;
             }
-            memcpy(l, s->stage + off, (size_t)k * 2);
-            memcpy(r, s->stage + (stereo ? BLOCK_FRAMES : 0) + off, (size_t)k * 2);
+            op_add(OP_COPY, NULL, 0, l, s->stage + off, (uint32_t)k * 2);
+            op_add(OP_COPY, NULL, 0, r, s->stage + (stereo ? BLOCK_FRAMES : 0) + off, (uint32_t)k * 2);
         }
         f += k;
         n -= k;
@@ -253,11 +273,13 @@ static int frames_left(const Song *s, int64_t f, int n)
     return left <= 0 ? 0 : (left < n ? (int)left : n);
 }
 
-// Ring block `rel` (since the start): the song playing, then (where it has
-// ended) the next one, then silence.
-static void load_block(uint32_t rel)
+// Plans ring block `loaded`: the song playing, then (where it has ended) the
+// next one, then silence.
+static void plan_block(void)
 {
-    uint32_t t0 = perf_ticks();
+    uint32_t rel = loaded;
+    op_n = op_i = 0;
+    op_ticks = 0;
     int slot = rel % RING_BLOCKS;
     int16_t *l = ring_l + slot * BLOCK_FRAMES;
     int16_t *r = ring_r + slot * BLOCK_FRAMES;
@@ -288,16 +310,73 @@ static void load_block(uint32_t rel)
     }
     if (pos < BLOCK_FRAMES)
     {
-        memset(l + pos, 0, (size_t)(BLOCK_FRAMES - pos) * 2);
-        memset(r + pos, 0, (size_t)(BLOCK_FRAMES - pos) * 2);
+        op_add(OP_ZERO, NULL, 0, l + pos, NULL, (uint32_t)(BLOCK_FRAMES - pos) * 2);
+        op_add(OP_ZERO, NULL, 0, r + pos, NULL, (uint32_t)(BLOCK_FRAMES - pos) * 2);
     }
+    op_mono = mono;
+    op_busy = true;
+}
 
-    ring_mono[slot] = mono;
-
+// The next step of the block being loaded. True when that finished it.
+static bool op_step(void)
+{
+    uint32_t t0 = perf_ticks();
+    LoadOp *o = &ops[op_i];
+    if (o->kind == OP_READ)
+    {
+        uint32_t n = o->bytes - o->done < READ_STEP ? o->bytes - o->done : READ_STEP;
+        size_t got = song_read(o->s, o->at + (long)o->done, o->dst + o->done, n);
+        if (got < n)
+        {
+            // what can't be read is silence
+            memset(o->dst + o->done + got, 0, o->bytes - o->done - got);
+            o->done = o->bytes;
+        }
+        else
+            o->done += n;
+        if (o->done >= o->bytes)
+            op_i++;
+        step_ticks = perf_ticks() - t0;
+    }
+    else
+    {
+        if (o->kind == OP_COPY)
+            memcpy(o->dst, o->src, o->bytes);
+        else
+            memset(o->dst, 0, o->bytes);
+        op_i++;
+    }
+    op_ticks += perf_ticks() - t0;
+    if (op_i < op_n)
+        return false;
+    int slot = loaded % RING_BLOCKS;
+    ring_mono[slot] = op_mono;
     // The sound hardware reads main RAM, not the ARM9 cache.
-    DC_FlushRange(l, BLOCK_BYTES);
-    DC_FlushRange(r, BLOCK_BYTES);
-    perf_block(perf_ticks() - t0);
+    DC_FlushRange(ring_l + slot * BLOCK_FRAMES, BLOCK_BYTES);
+    DC_FlushRange(ring_r + slot * BLOCK_FRAMES, BLOCK_BYTES);
+    perf_block(op_ticks);
+    op_busy = false;
+    loaded++;
+    return true;
+}
+
+// Ring block `loaded`, all of it now (or the rest of it).
+static void load_block(void)
+{
+    if (!op_busy)
+        plan_block();
+    while (!op_step())
+        ;
+}
+
+// A block half loaded is given up (playback starts over elsewhere). Its
+// stages may be half read: read again when needed.
+static void op_cancel(void)
+{
+    op_busy = false;
+    op_n = op_i = 0;
+    cur.stage_block = -1;
+    nxt.stage_block = -1;
 }
 
 // Equalize n frames of a loaded block, both channels (mono: the left, copied).
@@ -400,10 +479,11 @@ static void hw_start_at(uint32_t block, uint32_t from, bool fade)
     played = 0;
     tick_played = 0;
     tick_frames = 0;
+    op_cancel();
     loaded = 0;
 
     while (loaded < START_BLOCKS)
-        load_block(loaded++);
+        load_block();
     // the first blocks equalized before the hardware starts on them
     eq_state_reset(&eq_st);
     eq_blk = eq_off = 0;
@@ -443,6 +523,7 @@ static void song_close(Song *s)
 static void close_file(void)
 {
     hw_stop();
+    op_cancel();
     song_close(&cur);
     song_close(&nxt);
     nxt_in = false;
@@ -565,6 +646,8 @@ void player_take_next(void)
     if (!nxt_in)
         return;
     uint32_t t0 = perf_ticks();
+    if (op_busy)
+        load_block();               // its steps name the songs as they are now
     int16_t *free_stage = cur.stage;
     song_close(&cur);
     cur = nxt;
@@ -586,10 +669,20 @@ void player_service_until(uint32_t until)
     limited = false;
 }
 
-// A ring block's read, as long as the last one took and a bit (10 ms before the first).
-static int32_t block_cost(void)
+// A read step, as long as the last one took and a bit (2.5 ms before the first).
+static int32_t step_cost(void)
 {
-    return perf.block_last ? (int32_t)(perf.block_last + perf.block_last / 4) : (int32_t)(PERF_HZ / 100);
+    return step_ticks ? (int32_t)(step_ticks + step_ticks / 4) : (int32_t)(PERF_HZ / 400);
+}
+
+void player_limit_steps(int n)
+{
+    step_limit = n;
+}
+
+bool player_loading(void)
+{
+    return op_busy;
 }
 
 void player_service(void)
@@ -613,21 +706,38 @@ void player_service(void)
         // slot being played, so the rest of it is already right again.
         underruns++;
         perf.dropouts++;
+        op_cancel();
         loaded = p;
     }
     // Playback comes first, but the reading is spread out: while at least
-    // READ_NEEDED blocks (0.5 s) are ready ahead, one block per call if the
-    // frame has the time; below that, all that's missing at once, however
-    // long drawing has to wait.
+    // READ_NEEDED blocks (0.5 s) are ready ahead, a step at a time (a read of
+    // 4 KiB, about 2 ms) while the frame has the time (without a limit: one
+    // block per call); below that, all that's missing at once, however long
+    // drawing has to wait.
+    bool loaded_needed = false;
+    int optional_blocks = 0, optional_steps = 0;
     while (loaded < p + RING_BLOCKS)
     {
         bool needed = loaded < p + READ_NEEDED;
-        if (!needed && time_left() < block_cost())
-            break;
-        load_block(loaded++);
-        p = played;
-        if (!needed || loaded >= p + READ_NEEDED)
-            break;
+        if (!needed)
+        {
+            if (loaded_needed)
+                break;
+            if (limited ? time_left() < step_cost() || (step_limit && optional_steps >= step_limit)
+                        : optional_blocks > 0)
+                break;
+            optional_steps++;
+        }
+        if (!op_busy)
+            plan_block();
+        if (op_step())
+        {
+            p = played;
+            if (needed)
+                loaded_needed = true;
+            else
+                optional_blocks++;
+        }
     }
     eq_ahead();
 }

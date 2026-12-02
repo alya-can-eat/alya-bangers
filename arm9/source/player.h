@@ -58,6 +58,10 @@ void player_service(void);
 // The same, but reading ahead and equalizing beyond what's needed only while
 // time is left before `deadline` (perf_ticks()): what a frame has to spare.
 void player_service_until(uint32_t deadline);
+// Tests: at most n optional loading steps per call of player_service_until (0: as time allows).
+void player_limit_steps(int n);
+// A ring block is half loaded (its steps go on in the next calls).
+bool player_loading(void);
 
 void player_toggle_pause(void);
 void player_stop(void);

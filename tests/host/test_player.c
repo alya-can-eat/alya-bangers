@@ -14,6 +14,22 @@
 #include "perf.h"
 #include "player.h"
 
+// Steps mode: the app's way, a block loaded in steps (here at most one
+// optional step per call, so blocks stay half loaded between calls).
+static bool steps_mode;
+static int half_loaded;     // calls that left a block half loaded (steps mode)
+static void service(void)
+{
+    if (steps_mode)
+    {
+        player_limit_steps(1);
+        player_service_until(perf_ticks() + PERF_HZ);
+        half_loaded += player_loading();
+    }
+    else
+        player_service();
+}
+
 #define BF 4096
 
 static int failures;
@@ -120,7 +136,7 @@ static void test_straight(const char *path, const Song *s)
     int guard = 0;
     while (player_state() == PLAYER_PLAYING && guard++ < 1000000)
     {
-        player_service();
+        service();
         if (player_state() != PLAYER_PLAYING)
             break;
         long b = play_and_identify(s, next);
@@ -180,7 +196,7 @@ static void test_eq(const char *path, const Song *s, bool tight)
                 CHECK(ready < 0 || ready >= 3, "no time to spare: still %d blocks ready", ready);
             }
             else
-                player_service();
+                service();
         }
         if (player_state() != PLAYER_PLAYING || !sim_play_block(heard_l, heard_r))
             break;
@@ -224,7 +240,7 @@ static void test_pause_seek(const char *path, const Song *s)
     long next = 0;
     for (int i = 0; i < 20; i++, next++)
     {
-        player_service();
+        service();
         CHECK(play_and_identify(s, next) == next, "block %ld", next);
     }
 
@@ -238,12 +254,12 @@ static void test_pause_seek(const char *path, const Song *s)
           (unsigned long)pos);
     player_toggle_pause();
     CHECK(player_state() == PLAYER_PLAYING && sim_hw.running, "resumed");
-    player_service();
+    service();
     CHECK(play_faded_in(s, next, 0), "after resume: block %ld, fading in", next);
     next++;
     for (int i = 0; i < 4; i++, next++)
     {
-        player_service();
+        service();
         CHECK(play_and_identify(s, next) == next, "after resume: block %ld", next);
     }
 
@@ -256,12 +272,12 @@ static void test_pause_seek(const char *path, const Song *s)
     CHECK(pos == (uint32_t)(((uint64_t)next * BF + 1000) * 1000 * 512 / 16756991), "pause position %lu mid-block",
           (unsigned long)pos);
     player_toggle_pause();
-    player_service();
+    service();
     CHECK(play_faded_in(s, next, 1000), "resumed from sample 1000 of block %ld", next);
     next++;
     for (int i = 0; i < 3; i++, next++)
     {
-        player_service();
+        service();
         CHECK(play_and_identify(s, next) == next, "then: block %ld", next);
     }
 
@@ -271,7 +287,7 @@ static void test_pause_seek(const char *path, const Song *s)
     next += 80;
     for (int i = 0; i < 5; i++, next++)
     {
-        player_service();
+        service();
         long b = play_and_identify(s, next);
         CHECK(b == next, "after +10 s: heard %ld, expected %ld", b, next);
     }
@@ -279,7 +295,7 @@ static void test_pause_seek(const char *path, const Song *s)
     // -10 s
     player_seek_seconds(-10);
     next -= 80;
-    player_service();
+    service();
     long b = play_and_identify(s, next);
     CHECK(b == next, "after -10 s: heard %ld, expected %ld", b, next);
     next++;
@@ -288,29 +304,29 @@ static void test_pause_seek(const char *path, const Song *s)
     player_toggle_pause();
     player_seek_seconds(-1000);
     player_toggle_pause();
-    player_service();
+    service();
     CHECK(play_faded_in(s, 0, 0), "seek far back clamps to the start, fading in");
 
     // Restart (L near the start of a song).
     for (int i = 0; i < 3; i++)
     {
-        player_service();
+        service();
         play_and_identify(s, -1);
     }
     player_restart();
-    player_service();
+    service();
     CHECK(play_and_identify(s, 0) == 0, "restart plays block 0");
 
     // A slow card: no refills for 6 blocks. Expect dropouts, then recovery.
     for (int i = 0; i < 6; i++)
         play_and_identify(s, -1);
-    player_service();
+    service();
     CHECK(player_underruns() > 0, "dropouts are counted");
     // Restart was at block 0, then 1 block (0) + 6 unserviced blocks were played.
     long cur = 7;
     for (int i = 0; i < 3; i++, cur++)
     {
-        player_service();
+        service();
         long got = play_and_identify(s, cur);
         CHECK(got == cur, "after a dropout: heard %ld, expected %ld", got, cur);
     }
@@ -358,7 +374,7 @@ static int play_through(char **paths, int n, int k, int late_at)
     int taken = 0, guard = 0;
     while (player_state() == PLAYER_PLAYING && guard++ < 100000)
     {
-        player_service();
+        service();
         if (player_next_due())
         {
             player_take_next();
@@ -424,13 +440,13 @@ static void test_gapless(char **paths, int n)
     // up to two blocks before its end: read to past it
     while (got_n / BF + 2 < s[0].h.block_count)
     {
-        player_service();
+        service();
         CHECK(!player_next_due(), "not due yet");
         if (!sim_play_block(heard_l, heard_r))
             break;
         heard_block();
     }
-    player_service();
+    service();
     CHECK(player_set_next(paths[2 % n]) == PLAYER_NEXT_LATE, "its start already in the ring: too late to change");
     CHECK(player_set_next(NULL) == PLAYER_NEXT_LATE, "nor to drop it");
 
@@ -481,7 +497,12 @@ int main(int argc, char **argv)
     player_init();
     if (strcmp(argv[1], "--gapless") == 0)
     {
-        test_gapless(argv + 2, argc - 2 > 3 ? 3 : argc - 2);
+        for (int m = 0; m < 2; m++)
+        {
+            steps_mode = m;
+            printf("%s\n", m ? "in steps:" : "whole blocks:");
+            test_gapless(argv + 2, argc - 2 > 3 ? 3 : argc - 2);
+        }
         printf("%s: %d failure(s)\n", failures ? "FAILED" : "PASSED", failures);
         return failures ? 1 : 0;
     }
@@ -495,10 +516,17 @@ int main(int argc, char **argv)
             continue;
         }
         int before = failures;
-        test_straight(argv[i], &s);
-        test_eq(argv[i], &s, false);
-        test_eq(argv[i], &s, true);
-        test_pause_seek(argv[i], &s);
+        for (int m = 0; m < 2; m++)
+        {
+            steps_mode = m;             // whole blocks, then in steps
+            test_straight(argv[i], &s);
+            test_eq(argv[i], &s, false);
+            test_eq(argv[i], &s, true);
+            test_pause_seek(argv[i], &s);
+        }
+        CHECK(half_loaded > 0, "in steps, blocks were half loaded between calls (%d times)", half_loaded);
+        half_loaded = 0;
+        steps_mode = false;
         printf("  %s (%lu blocks, %u ch)\n", failures == before ? "ok" : "FAILED",
                (unsigned long)s.h.block_count, s.h.channels);
         free(s.left);
