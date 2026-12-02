@@ -2408,11 +2408,13 @@ static void set_open_page(int page)
 {
     if (page == PAGE_THEME)
         theme_select(app.theme_sel);
-    app.set_back_sel = app.menu_sel;
+    *(ui_page_depth(page) == 1 ? &app.set_back_sel : &app.set_back_sel2) = app.menu_sel;
     // came by D-pad: the highlight starts on the first row (About has none)
     app.menu_sel = app.menu_sel >= 0 && ui_set_count(page) > 0 ? 0 : -1;
+    if (ui_page_parent(page) != PAGE_TOP)
+        app.page_t = 0;             // a page in a page: its page (fully there) is what it slides in over
     app.set_page = app.set_shown = page;
-    app.set_scroll[1] = 0;
+    app.set_scroll[ui_page_depth(page)] = 0;
     redraw = true;
 }
 
@@ -2420,8 +2422,15 @@ static void set_back(void)
 {
     if (app.set_page == PAGE_TOP)
         return;
-    app.set_page = PAGE_TOP;
-    app.menu_sel = app.set_back_sel;
+    if (app.set_shown != app.set_page)
+    {
+        // still sliding back out of a page in a page: that's done now
+        app.set_shown = app.set_page;
+        app.page_t = TAB_TICKS;
+    }
+    int parent = ui_page_parent(app.set_page);
+    app.set_page = parent;          // set_shown stays while it slides back out
+    app.menu_sel = parent == PAGE_TOP ? app.set_back_sel : app.set_back_sel2;
     redraw = true;
 }
 
@@ -2559,10 +2568,10 @@ static void tap_browser(int x, int y)
         else if (x >= 224)
         {
             app.overlay = OV_SETTINGS;
-            app.menu_sel = app.set_back_sel = -1;
+            app.menu_sel = app.set_back_sel = app.set_back_sel2 = -1;
             app.set_page = app.set_shown = PAGE_TOP;
             app.page_t = 0;
-            app.set_scroll[0] = app.set_scroll[1] = 0;
+            app.set_scroll[0] = app.set_scroll[1] = app.set_scroll[2] = 0;
             app.picking = false;
             app.pick_t = 0;
         }
@@ -2992,7 +3001,7 @@ static int fdrag_from;              // filter choices: where the stylus started 
 
 static int *set_scroll_now(void)
 {
-    return &app.set_scroll[app.set_page == PAGE_TOP ? 0 : 1];
+    return &app.set_scroll[ui_page_depth(app.set_page)];
 }
 
 static int set_max_scroll_now(void)
@@ -3018,7 +3027,7 @@ static bool settings_still(void)
         return false;               // the language page: no scroll bar
     if (app.picking || app.pick_t)
         return app.picking && app.pick_t == TAB_TICKS;
-    return app.page_t == (app.set_page != PAGE_TOP ? TAB_TICKS : 0);
+    return app.page_t == (app.set_page != PAGE_TOP && app.set_page == app.set_shown ? TAB_TICKS : 0);
 }
 
 static void touch_down(int x, int y)
@@ -4219,14 +4228,21 @@ static void app_tick_all(void)
     }
     if (app.ov_t == 0 && app.overlay == OV_NONE)
         app.ov_vis = OV_NONE;
-    // settings pages slide in over the top page and back out
-    int page_target = app.set_page != PAGE_TOP ? TAB_TICKS : 0;
+    // settings pages slide in over the page they're opened from and back out
+    int page_target = app.set_page != PAGE_TOP && app.set_page == app.set_shown ? TAB_TICKS : 0;
     if (app.page_t != page_target)
     {
         if (app.page_t < page_target)
             app.page_t = app.page_t + (int)elapsed > page_target ? page_target : app.page_t + (int)elapsed;
         else
             app.page_t = app.page_t - (int)elapsed < 0 ? 0 : app.page_t - (int)elapsed;
+        redraw = true;
+    }
+    if (app.page_t == 0 && app.set_page != PAGE_TOP && app.set_shown != app.set_page)
+    {
+        // back out of a page in a page (Misc › Launcher): its page is the one in place now
+        app.set_shown = app.set_page;
+        app.page_t = TAB_TICKS;
         redraw = true;
     }
 

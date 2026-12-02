@@ -3542,9 +3542,20 @@ int main(int argc, char **argv)
               "taps find the scrolled rows, not under the header");
         tap(100, SET_Y + 6 * SET_H + 10);
         run(20);
-        check(app.set_shown == PAGE_MISC && app.page_t == TAB_TICKS && ui_set_count(PAGE_MISC) == 4, "Misc in place");
-        check(!app.set.launch_button && !app.set.launch_hold && !app.paths.launcher[0], "no launcher, both off by default");
+        check(app.set_shown == PAGE_MISC && app.page_t == TAB_TICKS && ui_set_count(PAGE_MISC) == 2
+              && ui_set_item(PAGE_MISC, 0)->kind == SI_PAGE && ui_set_item(PAGE_MISC, 0)->id == PAGE_LAUNCHER
+              && ui_set_item(PAGE_MISC, 1)->id == SET_DEBUG, "Misc in place: Launcher ›, Debug screen");
         shot("13m_misc");
+        tap(100, SET_Y + 0 * SET_H + 10);
+        check(app.set_page == PAGE_LAUNCHER && app.set_shown == PAGE_LAUNCHER && app.page_t < TAB_TICKS,
+              "Launcher: its page slides in over Misc");
+        run(4);
+        shot("13m_launcher_sliding");
+        run(20);
+        check(app.page_t == TAB_TICKS && ui_set_count(PAGE_LAUNCHER) == 3 && ui_page_parent(PAGE_LAUNCHER) == PAGE_MISC,
+              "in place: the .nds, 🚀 in Settings, Hold START");
+        check(!app.set.launch_button && !app.set.launch_hold && !app.paths.launcher[0], "no launcher, both off by default");
+        shot("13m_launcher");
         tap(100, SET_Y + 1 * SET_H + 10);
         check(app.set.launch_button && strcmp(app.toast, txt(S_PICK_LAUNCHER_FIRST)) == 0, "🚀 on without a launcher: which .nds");
         tap(214, 8);
@@ -3567,7 +3578,7 @@ int main(int argc, char **argv)
         snprintf(chosen, sizeof(chosen), "%s/b.NDS", dir);
         check(!app.picking && strcmp(app.paths.launcher, chosen) == 0, "tap an .nds: chosen, the picker goes");
         run(20);
-        check(app.pick_t == 0 && app.pick == NULL && app.set_shown == PAGE_MISC, "back on Misc (the list freed)");
+        check(app.pick_t == 0 && app.pick == NULL && app.set_shown == PAGE_LAUNCHER, "back on Launcher (the list freed)");
         shot("13p_misc_launcher");
         // again: from the launcher's folder, No launcher on top; by D-pad
         tap(100, SET_Y + 0 * SET_H + 10);
@@ -3675,6 +3686,14 @@ int main(int argc, char **argv)
         check(!app.picking && !app.paths.launcher[0], "No launcher: none");
         run(20);
 
+        // ‹: Misc, then the top page
+        tap(20, 8);
+        check(app.set_page == PAGE_MISC && app.set_shown == PAGE_LAUNCHER && app.page_t < TAB_TICKS,
+              "‹: Launcher slides back out");
+        run(4);
+        shot("13s_launcher_back");
+        run(20);
+        check(app.set_page == PAGE_MISC && app.set_shown == PAGE_MISC && app.page_t == TAB_TICKS, "Misc in place again");
         // the music folder: Settings › Browsing
         tap(20, 8);
         run(20);
@@ -3767,8 +3786,26 @@ int main(int argc, char **argv)
             press(KEY_DOWN);
         press(KEY_A);
         run(20);
-        check(app.set_shown == PAGE_MISC && ui_set_item(PAGE_MISC, 3)->id == SET_DEBUG, "Misc: Debug screen last");
-        tap(100, SET_Y + 3 * SET_H + 10);
+        check(app.set_shown == PAGE_MISC && app.menu_sel == 0, "Misc by D-pad: Launcher highlighted");
+        press(KEY_A);
+        run(20);
+        check(app.set_shown == PAGE_LAUNCHER && app.page_t == TAB_TICKS && app.menu_sel == 0, "A: the Launcher page");
+        press(KEY_B);
+        run(20);
+        check(app.set_shown == PAGE_MISC && app.page_t == TAB_TICKS && app.menu_sel == 0, "B: Misc, Launcher still highlighted");
+        press(KEY_A);
+        run(20);
+        press(KEY_B);
+        press(KEY_B);
+        run(20);
+        check(app.overlay == OV_SETTINGS && app.set_page == PAGE_TOP && app.page_t == 0 && app.menu_sel == 7,
+              "from Launcher, B twice quickly: the top page, Misc highlighted");
+        press(KEY_A);
+        run(20);
+        press(KEY_DOWN);
+        check(app.set_shown == PAGE_MISC && app.menu_sel == 1 && ui_set_item(PAGE_MISC, 1)->id == SET_DEBUG,
+              "Misc: Debug screen below");
+        tap(100, SET_Y + 1 * SET_H + 10);
         check(app.set.debug_screen && strcmp(app.toast, txt(S_DEBUG_HINT)) == 0, "turned on: a toast says how");
         shot("13y_debug_setting");
         press(KEY_B);
@@ -3893,7 +3930,7 @@ int main(int argc, char **argv)
         press(KEY_A);
         run(20);
         check(app.overlay == OV_SETTINGS && app.set_shown == PAGE_MISC, "(Settings › Misc)");
-        tap(100, SET_Y + 3 * SET_H + 10);
+        tap(100, SET_Y + 1 * SET_H + 10);
         check(!app.set.debug_screen && app.debug_at == DEBUG_OFF, "turned off: the debug screen goes with it");
         press(KEY_B);
         run(20);

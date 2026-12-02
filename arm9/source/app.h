@@ -182,7 +182,9 @@ int app_row_count(int i);               // rows of the row menu for item i
 
 // Settings: a top page leading to pages of settings.
 enum { PAGE_TOP, PAGE_PLAYBACK, PAGE_SOUND, PAGE_BROWSING, PAGE_PLAYER, PAGE_THEME, PAGE_REGIONAL,
-       PAGE_ABOUT, PAGE_MISC, PAGE_COUNT };
+       PAGE_ABOUT, PAGE_MISC, PAGE_LAUNCHER, PAGE_COUNT };   // PAGE_LAUNCHER: in Misc
+int ui_page_parent(int page);       // the page it's opened from (PAGE_TOP for the top's own)
+int ui_page_depth(int page);        // 0 the top page, 1 its pages, 2 a page in one of them
 int ui_set_scroll(int page);        // a settings page scrolled: pixels
 int ui_set_max_scroll(int page);
 enum { SET_SCROLL_ALL, SET_CASE, SET_PAUSE_LID, SET_RG, SET_TIME_RIGHT, SET_COVER_BG,
@@ -302,7 +304,8 @@ typedef struct {
     int set_shown;              // the page sliding in or out (kept while it slides back)
     int page_t;                 // 0 = the top page .. TAB_TICKS = set_shown (slides in from the right)
     int set_back_sel;           // the top page's highlighted row, for coming back
-    int set_scroll[2];          // the top page's and the open page's scroll, pixels
+    int set_back_sel2;          // the same for a page with a page in it (Misc)
+    int set_scroll[3];          // each depth's scroll (ui_page_depth), pixels
     bool set_bar_drag;          // its scroll bar (or the picker's) under the stylus
     Paths paths;                // the launcher, the music folder (paths.txt)
     bool picking;               // the picker is wanted (it slides in over the page, and out)

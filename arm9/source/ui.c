@@ -3145,10 +3145,13 @@ static const SetItem items_browsing[] = {
     { S_MUSIC_FOLDER, SI_VALUE, SET_MUSIC_DIR, 0 },
 };
 static const SetItem items_misc[] = {
-    { S_LAUNCHER, SI_VALUE, SET_LAUNCHER, ICON_LAUNCH },
+    { S_LAUNCHER, SI_PAGE, PAGE_LAUNCHER, ICON_LAUNCH },
+    { S_DEBUG_SCREEN, SI_TOGGLE, SET_DEBUG, 0 },
+};
+static const SetItem items_launcher[] = {
+    { S_LAUNCHER_NDS, SI_VALUE, SET_LAUNCHER, ICON_LAUNCH },
     { S_LAUNCH_BUTTON, SI_TOGGLE, SET_LAUNCH_BUTTON, 0 },
     { S_LAUNCH_HOLD, SI_TOGGLE, SET_LAUNCH_HOLD, 0 },
-    { S_DEBUG_SCREEN, SI_TOGGLE, SET_DEBUG, 0 },
 };
 static const SetItem items_player[] = {
     { S_TIME_RIGHT, SI_VALUE, SET_TIME_RIGHT, 0 },
@@ -3177,11 +3180,22 @@ static const struct {
     [PAGE_REGIONAL] = { S_REGIONAL, items_regional, N_ITEMS(items_regional), S_NONE },
     [PAGE_ABOUT] = { S_ABOUT, NULL, 0, S_NONE },
     [PAGE_MISC] = { S_MISC, items_misc, N_ITEMS(items_misc), S_NONE },
+    [PAGE_LAUNCHER] = { S_LAUNCHER, items_launcher, N_ITEMS(items_launcher), S_NONE },
 };
+
+int ui_page_parent(int page)
+{
+    return page == PAGE_LAUNCHER ? PAGE_MISC : PAGE_TOP;
+}
+
+int ui_page_depth(int page)
+{
+    return page == PAGE_TOP ? 0 : 1 + ui_page_depth(ui_page_parent(page));
+}
 
 int ui_set_scroll(int page)
 {
-    return app.set_scroll[page == PAGE_TOP ? 0 : 1];
+    return app.set_scroll[ui_page_depth(page)];
 }
 
 int ui_set_max_scroll(int page)
@@ -3266,9 +3280,12 @@ static void highcut_row(int dx, int y)
 // A page shows the icon of its row on the top page.
 static uint32_t page_icon(int page)
 {
-    for (int i = 0; i < N_ITEMS(items_top); i++)
-        if (items_top[i].id == page)
-            return items_top[i].icon;
+    const struct { const SetItem *items; int n; } in[] = { { items_top, N_ITEMS(items_top) },
+                                                           { items_misc, N_ITEMS(items_misc) } };
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < in[k].n; i++)
+            if (in[k].items[i].kind == SI_PAGE && in[k].items[i].id == page)
+                return in[k].items[i].icon;
     return 0;
 }
 
@@ -3707,14 +3724,16 @@ static bool draw_settings(void)
     }
     if (dx > 0)
     {
-        anim = settings_page(PAGE_TOP, 0, app.set_page == PAGE_TOP);
+        // the page it was opened from (the top page, or Misc for Launcher)
+        int parent = ui_page_parent(app.set_shown);
+        anim = settings_page(parent, 0, app.set_page == parent);
         if (dx < SCREEN_W)
             push_left(dx);
     }
     if (dx < SCREEN_W)
     {
         anim |= settings_page(app.set_shown, dx,
-                              app.set_page != PAGE_TOP && !app.picking && !app.choice_open && !app.lang_open);
+                              app.set_page == app.set_shown && !app.picking && !app.choice_open && !app.lang_open);
         if (app.set_shown == app.set_page)
             dd_rising(DD_CHOICE, dx, app.choice_t);     // a setting's choices, under its row
         anim |= app.choice_t > 0 && app.choice_t < OV_TICKS;

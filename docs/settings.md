@@ -63,12 +63,13 @@ The very first start asks for the language, with the DS's own one highlighted (G
   - Regional: the language (English; German as in Germany or Switzerland, with ß and „…“ or ss and «…»; French as in France or Switzerland, with « … » ? or «…»?; Swiss German as spoken in the Aargau), the search keyboard (QWERTY, QWERTZ or AZERTY), the time (24 h or 12 h with am/pm) and the date (27.11.2026, 2026-11-27 or 11/27/2026)
   - About: name, version and edition, licence, where the code lives
   - Misc: another launcher, one tap or one button away, and the debug screen
-    - Launcher: the `.nds` to start. Tap it and choose it in the file picker (folders first, then the `.nds` files; ‹ or B go up a folder, *No launcher* takes it away).
-    - 🚀 in Settings (off by default): a 🚀 in the header of every settings page starts it.
-    - Hold START: start it (off by default): START held for a second starts it. A short press still pauses, when you let go.
-    - Starting: the music and the screens fade out, the song and its position are saved (alya-bangers plays it on from there next time), then the launcher starts.
-    - It needs [Pico Loader](https://github.com/LNH-team/pico-loader) on the card in `/_pico` (`picoLoader9.bin`, `picoLoader7.bin`). The DSpico has it, other cards that Pico Loader supports can get it. Without it, a toast says so.
-    - Only a `.nds` file, no flashcart menus like `_DS_MENU.DAT`. Together with alya-bangers as `_picoboot.nds` on the DSpico: the music player first, the games one hold of START away.
+    - Launcher ›: its own page (it slides in over Misc, ‹ or B go back)
+      - .nds file: the launcher to start. Tap it and choose it in the file picker (folders first, then the `.nds` files; ‹ or B go up a folder, *No launcher* takes it away).
+      - 🚀 in Settings (off by default): a 🚀 in the header of every settings page starts it.
+      - Hold START: start it (off by default): START held for a second starts it. A short press still pauses, when you let go.
+      - Starting: the music and the screens fade out, the song and its position are saved (alya-bangers plays it on from there next time), then the launcher starts.
+      - It needs [Pico Loader](https://github.com/LNH-team/pico-loader) on the card in `/_pico` (`picoLoader9.bin`, `picoLoader7.bin`). The DSpico has it, other cards that Pico Loader supports can get it. Without it, a toast says so.
+      - Only a `.nds` file, no flashcart menus like `_DS_MENU.DAT`. Together with alya-bangers as `_picoboot.nds` on the DSpico: the music player first, the games one hold of START away.
     - Debug screen (off by default): SELECT held for 3/4 s shows it on the top screen, held again on the bottom screen, a third time it goes away. A short press still switches between the list and the player, when you let go. On top, the bottom screen works as always, so you can watch the numbers while you use the app. On the bottom, the top screen shows as always (to measure the player's top screen: cover, record, visualizer), taps do nothing and the buttons work. Turning the setting off hides it too. In English only, in a small pixel font. The lagometer moves 15 times a second, the numbers once a second, and only what changed is drawn, so it costs little itself:
       - frame: the average time a frame takes and the longest one in the last second, how much of the ARM9's time that is (CPU). A frame has 16.7 ms (one vblank at 59.8 Hz); a longer one shows in red.
       - missed: vblanks without a frame in the last second (the screens and the keys skipped one) and since the start, how often the top and the bottom screen were drawn per second.
