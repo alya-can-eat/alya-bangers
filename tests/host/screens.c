@@ -906,6 +906,24 @@ int main(int argc, char **argv)
     tap(236, 146);
     check(app.overlay == OV_QUEUE, "queue opens");
     shot("07_queue");
+    // the song playing chosen in it: it plays on, no song change
+    {
+        run(SA_STACK_TICKS + 4);
+        int was = queue_pos();
+        uint32_t at = player_position_ms();
+        app.q_sel = was;
+        press(KEY_A);
+        check(queue_pos() == was && app.sa_kind == SA_NONE && player_state() == PLAYER_PLAYING
+              && player_position_ms() >= at, "A on the song playing: it plays on, no animation");
+        app.q_scroll = 0;
+        if (was < ROWS)
+        {
+            tap(100, 20 + was * ROW_H + 8);
+            check(queue_pos() == was && app.sa_kind == SA_NONE && player_position_ms() >= at,
+                  "a tap on it: the same");
+        }
+        app.q_sel = -1;
+    }
     // remove song 3, then drag song 2 to position 5
     tap(230, 20 + 2 * ROW_H + 8);
     check(queue_count() == 12, "x removes a song");
@@ -1842,6 +1860,24 @@ int main(int argc, char **argv)
         check(app.sleep == 0 && strcmp(app.toast, txt(S_SLEEP_OFF)) == 0, "Off: off, a toast says so");
         run(OV_TICKS + 2);
         queue_set_repeat(rep_was);
+    }
+    // the queue: one before the song playing chosen, the song change goes back; one after, forward
+    {
+        open_pos(2, 0, true, SA_NONE);
+        run(SA_STACK_TICKS + 4);
+        app.overlay = OV_QUEUE;
+        run(OV_TICKS + 2);
+        app.q_sel = 1;
+        press(KEY_A);
+        check(queue_pos() == 1 && app.sa_kind == SA_BACK, "A on one before it: back, the reverse animation");
+        run(SA_TICKS + 4);
+        app.q_sel = 2;
+        press(KEY_A);
+        check(queue_pos() == 2 && (app.sa_kind == SA_JUMP || app.sa_kind == SA_FORWARD), "A on one after it: forward");
+        run(SA_PRE_TICKS + SA_TICKS + 4);
+        app.q_sel = -1;
+        press(KEY_B);
+        run(OV_TICKS + 2);
     }
     // the artist's name in the player's top line: its albums in the browser
     {

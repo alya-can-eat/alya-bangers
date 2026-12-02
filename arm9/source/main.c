@@ -517,6 +517,22 @@ static void next_song(bool automatic);
 static void toggle_pause(void);
 static void sleep_off(void);
 
+// A song in the queue chosen (A, a tap): it plays, with the song change
+// going forward, or back for one before the one playing. The one playing
+// goes on as it is (paused: it plays on), without an animation.
+static bool open_pos(int pos, uint32_t start_ms, bool play, SongAnim anim);
+
+static void queue_choose(int i)
+{
+    if (i == queue_pos() && (player_state() == PLAYER_PLAYING || player_state() == PLAYER_PAUSED))
+    {
+        if (player_state() == PLAYER_PAUSED)
+            toggle_pause();
+        return;
+    }
+    open_pos(i, 0, true, i == queue_pos() ? SA_NONE : (i < queue_pos() ? SA_BACK : SA_JUMP));
+}
+
 // Playback went on into the armed song: the queue follows.
 static void take_next(void)
 {
@@ -2835,7 +2851,7 @@ static void tap_player(int x, int y)
                     touch_state();
                 }
                 else
-                    open_pos(i, 0, true, SA_JUMP);
+                    queue_choose(i);
             }
         }
         redraw = true;
@@ -3463,7 +3479,7 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
                 if (app.q_sel >= app.q_scroll + ROWS) app.q_scroll = app.q_sel - ROWS + 1;
             }
         }
-        if ((down & KEY_A) && n) open_pos(app.q_sel, 0, true, SA_JUMP);
+        if ((down & KEY_A) && n) queue_choose(app.q_sel);
         if ((down & KEY_X) && n && app.q_sel != queue_pos()) { queue_remove(app.q_sel); touch_state(); }
         if (down & (KEY_B | KEY_Y)) app.overlay = OV_NONE;
         return;
