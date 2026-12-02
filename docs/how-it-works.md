@@ -18,6 +18,7 @@ The rest is technical stuff, in case you're curious :-D
 - Drawing: both screens are drawn into buffers in RAM, and what changed is copied to the screens at the next vblank.
   - A whole screen takes about 14 to 22 ms on a DS Lite (debug screen), more than a frame. So it's drawn again whole only when something on it changed or an animation runs.
   - What moves by itself has its own part of the screen: scrolling text (a long title, the highlighted row), the record and the visualizer. If nothing else changed, only those parts are drawn again (the screen's drawing, cut to each; whatever lies outside is skipped before any work) and only their rows are copied to the screen.
+  - The record turning: only its five light marks move, so only the pixels on their radii are drawn again, in place (about 1'300 around the whole record, the part left of the cover a few hundred). The visualizer measures its 20 bands 15 times a second.
   - The same for what changes by itself: the progress bar and the time (on the screen that shows them), the clock (each minute). Everything is drawn whole again every 10 s, in case.
   - The ARM7 (and with it the sound hardware) has priority on main RAM, so copying whole screens can't make the sound wait.
 - Seek restarts the stream at a block boundary (0.125 s steps).

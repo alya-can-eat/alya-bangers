@@ -15,7 +15,7 @@
 #define RATE        32728
 #define FLOOR_LOG2  (22 * 8)    // quietest level shown (power, 1/8 log2 steps)
 #define TOP_LOG2    (40 * 8)    // full-scale sine
-#define FALL        10          // per frame, out of 256
+#define FALL        9           // per 1/30 s, out of 256
 
 static int16_t window[N];
 static int32_t coeff[VIZ_BANDS];    // 2 cos(w), Q14
@@ -62,7 +62,7 @@ static int log2_8(uint64_t v)
     return e * 8 + (int)frac;
 }
 
-bool viz_update(bool playing)
+bool viz_update(bool playing, int steps)
 {
     viz_init();
     static int16_t x[N];
@@ -85,7 +85,7 @@ bool viz_update(bool playing)
         if (target > levels[b])
             levels[b] = target;
         else
-            levels[b] = levels[b] > FALL ? levels[b] - FALL : 0;
+            levels[b] = levels[b] > FALL * steps ? levels[b] - FALL * steps : 0;
         up |= levels[b] > 0;
     }
     return up;

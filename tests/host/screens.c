@@ -4025,10 +4025,26 @@ int main(int argc, char **argv)
         {
             UiRect r[UI_MOVING_MAX];
             int n = ui_moving(SCREEN_TOP, r, UI_MOVING_MAX);
-            bool only_left = n >= 1 && r[0].x0 == 0 && r[0].x1 <= 64;
-            for (int i = 1; i < n; i++)
-                only_left &= r[i].x0 >= 64;        // (scrolling text elsewhere: parts of its own)
-            check(only_left, "the record's part: left of the cover");
+            int rec = -1;
+            for (int i = 0; i < n; i++)
+                if (r[i].x1 <= 64)
+                    rec = i;
+                else if (r[i].x0 < 64)
+                    rec = -2;                   // (scrolling text elsewhere: parts of its own)
+            check(rec >= 0 && r[rec].x0 == 28 && r[rec].y0 == 28 && r[rec].y1 == 149,
+                  "the record's part: left of the cover, its rows");
+            // turned a bit: only pixels on the marks' radii change
+            static uint16_t before[SCREEN_W * SCREEN_H];
+            Canvas *t = gfx_canvas(SCREEN_TOP);
+            memcpy(before, t->px, sizeof(before));
+            app.vinyl_rot = (app.vinyl_rot + 90) % 1080;
+            app.frame += 2;
+            draw_screen(SCREEN_TOP, 1, &r[rec]);
+            int changed_px = 0;
+            for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+                changed_px += t->px[i] != before[i];
+            printf("record turned: %d pixels changed\n", changed_px);
+            check(changed_px > 20 && changed_px < 400, "the record turned: only some pixels of its marks drawn");
         }
         toggle_pause();
         slide_to(false);

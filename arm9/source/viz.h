@@ -9,10 +9,10 @@
 
 // Tables (a few ms of float math): call at start, not while music plays.
 void viz_init(void);
-// Measure the bands once per drawn frame; levels fall slowly when quiet.
-// Playing, the levels of what plays now; else they fall to 0.
-// True while any bar is still up.
-bool viz_update(bool playing);
+// Measure the bands; levels fall slowly when quiet, `steps` thirtieths of a
+// second since the last time. Playing, the levels of what plays now; else they
+// fall to 0. True while any bar is still up.
+bool viz_update(bool playing, int steps);
 // 0..256
 int viz_level(int band);
 

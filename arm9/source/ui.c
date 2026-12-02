@@ -128,6 +128,7 @@ static void edge(Canvas *c, int x, int y, uint16_t *buf, int mode, int amount)
 
 // Where things move on each screen (ui_moving), from the last drawing.
 static UiRect mv[2][UI_MOVING_MAX];
+static bool mv_alone[2][UI_MOVING_MAX];     // never merged (the record's marks)
 static int mv_n[2];
 bool ui_again;
 
@@ -137,8 +138,9 @@ static void moving_clear(Screen s)
         mv_n[s] = 0;
 }
 
-// x is kept to even pixels (the background is copied two at a time).
-static void moving_add(Screen s, int x0, int y0, int x1, int y1)
+// x is kept to even pixels (the background is copied two at a time). alone:
+// a part drawn its own way (the record's marks), never one with another.
+static void moving_put(Screen s, int x0, int y0, int x1, int y1, bool alone)
 {
     x0 = x0 < 0 ? 0 : x0 & ~1;
     x1 = x1 > SCREEN_W ? SCREEN_W : (x1 + 1) & ~1;
@@ -150,6 +152,12 @@ static void moving_add(Screen s, int x0, int y0, int x1, int y1)
     for (int i = 0; i < mv_n[s]; i++)
     {
         UiRect *r = &mv[s][i];
+        if (alone || mv_alone[s][i])
+        {
+            if (alone && mv_alone[s][i] && r->x0 == x0 && r->y0 == y0 && r->x1 == x1 && r->y1 == y1)
+                return;     // there already
+            continue;
+        }
         if (x0 <= r->x1 + near && r->x0 <= x1 + near && y0 <= r->y1 + near && r->y0 <= y1 + near)
         {
             r->x0 = x0 < r->x0 ? x0 : r->x0;
@@ -160,9 +168,17 @@ static void moving_add(Screen s, int x0, int y0, int x1, int y1)
         }
     }
     if (mv_n[s] < UI_MOVING_MAX)
+    {
+        mv_alone[s][mv_n[s]] = alone;
         mv[s][mv_n[s]++] = (UiRect){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
-    else
-        moving_add(s, x0 - 2 * near, y0 - 2 * near, x1 + 2 * near, y1 + 2 * near);   // no room: with one
+    }
+    else if (!alone)
+        moving_put(s, x0 - 2 * near, y0 - 2 * near, x1 + 2 * near, y1 + 2 * near, false);   // no room: with one
+}
+
+static void moving_add(Screen s, int x0, int y0, int x1, int y1)
+{
+    moving_put(s, x0, y0, x1, y1, false);
 }
 
 int ui_moving(Screen s, UiRect *out, int max)
@@ -683,11 +699,69 @@ static HOT void vinyl_pixels(uint16_t *px, int cx, int cy, int y0, int y1, int c
     }
 }
 
+// The record's pixels on the marks' radii, the only ones that change while it
+// turns: where, the angle, which mark, a groove under it.
+typedef struct { uint8_t i, j, m, groove; uint16_t angle; } RingPx;
+static RingPx *v_ring;
+static int v_ring_n;
+
+static void vinyl_ring_make(void)
+{
+    if (v_ring || !v_dist)
+        return;
+    int8_t mark_at[VR + 1];
+    memset(mark_at, -1, sizeof(mark_at));
+    for (int m = 0; m < 5; m++)
+        mark_at[marks[m].r] = (int8_t)m;
+    int n = 0;
+    for (int k = 0; k < VD * VD; k++)
+        if (v_dist[k] <= VR && mark_at[v_dist[k]] >= 0)
+            n++;
+    v_ring = malloc((size_t)n * sizeof(RingPx));
+    if (!v_ring)
+        return;
+    for (int j = 0; j < VD; j++)
+        for (int i = 0; i < VD; i++)
+        {
+            int d = v_dist[j * VD + i];
+            if (d > VR || mark_at[d] < 0)
+                continue;
+            v_ring[v_ring_n++] = (RingPx){ (uint8_t)i, (uint8_t)j, (uint8_t)mark_at[d],
+                                           (uint8_t)(d == 52 || d == 42 || d == 32), v_angle[j * VD + i] };
+        }
+}
+
+// The record turned: only its marks again, in place (the colors as vinyl_pixels' own).
+static HOT void vinyl_marks(uint16_t *px, int cx, int cy, int x0, int y0, int x1, int y1, int rot,
+                            const RingPx *ring, int n)
+{
+    const uint16_t c_vinyl = pal[P_VINYL], c_mark = pal[P_MARK];
+    for (int k = 0; k < n; k++)
+    {
+        const RingPx *p = &ring[k];
+        int x = cx - VR + p->i, y = cy - VR + p->j;
+        if (x < x0 || x >= x1 || y < y0 || y >= y1)
+            continue;
+        uint16_t col = p->groove ? v_groove[p->angle] : c_vinyl;
+        int a = p->angle - marks[p->m].a - rot;
+        while (a < 0)
+            a += 360;
+        if (a <= marks[p->m].len)
+            col = c_mark;
+        px[y * SCREEN_W + x] = col;
+    }
+}
+
+// Where the record was last drawn whole, settled in the player (its part: rec_part).
+static int rec_cx, rec_cy, rec_clip_x1;
+static UiRect rec_part;
+
 static void draw_vinyl(int cx, int cy, int clip_x1, int rot)
 {
     vinyl_tables();
     if (!v_dist)
         return;
+    vinyl_ring_make();
     static uint32_t glare_for;
     if (glare_for != palette_version())
     {
@@ -696,6 +770,19 @@ static void draw_vinyl(int cx, int cy, int clip_x1, int rot)
     }
     vinyl_pixels(T->px, cx, cy, T->cy0, T->cy1, T->cx0, clip_x1 < T->cx1 ? clip_x1 : T->cx1, rot, v_dist, v_angle);
     T->dirty = true;
+}
+
+// The record turns in the settled player: its part, drawn its own way (ui_draw_top).
+static void record_part(void)
+{
+    if (!v_ring)
+        return;
+    int x0 = rec_cx - VR, x1 = rec_clip_x1;
+    moving_put(SCREEN_TOP, x0, rec_cy - VR, x1, rec_cy + VR + 1, true);
+    // as moving_put keeps it (even x)
+    x0 = x0 < 0 ? 0 : x0 & ~1;
+    x1 = x1 > SCREEN_W ? SCREEN_W : (x1 + 1) & ~1;
+    rec_part = (UiRect){ (int16_t)x0, (int16_t)(rec_cy - VR), (int16_t)x1, (int16_t)(rec_cy + VR + 1) };
 }
 
 static void draw_viz(int p2)
@@ -1187,6 +1274,20 @@ bool ui_draw_top(void)
         debug_draw(T);
         return true;
     }
+    if (T->limited && rec_part.x1 > rec_part.x0 && T->lx0 == rec_part.x0 && T->ly0 == rec_part.y0
+        && T->lx1 == rec_part.x1 && T->ly1 == rec_part.y1)
+    {
+        // only the record turned there: its marks again, in place (nothing else moves in its part)
+        gfx_unclip(T);
+        vinyl_marks(T->px, rec_cx, rec_cy, T->cx0, T->cy0, rec_clip_x1 < T->cx1 ? rec_clip_x1 : T->cx1, T->cy1,
+                    app.vinyl_rot / 3, v_ring, v_ring_n);
+        T->dirty = true;
+        if (app.vinyl_speed > 0)
+            record_part();
+        return false;
+    }
+    if (!T->limited)
+        rec_part = (UiRect){ 0, 0, 0, 0 };     // drawn whole: it says again if the record turns
     gfx_unclip(T);
     int sy;
     bool sheet = sheet_on_top(&sy);
@@ -1220,9 +1321,17 @@ static bool ui_draw_top_screen(void)
     int cover_x = 8 + 56 * p1 / 256;
     int text_alpha = 256;
 
+    // the visualizer measures every other 1/30 s (15 times a second is enough for bars)
+    static bool falling;
+    static uint32_t viz_frame;
+    if ((SA_PLAYER(app.sa_kind) || p2 > 0) && app.frame / 2 != viz_frame / 2)
+    {
+        int steps = app.frame - viz_frame > 30 ? 30 : (int)(app.frame - viz_frame);
+        falling = viz_update(playing, steps);
+        viz_frame = app.frame;
+    }
     if (SA_PLAYER(app.sa_kind) && p2 >= 256)
     {
-        viz_update(playing);
         draw_viz(256);
         draw_song_change(t);
         return true;
@@ -1230,19 +1339,23 @@ static bool ui_draw_top_screen(void)
     if (p2 > 0)
     {
         // paused or stopped: the bars fall back down
-        static bool falling;
-        if (!ui_again)
-            falling = viz_update(playing);
         draw_viz(p2);
         // rolls out (turning with the distance) when the player slides in
         int travel = 40 * (256 - p2) / 256;
-        draw_vinyl(cover_x + 24 + travel, 88, cover_x, app.vinyl_rot / 3 + travel * 955 / 1000);
-        if (playing || app.vinyl_speed > 0 || falling)
+        int vcx = cover_x + 24 + travel;
+        draw_vinyl(vcx, 88, cover_x, app.vinyl_rot / 3 + travel * 955 / 1000);
+        if (p2 < 256 && (playing || app.vinyl_speed > 0 || falling))
+            anim = true;
+        else if (p2 >= 256)
         {
-            if (p2 >= 256)
-                moving_add(SCREEN_TOP, 0, 88 - VR, cover_x, 88 + VR + 1);  // only they move: their part
-            else
-                anim = true;
+            // only they move: the bars their part; the record turning, its marks in place
+            if (playing || falling)
+                moving_add(SCREEN_TOP, 0, 28, 24, 28 + VIZ_BANDS * 6);
+            rec_cx = vcx;
+            rec_cy = 88;
+            rec_clip_x1 = cover_x;
+            if (app.vinyl_speed > 0)
+                record_part();
         }
     }
     if (SA_STACK(app.sa_kind) && p == 0)
