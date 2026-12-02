@@ -1112,10 +1112,53 @@ static void toggle_add_mode(void)
     redraw = true;
 }
 
+// Pico Launcher Enhanced keeps a brightness of its own ("backlightLevel",
+// 0..3, in its settings.json) and sets it when it starts, so going back to it
+// would undo the one set here. If it has one (the brightness is set there),
+// the one set here goes there too: that one digit, overwritten in place;
+// nothing else of the file changes, and without it nothing is written.
+static const char *launcher_settings = "/_pico/settings.json";
+static bool launcher_bl_pending;
+
+static void launcher_brightness_save(void)
+{
+    launcher_bl_pending = false;
+    FILE *f = fopen(launcher_settings, "r+b");
+    if (!f)
+        return;
+    char *s = NULL;
+    long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (size > 0 && size <= 65536 && (s = malloc((size_t)size + 1)) != NULL && fseek(f, 0, SEEK_SET) == 0
+        && fread(s, 1, (size_t)size, f) == (size_t)size)
+    {
+        s[size] = 0;
+        static const char key[] = "\"backlightLevel\"";
+        char *p = strstr(s, key);
+        if (p)
+        {
+            p += sizeof(key) - 1;
+            while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+                p++;
+            if (*p++ == ':')
+            {
+                while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+                    p++;
+                char want = (char)('0' + (app.set.brightness - 2));
+                if (*p >= '0' && *p <= '3' && !(p[1] >= '0' && p[1] <= '9') && *p != want
+                    && fseek(f, (long)(p - s), SEEK_SET) == 0)
+                    fputc(want, f);
+            }
+        }
+    }
+    free(s);
+    fclose(f);
+}
+
 static void cycle_brightness(void)
 {
     app.set.brightness = app.set.brightness >= 5 ? 2 : app.set.brightness + 1;
     systemSetBacklightLevel(app.set.brightness);
+    launcher_bl_pending = true;     // to the launcher's too, with the next save
     touch_state();
 }
 
@@ -3517,6 +3560,8 @@ static void save_now(void)
     r.pos_ms = player_position_ms();
     r.album_queue = app.album_queue;
     state_save(&app.set, &app.theme, &r);
+    if (launcher_bl_pending)
+        launcher_brightness_save();
     last_save = ticks;
     save_at = 0;
 }
