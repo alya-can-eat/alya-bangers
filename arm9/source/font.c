@@ -196,7 +196,7 @@ static HOT void draw_glyph(Canvas *cv, int x, int y, int clip_x0, int clip_x1, c
 {
     if (clip_x0 < cv->cx0) clip_x0 = cv->cx0;
     if (clip_x1 > cv->cx1) clip_x1 = cv->cx1;
-    if (x >= clip_x1 || x + g->width * scale <= clip_x0)
+    if (x >= clip_x1 || x + g->width * scale <= clip_x0 || y >= cv->cy1 || y + FONT_HEIGHT * scale <= cv->cy0)
         return;
     int bytes = g->width / 8;
     for (int row = 0; row < FONT_HEIGHT; row++)
@@ -232,6 +232,8 @@ int font_draw_ex(Canvas *cv, int x, int y, int clip_x0, int clip_x1, const char 
     bool j = jp < 0 ? font_has_kana(s) : jp;
     int pen = x;
     uint32_t c;
+    // cut away (or only measured): just the width
+    bool seen = y < cv->cy1 && y + FONT_HEIGHT * scale > cv->cy0;
     while ((c = utf8_next(&s)) != 0)
     {
         if (c < 0x20)
@@ -239,10 +241,11 @@ int font_draw_ex(Canvas *cv, int x, int y, int clip_x0, int clip_x1, const char 
         Glyph g = get_glyph(c, j);
         if (g.combining)
         {
-            draw_glyph(cv, pen + g.xoff * scale, y, clip_x0, clip_x1, &g, color, scale);
+            if (seen)
+                draw_glyph(cv, pen + g.xoff * scale, y, clip_x0, clip_x1, &g, color, scale);
             continue;
         }
-        if (pen >= clip_x1)
+        if (!seen || pen >= clip_x1)
         {
             pen += g.width * scale;     // keep counting the width
             continue;
@@ -250,7 +253,8 @@ int font_draw_ex(Canvas *cv, int x, int y, int clip_x0, int clip_x1, const char 
         draw_glyph(cv, pen, y, clip_x0, clip_x1, &g, color, scale);
         pen += g.width * scale;
     }
-    cv->dirty = true;
+    if (seen)
+        cv->dirty = true;
     return pen - x;
 }
 

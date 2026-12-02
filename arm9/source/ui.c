@@ -148,7 +148,7 @@ bool ui_moving(Screen s, int *y0, int *y1)
 static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col,
                     int n, uint32_t t, bool center)
 {
-    if (w <= 0)
+    if (w <= 0 || !gfx_rows_seen(c, y, y + ROW_H))
         return false;
     char all[600];
     all[0] = 0;
@@ -443,6 +443,8 @@ static void clock_text(const struct tm *t, char *buf, int size)
 
 static void header(void)
 {
+    if (!gfx_rows_seen(T, 0, 16))
+        return;
     gfx_fill(T, 0, 0, SCREEN_W, 16, C_PANEL);
     time_t now = time(NULL);
     struct tm tmv;
@@ -1386,8 +1388,8 @@ static bool draw_list(int oy)
             i = k >= app.pl_drag_from ? k + 1 : k;
         }
         bool sel = i == app.sel && i < app.n_items && !dragging;
-        if (i >= app.n_items)
-            continue;
+        if (i >= app.n_items || !gfx_rows_seen(B, y, y + ROW_H))
+            continue;               // (only some rows drawn again: the others stay)
         const Item *it = &app.items[i];
         char label[256], meta[16];
         ui_item_label(it, label, sizeof(label));
@@ -1617,12 +1619,20 @@ static void play_button(int cy)
             pride_cached = flag;
         }
         for (int y = 0; y < 49; y++)
+        {
+            int yy = cy - 24 + y;
+            if (yy < B->cy0 || yy >= B->cy1)
+                continue;
+            uint16_t *row = B->px + yy * SCREEN_W;
             for (int x = 0; x < 49; x++)
             {
                 uint16_t p = pride_px[y * 49 + x];
-                if (p)
-                    gfx_fill(B, 128 - 24 + x, cy - 24 + y, 1, 1, pressed ? gfx_mix(p, COLOR(31, 31, 31) | 0x8000, 90) : p);
+                int xx = 128 - 24 + x;
+                if (p && xx >= B->cx0 && xx < B->cx1)
+                    row[xx] = pressed ? gfx_mix(p, COLOR(31, 31, 31) | 0x8000, 90) : p;
             }
+        }
+        B->dirty = true;
     }
     else
         gfx_disc(B, 128, cy, 24, pressed ? gfx_mix(C_ACC, C_TEXT, 160) : C_ACC);
@@ -2605,7 +2615,8 @@ static bool filter_menu_moving(int oy)
 static bool draw_panel(int oy)
 {
     gfx_clip(B, 0, oy, SCREEN_W, SCREEN_H);
-    draw_tabs(oy);
+    if (gfx_rows_seen(B, oy, oy + TAB_H))
+        draw_tabs(oy);
     bool anim = false;
     if (oy < SCREEN_H - TAB_H)
     {
@@ -2717,25 +2728,11 @@ int ui_player_artist_at(int x, int y)
     return -1;
 }
 
-static bool draw_player_area(void)
+// The player's progress bar at y, the time and the time left (or the length).
+static void player_progress(int y)
 {
-    gfx_fill(B, 0, 0, SCREEN_W, PANEL_DOWN, C_BG);
-    bool anim = false;
-    uint32_t cur = app_current_track();
-    SongText st;
-    song_text(cur, &st);
-    if (player_path() != NULL)
-    {
-        const char *segs[3] = { st.artist, st.artist[0] ? " – " : "", st.title };
-        const uint16_t cols[3] = { C_ACC, C_DIM, C_TEXT };
-        anim |= marquee(B, 8, 8, 240, segs, cols, 3, app.frame, true);
-    }
-    else
-        centered(B, 8, txt(S_NOTHING_PLAYING), C_DIM);
-
     uint32_t dur = player_duration_ms();
     uint32_t pos = app.seek_drag ? app.seek_preview_ms : player_position_smooth_ms();
-    int y = 40;
     gfx_fill(B, 16, y, 224, 4, C_LINE);
     int kx = 16 + (dur ? (int)((uint64_t)224 * pos / dur) : 0);
     gfx_fill(B, 16, y, kx - 16, 4, C_ACC);
@@ -2746,8 +2743,11 @@ static bool draw_player_area(void)
     text(B, 16, y + 12, s, C_TEXT);
     right_time(s, sizeof(s), pos, dur);
     text_r(B, 240, y + 12, s, C_DIM);
+}
 
-    int cy = 100;
+// Shuffle, back, play, next, repeat around row cy.
+static void player_controls(int cy)
+{
     int sh = queue_shuffle_shown();
     lit_box(28, cy + 1, 32, 30, BTN_SHUFFLE);
     icon(B, 20, cy - 8, sh == SHUFFLE_ALBUMS ? ICON_SHUFFLE_ALBUMS : 0x1F500, sh ? C_ACC : C_DIM);
@@ -2763,7 +2763,11 @@ static bool draw_player_area(void)
     int rep = queue_repeat();
     lit_box(228, cy + 1, 32, 30, BTN_REPEAT);
     icon(B, 220, cy - 8, rep == REPEAT_ONE ? 0x1F502 : 0x1F501, rep ? C_ACC : C_DIM);
+}
 
+// Info, equalizer, the arrow up, sleep timer, Hold, queue.
+static void player_buttons(void)
+{
     lit_box(20, 148, 28, 24, BTN_INFO);
     icon(B, 12, 140, 0x24D8, C_TEXT);
     lit_box(48, 148, 28, 24, BTN_EQ);
@@ -2778,6 +2782,29 @@ static bool draw_player_area(void)
     lit_box(236, 148, 28, 24, BTN_QUEUE);
     icon(B, 228, 140, 0x2630, C_TEXT);
     pill(128, 140, 0x2B9D, lit(BTN_UP));
+}
+
+static bool draw_player_area(void)
+{
+    gfx_fill(B, 0, 0, SCREEN_W, PANEL_DOWN, C_BG);
+    bool anim = false;
+    if (player_path() != NULL)
+    {
+        SongText st;
+        song_text(app_current_track(), &st);
+        const char *segs[3] = { st.artist, st.artist[0] ? " – " : "", st.title };
+        const uint16_t cols[3] = { C_ACC, C_DIM, C_TEXT };
+        anim |= marquee(B, 8, 8, 240, segs, cols, 3, app.frame, true);
+    }
+    else
+        centered(B, 8, txt(S_NOTHING_PLAYING), C_DIM);
+    // each part only if its rows show (only some rows drawn again: the rest stays)
+    if (gfx_rows_seen(B, 32, 68))
+        player_progress(40);
+    if (gfx_rows_seen(B, 74, 126))
+        player_controls(100);
+    if (gfx_rows_seen(B, 134, 172))
+        player_buttons();
     return anim;
 }
 

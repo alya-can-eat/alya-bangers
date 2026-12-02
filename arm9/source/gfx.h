@@ -51,6 +51,12 @@ void gfx_unclip(Canvas *c);
 // Whatever writes pixels itself keeps to cy0..cy1.
 void gfx_limit_rows(Canvas *c, int y0, int y1);
 void gfx_unlimit(Canvas *c);
+// Would something on rows y0..y1 - 1 show (they meet the clip)? Drawing that
+// is cut away anyway can be skipped, with what it takes to work it out.
+static inline bool gfx_rows_seen(const Canvas *c, int y0, int y1)
+{
+    return y1 > c->cy0 && y0 < c->cy1;
+}
 
 void gfx_fill(Canvas *c, int x, int y, int w, int h, uint16_t color);
 void gfx_rect(Canvas *c, int x, int y, int w, int h, uint16_t color);   // 1 px outline
