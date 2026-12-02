@@ -211,6 +211,7 @@ typedef struct {
 #define ICON_HOLD_ON  0xE008        // the player's Hold: a lock, L R in it (builtin_font.c)
 #define ICON_HOLD_OFF 0xE009        // the same, open
 #define ICON_SLEEP    0xE00A        // the sleep timer: a crescent
+#define ICON_SHUFFLE_ALBUMS 0xE00B  // 🔀 with a record in it: shuffle by album
 #define ICON_LAUNCH   0x1F680       // 🚀 the launcher (Misc, the settings' header)
 #define LAUNCH_X      208           // 🚀 in the settings' header (left of ×)
 #define ICON_KEYBOARD 0x1F5AE       // 🖮

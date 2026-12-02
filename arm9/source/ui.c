@@ -318,7 +318,8 @@ static void item_meta(const Item *it, char *buf, int size)
         mmss(buf, size, lib_track(it->id)->duration_ms);
         break;
     case ITEM_PLAYLISTS:
-        snprintf(buf, size, "%d", pl_count() + smart_count());
+        if (pl_count())
+            snprintf(buf, size, "%d", pl_count());      // mine (the smart ones don't count)
         break;
     case ITEM_PLAYLIST:
         snprintf(buf, size, "%d", pl_size((int)it->id));
@@ -403,18 +404,6 @@ static void clock_text(const struct tm *t, char *buf, int size)
     }
     else
         snprintf(buf, size, "%02d:%02d", t->tm_hour, t->tm_min);
-}
-
-// A record 7 px across with its hole: shuffle by album.
-static void small_disc(Canvas *c, int cx, int cy, uint16_t col)
-{
-    for (int y = -3; y <= 3; y++)
-        for (int x = -3; x <= 3; x++)
-        {
-            int d = x * x + y * y;
-            if (d <= 10 && d > 0)
-                gfx_fill(c, cx + x, cy + y, 1, 1, col);
-        }
 }
 
 static void header(void)
@@ -509,9 +498,8 @@ static bool top_text_column(int x0, const SongText *st, uint32_t t, int alpha)
     font_draw_ex(T, x0, 84, x0, x0 + w, st->extra, C_DIM, -1, 1);
     font_set_alpha(256);
     // shuffle and repeat, since the controls are hidden while browsing
-    icon(T, x0, 136, 0x1F500, queue_shuffle() ? C_ACC : C_FAINT);
-    if (queue_shuffle_mode() == SHUFFLE_ALBUMS)
-        small_disc(T, x0 + 8, 156, C_ACC);
+    icon(T, x0, 136, queue_shuffle_mode() == SHUFFLE_ALBUMS ? ICON_SHUFFLE_ALBUMS : 0x1F500,
+         queue_shuffle() ? C_ACC : C_FAINT);
     icon(T, x0 + 20, 136, queue_repeat() == REPEAT_ONE ? 0x1F502 : 0x1F501,
          queue_repeat() != REPEAT_OFF ? C_ACC : C_FAINT);
     return anim;
@@ -2714,11 +2702,7 @@ static bool draw_player_area(void)
     int cy = 100;
     int sh = queue_shuffle_mode();
     lit_box(28, cy + 1, 32, 30, BTN_SHUFFLE);
-    icon(B, 20, cy - 8, 0x1F500, sh ? C_ACC : C_DIM);
-    if (sh == SHUFFLE_SONGS)
-        gfx_fill(B, 26, cy + 10, 4, 2, C_ACC);      // on: a bar under it
-    else if (sh == SHUFFLE_ALBUMS)
-        small_disc(B, 28, cy + 12, C_ACC);          // by album: a record under it
+    icon(B, 20, cy - 8, sh == SHUFFLE_ALBUMS ? ICON_SHUFFLE_ALBUMS : 0x1F500, sh ? C_ACC : C_DIM);
     // nothing before the first song or after the last: faint
     bool prev = app_can_prev(), next = app_can_next();
     if (prev)
