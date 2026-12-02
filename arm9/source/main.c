@@ -18,12 +18,14 @@
 
 #include "app.h"
 #include "boot.h"
+#include "debug.h"
 #include "default_cover.h"
 #include "eq.h"
 #include "eqprof.h"
 #include "font.h"
 #include "ipc.h"
 #include "keyboard.h"
+#include "perf.h"
 #include "player.h"
 #include "playlist.h"
 #include "pride.h"
@@ -39,6 +41,7 @@
 #define SAVE_EVERY      (30 * 60)
 #define LAUNCH_FADE     40      // vblanks: the music and the screens fade out, then the launcher starts
 #define HOLD_START      60      // START held this long (1 s) starts it (Settings › Misc)
+#define HOLD_SELECT     45      // SELECT held this long shows or hides the debug screen (Settings › Misc)
 
 App app;
 
@@ -2056,6 +2059,12 @@ static void set_change(int id)
             toast("%s", txt(S_PICK_LAUNCHER_FIRST));    // no use yet: which .nds
         break;
     }
+    case SET_DEBUG:
+        app.set.debug_screen ^= 1;
+        app.debug_shown = false;
+        if (app.set.debug_screen)
+            toast("%s", txt(S_DEBUG_HINT));
+        break;
     case SET_SHUFFLE_W:
         app.set.shuffle_weighted ^= 1;
         apply_weighting();
@@ -3364,10 +3373,47 @@ static void start_key(uint32_t down, uint32_t held)
     }
 }
 
+// SELECT: between the player and the list. With Settings › Misc › Debug
+// screen, held for 3/4 s it shows or hides the debug screen: a short press then
+// acts when it's let go. Returns `down` with SELECT where it acts.
+static uint32_t select_key(uint32_t down, uint32_t held)
+{
+    static bool pressed, used;
+    static uint32_t since;
+    if (!app.set.debug_screen)
+    {
+        pressed = false;
+        return down;
+    }
+    if (down & KEY_SELECT)
+    {
+        pressed = true;
+        used = false;
+        since = ticks;
+    }
+    down &= ~KEY_SELECT;
+    if (!pressed)
+        return down;
+    if (!(held & KEY_SELECT))
+    {
+        pressed = false;
+        if (!used)
+            down |= KEY_SELECT;
+    }
+    else if (!used && ticks - since >= HOLD_SELECT)
+    {
+        used = true;
+        app.debug_shown = !app.debug_shown;
+        redraw = true;
+    }
+    return down;
+}
+
 static uint32_t vert_since;
 
 static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
 {
+    down = select_key(down, held);
     if ((down & KEY_L) && app_can_prev()) { previous_song(); if (app.player_mode) flash(BTN_PREV); }
     if ((down & KEY_R) && app_can_next()) { next_song(false); flash(app.player_mode ? BTN_PNEXT : BTN_NEXT); }
     start_key(down, held);
@@ -3994,6 +4040,7 @@ static void battery_look(void)
     {
         batt_looked = ticks ? ticks : 1;
         u32 lvl = getBatteryLevel();
+        app.batt_level = (uint8_t)(lvl & (BATTERY_LEVEL_MASK | BATTERY_CHARGER_CONNECTED));
         bool low = !(lvl & BATTERY_CHARGER_CONNECTED) && (lvl & BATTERY_LEVEL_MASK) <= BATTERY_LEVEL_DS_LOW;
         if (low != app.batt_low)
         {
@@ -4018,7 +4065,17 @@ static void battery_look(void)
     }
 }
 
+static void app_tick_all(void);
+
+// A frame's work, measured for the debug screen.
 static void app_tick(void)
+{
+    uint32_t t0 = perf_ticks();
+    app_tick_all();
+    perf_frame(vblank_count, perf_ticks() - t0, player_ring_ready());
+}
+
+static void app_tick_all(void)
 {
     uint32_t now = vblank_count;
     uint32_t elapsed = now - last_vblank ? now - last_vblank : 1;
@@ -4358,15 +4415,23 @@ static void app_tick(void)
         redraw = false;
     }
     bool need_top = dirty_top || anim_top, need_bottom = dirty_bottom || anim_bottom;
+    static uint32_t debug_drawn;
+    if (app.debug_shown)
+        need_top = now - debug_drawn >= DEBUG_EVERY;    // it changes little from frame to frame
     if (need_top && (top_turn || !need_bottom))
     {
+        uint32_t t0 = perf_ticks();
         anim_top = ui_draw_top();
+        perf_add(PERF_TOP, perf_ticks() - t0);
+        debug_drawn = now;
         dirty_top = false;
         top_turn = false;
     }
     else if (need_bottom)
     {
+        uint32_t t0 = perf_ticks();
         anim_bottom = ui_draw_bottom();
+        perf_add(PERF_BOTTOM, perf_ticks() - t0);
         dirty_bottom = false;
         top_turn = true;
     }
@@ -4404,7 +4469,11 @@ int main(int argc, char **argv)
     {
         swiWaitForVBlank();
         if (!lid_closed)
+        {
+            uint32_t t0 = perf_ticks();
             gfx_present();
+            perf_add(PERF_COPY, perf_ticks() - t0);
+        }
         app_tick();
     }
 }

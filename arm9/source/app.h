@@ -187,7 +187,7 @@ int ui_set_scroll(int page);        // a settings page scrolled: pixels
 int ui_set_max_scroll(int page);
 enum { SET_SCROLL_ALL, SET_CASE, SET_PAUSE_LID, SET_RG, SET_TIME_RIGHT, SET_COVER_BG,
        SET_SHUFFLE_W, SET_LANG, SET_KEYBOARD, SET_AUTOPLAY, SET_HIGHCUT, SET_DITHER, SET_CLOCK, SET_DATE,
-       SET_BATT, SET_MUSIC_DIR, SET_LAUNCHER, SET_LAUNCH_BUTTON, SET_LAUNCH_HOLD };
+       SET_BATT, SET_MUSIC_DIR, SET_LAUNCHER, SET_LAUNCH_BUTTON, SET_LAUNCH_HOLD, SET_DEBUG };
 // switch, value (tap: the next one), › another page, a slider (a taller row)
 enum { SI_TOGGLE, SI_VALUE, SI_PAGE, SI_SLIDER };
 #define SET_SLIDER_H 64
@@ -273,6 +273,7 @@ typedef struct {
     int pl_scroll;              // "Add to playlist": first row shown
     int pl_drag_from, pl_drag_to;   // a playlist's song held and moved: list rows, -1: none
     bool batt_low;              // the battery is low (and no charger)
+    uint8_t batt_level;         // what the DS says: the level (0..15), 0x80 charging
     char eq_name[EQP_NAME];     // a new profile's name, being typed
 
     // stylus drags
@@ -332,6 +333,7 @@ typedef struct {
     int choice_back_sel;        // the row highlighted before
     bool dd_bar_drag;           // a dropdown's scroll bar under the stylus
     bool lang_open;             // Settings › Regional › Language: the first start's page of languages
+    bool debug_shown;           // the debug screen is on the top screen (Settings › Misc, hold SELECT)
     int lang_t;                 // it slides in: 0 .. TAB_TICKS
     int lang_back_sel;          // the row highlighted before
     int sleep;                  // the sleep timer: 0 off, a choice (1.. minutes, SLEEP_SONG)

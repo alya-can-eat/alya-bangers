@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "app.h"
+#include "debug.h"
 #include "default_cover.h"
 #include "eq.h"
 #include "eqprof.h"
@@ -1120,6 +1121,11 @@ static bool ui_draw_top_screen(void);
 bool ui_draw_top(void)
 {
     T = gfx_canvas(SCREEN_TOP);
+    if (app.debug_shown)
+    {
+        debug_draw(T);
+        return true;
+    }
     gfx_unclip(T);
     int sy;
     bool sheet = sheet_on_top(&sy);
@@ -3112,6 +3118,7 @@ static const SetItem items_misc[] = {
     { S_LAUNCHER, SI_VALUE, SET_LAUNCHER, ICON_LAUNCH },
     { S_LAUNCH_BUTTON, SI_TOGGLE, SET_LAUNCH_BUTTON, 0 },
     { S_LAUNCH_HOLD, SI_TOGGLE, SET_LAUNCH_HOLD, 0 },
+    { S_DEBUG_SCREEN, SI_TOGGLE, SET_DEBUG, 0 },
 };
 static const SetItem items_player[] = {
     { S_TIME_RIGHT, SI_VALUE, SET_TIME_RIGHT, 0 },
@@ -3248,6 +3255,7 @@ static bool set_on(int id)
     case SET_BATT: return !app.set.batt_sound_off;
     case SET_LAUNCH_BUTTON: return app.set.launch_button;
     case SET_LAUNCH_HOLD: return app.set.launch_hold;
+    case SET_DEBUG: return app.set.debug_screen;
     case SET_DITHER: return app.set.dither;
     default: return false;
     }

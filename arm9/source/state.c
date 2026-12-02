@@ -194,6 +194,7 @@ bool state_load(Settings *s, Theme *t, Resume *r)
         s->date_fmt = DATE_DMY;
     s->clock_12h = s->clock_12h != 0;
     s->play_at_start = s->play_at_start != 0;
+    s->debug_screen = s->debug_screen != 0;
     h.path[sizeof(h.path) - 1] = 0;
     memcpy(r->path, h.path, sizeof(r->path));
     r->pos_ms = h.pos_ms;

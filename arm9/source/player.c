@@ -31,6 +31,7 @@
 
 #include "eq.h"
 #include "ipc.h"
+#include "perf.h"
 #include "player.h"
 #include "i18n.h"
 
@@ -172,13 +173,17 @@ static void hw_stop(void)
 // Up to `bytes` from offset `off` of a song's file; how many came.
 static size_t song_read(Song *s, long off, void *dst, size_t bytes)
 {
-    if (off != s->file_pos && fseek(s->f, off, SEEK_SET) != 0)
+    uint32_t t0 = perf_ticks();
+    bool seek = off != s->file_pos;
+    if (seek && fseek(s->f, off, SEEK_SET) != 0)
     {
         s->file_pos = -1;
+        perf_read(bytes, 0, perf_ticks() - t0, true);
         return 0;
     }
     size_t got = fread(dst, 1, bytes, s->f);
     s->file_pos = off + (long)got;
+    perf_read(bytes, got, perf_ticks() - t0, seek);
     return got;
 }
 
@@ -241,6 +246,7 @@ static int frames_left(const Song *s, int64_t f, int n)
 // ended) the next one, then silence.
 static void load_block(uint32_t rel)
 {
+    uint32_t t0 = perf_ticks();
     int slot = rel % RING_BLOCKS;
     int16_t *l = ring_l + slot * BLOCK_FRAMES;
     int16_t *r = ring_r + slot * BLOCK_FRAMES;
@@ -280,11 +286,13 @@ static void load_block(uint32_t rel)
     // The sound hardware reads main RAM, not the ARM9 cache.
     DC_FlushRange(l, BLOCK_BYTES);
     DC_FlushRange(r, BLOCK_BYTES);
+    perf_block(perf_ticks() - t0);
 }
 
 // Equalize n frames of a loaded block, both channels (mono: the left, copied).
 static void eq_part(uint32_t rel, uint32_t off, int n)
 {
+    uint32_t t0 = perf_ticks();
     int slot = rel % RING_BLOCKS;
     int16_t *l = ring_l + slot * BLOCK_FRAMES + off;
     int16_t *r = ring_r + slot * BLOCK_FRAMES + off;
@@ -301,6 +309,7 @@ static void eq_part(uint32_t rel, uint32_t off, int n)
         eq_run(&eq_st, r, n, 1);
     DC_FlushRange(l, n * 2);
     DC_FlushRange(r, n * 2);
+    perf_add(PERF_EQ, perf_ticks() - t0);
 }
 
 // Keep the equalizer ahead of playback, over what's loaded. The block playing
@@ -464,6 +473,7 @@ static uint32_t ms_to_block(uint32_t ms)
 
 bool player_open(const char *path, uint32_t start_ms, bool play, char *err, int err_size)
 {
+    uint32_t t0 = perf_ticks();
     close_file();
     if (!song_open(&cur, path, err, err_size))
     {
@@ -485,6 +495,7 @@ bool player_open(const char *path, uint32_t start_ms, bool play, char *err, int 
         paused_frame = 0;
         state = PLAYER_PAUSED;
     }
+    perf_open(perf_ticks() - t0);
     return true;
 }
 
@@ -501,7 +512,10 @@ int player_set_next(const char *path)
     if (path == NULL || state == PLAYER_IDLE)
         return PLAYER_NEXT_NONE;
     char err[64];
-    if (!song_open(&nxt, path, err, sizeof(err)))
+    uint32_t t0 = perf_ticks();
+    bool ok = song_open(&nxt, path, err, sizeof(err));
+    perf_open(perf_ticks() - t0);
+    if (!ok)
         return PLAYER_NEXT_NONE;
     if (nxt.hdr.sound_clock_hz != cur.hdr.sound_clock_hz || nxt.hdr.timer_divider != cur.hdr.timer_divider)
     {
@@ -526,6 +540,7 @@ void player_take_next(void)
 {
     if (!nxt_in)
         return;
+    uint32_t t0 = perf_ticks();
     int16_t *free_stage = cur.stage;
     song_close(&cur);
     cur = nxt;
@@ -536,6 +551,7 @@ void player_take_next(void)
     nxt_in = false;
     read_extras();
     underruns = 0;
+    perf_open(perf_ticks() - t0);
 }
 
 void player_service(void)
@@ -558,6 +574,7 @@ void player_service(void)
         // that wasn't refilled. Skip ahead to the present, starting with the
         // slot being played, so the rest of it is already right again.
         underruns++;
+        perf.dropouts++;
         loaded = p;
     }
     // Playback comes first, but the reading is spread out: while at least
@@ -845,6 +862,24 @@ void player_chime(void)
     c.timer_divider = 512;
     c.volume = 127;
     send_cmd(&c);
+}
+
+int player_ring_ready(void)
+{
+    if (state != PLAYER_PLAYING)
+        return -1;
+    int n = (int)(loaded - played);
+    return n < 0 ? 0 : n;
+}
+
+int player_ring_blocks(void)
+{
+    return RING_BLOCKS;
+}
+
+int player_next_state(void)
+{
+    return nxt_in ? 2 : (nxt.f ? 1 : 0);
 }
 
 uint32_t player_underruns(void)

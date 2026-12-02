@@ -48,6 +48,7 @@ make screens-run CARD=/tmp/testcard/card/music   # clicks through the UI, checks
 - The converter's own tests: `cd alya-bangers-dsconv && nix develop -c pytest` (the window's tests run offscreen).
 - The tests need a gcc that can build 32-bit programs (`-m32`), e.g. `nix-shell -p gcc_multi`.
 - The screen test also draws screens in German, French and Swiss German and checks that every text exists in every language and fits its place, and that German and French as in Germany and France write ß, „…“, « … » and " ?" where the Swiss write ss, «…» and "?" (what doesn't fit is named with its line in `screens.c`). All texts of the interface are in `arm9/source/i18n.c`, one table per language.
+- The debug screen (`debug.c`, numbers from `perf.c`) runs in the screen test too, with the PC's times; `13z_debug_lagometer` shows the lagometer with made-up DS-like times. The real numbers only come from the DS.
 - Toasts (the short messages at the bottom) have to be readable at once: without a name in them they must fit their box (212 px), and one that would scroll even with a short name filled in ("Night bus") prints a warning. Only "Can't play …" may scroll, with the file's name and why.
 
 ### Generated stuff:

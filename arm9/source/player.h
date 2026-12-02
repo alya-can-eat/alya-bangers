@@ -73,6 +73,11 @@ const DsaTags *player_tags(void);
 // 128x128 BGR555 cover, or NULL.
 const uint16_t *player_cover(void);
 uint32_t player_underruns(void);
+// For the debug screen: blocks read ahead of the hardware (-1: not playing), of
+// how many; the next song: 0 none, 1 opened, 2 its start is in the ring.
+int player_ring_ready(void);
+int player_ring_blocks(void);
+int player_next_state(void);
 
 // The music fades in over this many vblanks (60 per second) from the next
 // start on: the volume rises from 0, slowly at first.

@@ -62,10 +62,24 @@ The very first start asks for the language, with the DS's own one highlighted (G
     - The play/pause symbol: on the accent colour it's cut out of it, in the background colour. If your background is too close to your accent for that, it takes the text colour (or black or white). On a flag it's white with a dark edge, so it shows on every stripe.
   - Regional: the language (English; German as in Germany or Switzerland, with ß and „…“ or ss and «…»; French as in France or Switzerland, with « … » ? or «…»?; Swiss German as spoken in the Aargau), the search keyboard (QWERTY, QWERTZ or AZERTY), the time (24 h or 12 h with am/pm) and the date (27.11.2026, 2026-11-27 or 11/27/2026)
   - About: name, version and edition, licence, where the code lives
-  - Misc: another launcher, one tap or one button away
+  - Misc: another launcher, one tap or one button away, and the debug screen
     - Launcher: the `.nds` to start. Tap it and choose it in the file picker (folders first, then the `.nds` files; ‹ or B go up a folder, *No launcher* takes it away).
     - 🚀 in Settings (off by default): a 🚀 in the header of every settings page starts it.
     - Hold START: start it (off by default): START held for a second starts it. A short press still pauses, when you let go.
     - Starting: the music and the screens fade out, the song and its position are saved (alya-bangers plays it on from there next time), then the launcher starts.
     - It needs [Pico Loader](https://github.com/LNH-team/pico-loader) on the card in `/_pico` (`picoLoader9.bin`, `picoLoader7.bin`). The DSpico has it, other cards that Pico Loader supports can get it. Without it, a toast says so.
     - Only a `.nds` file, no flashcart menus like `_DS_MENU.DAT`. Together with alya-bangers as `_picoboot.nds` on the DSpico: the music player first, the games one hold of START away.
+    - Debug screen (off by default): SELECT held for 3/4 s shows it on the top screen, held again hides it. A short press still switches between the list and the player, when you let go. The bottom screen works as always below it, so you can watch the numbers while you use the app. Turning the setting off hides it too. In English only, in a small pixel font, redrawn 15 times a second:
+      - frame: the average time a frame takes and the longest one in the last second, how much of the ARM9's time that is (CPU). A frame has 16.7 ms (one vblank at 59.8 Hz); a longer one shows in red.
+      - missed: vblanks without a frame in the last second (the screens and the keys skipped one) and since the start, how often the top and the bottom screen were drawn per second.
+      - the lagometer: the last 240 frames (4 s), oldest on the left, each a bar of its parts (2 px per ms). The dashed line is 16.7 ms, a red mark on top a frame that came late.
+      - the parts, with their colours in the lagometer and their average per frame: SD (reading the songs), EQ (the equalizer, high cut and dither), top and bottom (drawing the screens; while it shows, top is the debug screen itself), copy (the drawn screens to the display) and rest (keys, lists, the queue, saving, opening songs except their reads).
+      - card: the read speed while reading (MB/s), what was read in the last second (kB/s), reads per second.
+      - block: the time to read the last 125 ms of music into the ring and the longest so far (red above 50 ms).
+      - open: the time to open the last song (its file, header, tags and cover, the first blocks), the longest so far, reads that failed.
+      - total: read since the start, reads, seeks.
+      - ring: the blocks ready ahead of the one playing (of 8, 1 s), the lowest in the last second (red below 3), dropouts since the start (the card was too slow and a block played again).
+      - song: playing or paused, position and length, the rate, stereo or mono.
+      - next: the next song for gapless playback (none, opened, already in the ring), the equalizer, high cut and dither.
+      - queue, library: the position in the queue, shuffle and repeat, songs and albums.
+      - heap: memory used and free. power: the battery level the DS reports (0 to 15), charging, the brightness. DLDI: the card's driver.

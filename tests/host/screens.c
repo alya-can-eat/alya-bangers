@@ -3519,7 +3519,7 @@ int main(int argc, char **argv)
               "taps find the scrolled rows, not under the header");
         tap(100, SET_Y + 6 * SET_H + 10);
         run(20);
-        check(app.set_shown == PAGE_MISC && app.page_t == TAB_TICKS && ui_set_count(PAGE_MISC) == 3, "Misc in place");
+        check(app.set_shown == PAGE_MISC && app.page_t == TAB_TICKS && ui_set_count(PAGE_MISC) == 4, "Misc in place");
         check(!app.set.launch_button && !app.set.launch_hold && !app.paths.launcher[0], "no launcher, both off by default");
         shot("13m_misc");
         tap(100, SET_Y + 1 * SET_H + 10);
@@ -3719,6 +3719,127 @@ int main(int argc, char **argv)
         check(app.menu_sel == 0 && app.set_scroll[0] == 0, "Up to Playback: and back");
         press(KEY_B);
         run(20);
+
+        // the debug screen (Settings › Misc): off, SELECT slides at once
+        {
+            uint32_t all[8];
+            int n = lib_track_count() < 8 ? (int)lib_track_count() : 8;
+            for (int i = 0; i < n; i++)
+                all[i] = (uint32_t)i;
+            queue_set(all, n, 0);
+            open_pos(0, 0, true, SA_NONE);
+            run(30);
+        }
+        check(app.overlay == OV_NONE && !app.player_mode && !app.set.debug_screen && !app.debug_shown,
+              "(the list, a song playing; the debug screen off at first)");
+        press(KEY_SELECT);
+        run(SLIDE_TICKS + 4);
+        check(app.player_mode, "SELECT: to the player at once");
+        press(KEY_SELECT);
+        run(SLIDE_TICKS + 4);
+        check(!app.player_mode, "and back");
+        tap(240, BAR_Y + 14);
+        run(20);
+        for (int i = 0; i < 8; i++)
+            press(KEY_DOWN);
+        press(KEY_A);
+        run(20);
+        check(app.set_shown == PAGE_MISC && ui_set_item(PAGE_MISC, 3)->id == SET_DEBUG, "Misc: Debug screen last");
+        tap(100, SET_Y + 3 * SET_H + 10);
+        check(app.set.debug_screen && strcmp(app.toast, txt(S_DEBUG_HINT)) == 0, "turned on: a toast says how");
+        shot("13y_debug_setting");
+        press(KEY_B);
+        run(20);
+        press(KEY_B);
+        run(20);
+        check(app.overlay == OV_NONE, "(back to the list)");
+        // a short press: it slides when let go
+        sim_set_keys(KEY_SELECT, KEY_SELECT);
+        vblank_count++;
+        app_tick();
+        for (int i = 0; i < 5; i++)
+            tick(KEY_SELECT);
+        check(!app.player_mode, "SELECT down: nothing yet");
+        tick(0);
+        run(SLIDE_TICKS + 4);
+        check(app.player_mode && !app.debug_shown, "let go soon: to the player");
+        // held: the debug screen on top, the player stays below
+        sim_set_keys(KEY_SELECT, KEY_SELECT);
+        vblank_count++;
+        app_tick();
+        for (int i = 0; i < HOLD_SELECT; i++)
+            tick(KEY_SELECT);
+        check(app.debug_shown && app.player_mode, "held: the debug screen; the player stays");
+        tick(0);
+        run(130);
+        check(app.debug_shown && app.player_mode, "let go: nothing more");
+        check(perf.frames > 0 && perf.vblanks >= 60 && perf.part[PERF_TOP] > 0 && perf.sd_reads_total > 0
+              && perf.open_last > 0 && perf.block_last > 0, "it measures: frames, drawing, the card");
+        check(player_ring_ready() > 0 && player_ring_ready() <= player_ring_blocks(), "blocks ready ahead");
+        uint32_t drawn = perf.draws[0];
+        check(drawn >= 60 / DEBUG_EVERY - 2 && drawn <= 60 / DEBUG_EVERY + 2, "the page: 15 times a second");
+        shot("13z_debug_screen");
+        {
+            // the lagometer with DS-like times (a PC is too fast to show any): saved, made up, put back
+            static Perf real;
+            real = perf;
+            for (int i = 0; i < PERF_HIST; i++)
+            {
+                uint8_t *h = perf.hist[i];
+                bool block = i % 30 == 7, spike = i == 150 || i == 151;
+                h[PERF_SD] = block ? 45 : 0;
+                h[PERF_EQ] = i % 8 == 0 ? 12 : 0;
+                h[PERF_TOP] = i % 2 ? 0 : 38;
+                h[PERF_BOTTOM] = i % 2 ? 52 : 0;
+                h[PERF_COPY] = 9;
+                h[PERF_REST] = spike ? 160 : 6 + i % 5;
+                perf.hist_missed[i] = spike;
+            }
+            perf.frames = 59, perf.vblanks = 60, perf.missed = 1, perf.work = 59 * 61000, perf.work_max = 610000;
+            shot("13z_debug_lagometer");
+            perf = real;
+        }
+        // the D-pad and the stylus still work below it
+        press(KEY_A);
+        check(player_state() == PLAYER_PAUSED && app.debug_shown, "A below it: pause");
+        press(KEY_A);
+        sim_set_keys(KEY_SELECT, KEY_SELECT);
+        vblank_count++;
+        app_tick();
+        for (int i = 0; i < HOLD_SELECT; i++)
+            tick(KEY_SELECT);
+        tick(0);
+        run(10);
+        check(!app.debug_shown && app.player_mode, "held again: gone");
+        sim_set_keys(KEY_SELECT, KEY_SELECT);
+        vblank_count++;
+        app_tick();
+        for (int i = 0; i < HOLD_SELECT; i++)
+            tick(KEY_SELECT);
+        tick(0);
+        check(app.debug_shown, "and back");
+        press(KEY_SELECT);
+        run(SLIDE_TICKS + 4);
+        check(!app.player_mode && app.debug_shown, "a short press: to the list, the debug screen stays");
+        tap(240, BAR_Y + 14);
+        run(20);
+        for (int i = 0; i < 8; i++)
+            press(KEY_DOWN);
+        press(KEY_A);
+        run(20);
+        check(app.overlay == OV_SETTINGS && app.set_shown == PAGE_MISC, "(Settings › Misc)");
+        tap(100, SET_Y + 3 * SET_H + 10);
+        check(!app.set.debug_screen && !app.debug_shown, "turned off: the debug screen goes with it");
+        press(KEY_B);
+        run(20);
+        press(KEY_B);
+        run(20);
+        press(KEY_SELECT);
+        run(SLIDE_TICKS + 4);
+        check(app.player_mode, "SELECT slides at once again");
+        press(KEY_SELECT);
+        run(SLIDE_TICKS + 4);
+        player_stop();
     }
 
     if (film_on)

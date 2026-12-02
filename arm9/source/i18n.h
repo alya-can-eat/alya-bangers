@@ -72,6 +72,8 @@ typedef enum {
     S_SMART_TOP, S_SMART_MOST, S_SMART_RECENT, S_SMART_FORGOTTEN, S_SMART_NEVER, S_SMART_ALL_TIME,
     // the sleep timer: its title, a choice, minutes, the toasts
     S_SLEEP, S_SLEEP_SONG, S_MINUTES, S_SLEEP_IN, S_SLEEP_AFTER, S_SLEEP_OFF,
+    // Settings › Misc: the debug screen, the toast when it's turned on
+    S_DEBUG_SCREEN, S_DEBUG_HINT,
     S_COUNT
 } StrId;
 

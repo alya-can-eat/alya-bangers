@@ -234,6 +234,8 @@ static const char *const en[S_COUNT] = {
     [S_SLEEP_IN] = "Stops in %d min",
     [S_SLEEP_AFTER] = "Stops after this song",
     [S_SLEEP_OFF] = "Sleep timer off",
+    [S_DEBUG_SCREEN] = "Debug screen",
+    [S_DEBUG_HINT] = "Hold SELECT: debug screen",
 };
 
 // German as written in Switzerland: ss, never ß; «».
@@ -459,6 +461,8 @@ static const char *const de[S_COUNT] = {
     [S_SLEEP_IN] = "Stoppt in %d Min.",
     [S_SLEEP_AFTER] = "Stoppt nach diesem Song",
     [S_SLEEP_OFF] = "Schlaftimer aus",
+    [S_DEBUG_SCREEN] = "Debug-Ansicht",
+    [S_DEBUG_HINT] = "SELECT halten: Debug-Ansicht",
 };
 
 // French as written in Switzerland: tu, like the German du; «» without spaces
@@ -685,6 +689,8 @@ static const char *const fr[S_COUNT] = {
     [S_SLEEP_IN] = "Arrêt dans %d min",
     [S_SLEEP_AFTER] = "Arrêt après ce morceau",
     [S_SLEEP_OFF] = "Minuterie arrêtée",
+    [S_DEBUG_SCREEN] = "Écran de débogage",
+    [S_DEBUG_HINT] = "Maintenir SELECT : débogage",
 };
 
 // Swiss German, as spoken in the Aargau: Alya's translation.
@@ -915,6 +921,8 @@ static const char *const gsw[S_COUNT] = {
     [S_SLEEP_IN] = "Hört i %d Min. uf",
     [S_SLEEP_AFTER] = "Hört nach dem Lied uf",
     [S_SLEEP_OFF] = "Schloftimer us",
+    [S_DEBUG_SCREEN] = "Debug-Aasicht",
+    [S_DEBUG_HINT] = "SELECT hebbe: Debug-Aasicht",
 };
 
 // German as in Germany: ß, „“. Only what differs from the Swiss German
