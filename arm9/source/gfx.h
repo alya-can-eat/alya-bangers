@@ -30,9 +30,9 @@ typedef struct {
     uint16_t *px;   // SCREEN_W * SCREEN_H pixels
     bool dirty;
     int cx0, cy0, cx1, cy1;     // clip rectangle, x1/y1 exclusive
-    // Drawing only rows ly0..ly1 - 1 (gfx_limit_rows): every clip stays inside them.
+    // Drawing only inside lx0..lx1 - 1, ly0..ly1 - 1 (gfx_limit): every clip stays in it.
     bool limited;
-    int ly0, ly1;
+    int lx0, ly0, lx1, ly1;
     // Only rows ry0..ry1 - 1 changed (gfx_rows): gfx_present copies just these.
     bool rows_only;
     int ry0, ry1;
@@ -47,12 +47,16 @@ void gfx_rows(Canvas *c, int y0, int y1);
 
 void gfx_clip(Canvas *c, int x0, int y0, int x1, int y1);
 void gfx_unclip(Canvas *c);
-// A redraw of only some rows: the whole screen's drawing, cut to rows y0..y1 - 1.
-// Whatever writes pixels itself keeps to cy0..cy1.
-void gfx_limit_rows(Canvas *c, int y0, int y1);
+// A redraw of only a part: the whole screen's drawing, cut to x0..x1 - 1,
+// y0..y1 - 1. Whatever writes pixels itself keeps to the clip (cx0..cx1, cy0..cy1).
+void gfx_limit(Canvas *c, int x0, int y0, int x1, int y1);
 void gfx_unlimit(Canvas *c);
-// Would something on rows y0..y1 - 1 show (they meet the clip)? Drawing that
-// is cut away anyway can be skipped, with what it takes to work it out.
+// Would something there show (it meets the clip)? Drawing that is cut away
+// anyway can be skipped, with what it takes to work it out.
+static inline bool gfx_seen(const Canvas *c, int x0, int y0, int x1, int y1)
+{
+    return x1 > c->cx0 && x0 < c->cx1 && y1 > c->cy0 && y0 < c->cy1;
+}
 static inline bool gfx_rows_seen(const Canvas *c, int y0, int y1)
 {
     return y1 > c->cy0 && y0 < c->cy1;

@@ -413,9 +413,14 @@ void ui_capture_list(void);
 // (scrolling text, the record, the visualizer), so they need redrawing.
 bool ui_draw_top(void);
 bool ui_draw_bottom(void);
-// Rows y0..y1 - 1 of a screen where text scrolls (from its last drawing): if
-// nothing else changed, drawing just those rows again is enough.
-bool ui_moving(Screen s, int *y0, int *y1);
+// Where things move on a screen (scrolling text, the record, the visualizer),
+// from its last drawing: if nothing else changed, drawing just these parts
+// again is enough. Up to max of them; how many.
+typedef struct { int16_t x0, y0, x1, y1; } UiRect;
+#define UI_MOVING_MAX 4
+int ui_moving(Screen s, UiRect *out, int max);
+// Drawing the same frame again for another part: no updates (the visualizer).
+extern bool ui_again;
 
 // Text for list rows and the current song (shared by drawing and input).
 void ui_item_label(const Item *it, char *buf, int size);

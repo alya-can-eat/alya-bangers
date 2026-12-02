@@ -126,29 +126,59 @@ static void edge(Canvas *c, int x, int y, uint16_t *buf, int mode, int amount)
     }
 }
 
-// Rows of each screen where text scrolls (ui_moving), from the last drawing.
-static int mv_y0[2], mv_y1[2];
+// Where things move on each screen (ui_moving), from the last drawing.
+static UiRect mv[2][UI_MOVING_MAX];
+static int mv_n[2];
+bool ui_again;
 
 static void moving_clear(Screen s)
 {
-    mv_y0[s] = SCREEN_H;
-    mv_y1[s] = 0;
+    if (!ui_again)
+        mv_n[s] = 0;
 }
 
-bool ui_moving(Screen s, int *y0, int *y1)
+// x is kept to even pixels (the background is copied two at a time).
+static void moving_add(Screen s, int x0, int y0, int x1, int y1)
 {
-    *y0 = mv_y0[s];
-    *y1 = mv_y1[s];
-    return mv_y1[s] > mv_y0[s];
+    x0 = x0 < 0 ? 0 : x0 & ~1;
+    x1 = x1 > SCREEN_W ? SCREEN_W : (x1 + 1) & ~1;
+    y0 = y0 < 0 ? 0 : y0;
+    y1 = y1 > SCREEN_H ? SCREEN_H : y1;
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    const int near = 8;     // closer than this: one part
+    for (int i = 0; i < mv_n[s]; i++)
+    {
+        UiRect *r = &mv[s][i];
+        if (x0 <= r->x1 + near && r->x0 <= x1 + near && y0 <= r->y1 + near && r->y0 <= y1 + near)
+        {
+            r->x0 = x0 < r->x0 ? x0 : r->x0;
+            r->y0 = y0 < r->y0 ? y0 : r->y0;
+            r->x1 = x1 > r->x1 ? x1 : r->x1;
+            r->y1 = y1 > r->y1 ? y1 : r->y1;
+            return;
+        }
+    }
+    if (mv_n[s] < UI_MOVING_MAX)
+        mv[s][mv_n[s]++] = (UiRect){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
+    else
+        moving_add(s, x0 - 2 * near, y0 - 2 * near, x1 + 2 * near, y1 + 2 * near);   // no room: with one
+}
+
+int ui_moving(Screen s, UiRect *out, int max)
+{
+    int n = mv_n[s] < max ? mv_n[s] : max;
+    memcpy(out, mv[s], (size_t)n * sizeof(UiRect));
+    return n;
 }
 
 // Scrolling text made of colored pieces. Returns false even when it scrolls:
-// it moves on its own rows (ui_moving), the rest of the screen needn't be
+// it moves in its own box (ui_moving), the rest of the screen needn't be
 // drawn again for it.
 static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col,
                     int n, uint32_t t, bool center)
 {
-    if (w <= 0 || !gfx_rows_seen(c, y, y + ROW_H))
+    if (w <= 0 || !gfx_seen(c, x, y, x + w, y + ROW_H))
         return false;
     char all[600];
     all[0] = 0;
@@ -167,11 +197,7 @@ static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const 
     }
     for (int k = 0; k < 2; k++)
         if (c == gfx_canvas((Screen)k))
-        {
-            int y1 = y + (ROW_H > FONT_HEIGHT ? ROW_H : FONT_HEIGHT);
-            mv_y0[k] = y < mv_y0[k] ? y : mv_y0[k];
-            mv_y1[k] = y1 > mv_y1[k] ? y1 : mv_y1[k];
-        }
+            moving_add((Screen)k, x, y, x + w, y + (ROW_H > FONT_HEIGHT ? ROW_H : FONT_HEIGHT));
     int period = tw + GAP;
     uint32_t lap = HOLD_FRAMES + period;
     uint32_t tt = t % lap;
@@ -611,8 +637,8 @@ static void vinyl_tables(void)
 typedef struct { uint8_t r; uint16_t a, len; } Mark;
 static const Mark marks[5] = { { 52, 5, 28 }, { 37, 62, 22 }, { 47, 156, 30 }, { 32, 213, 24 }, { 42, 296, 26 } };
 
-// Draw the part of the record left of clip_x1.
-static HOT void vinyl_pixels(uint16_t *px, int cx, int cy, int y0, int y1, int clip_x1, int rot,
+// Draw the part of the record between clip_x0 and clip_x1.
+static HOT void vinyl_pixels(uint16_t *px, int cx, int cy, int y0, int y1, int clip_x0, int clip_x1, int rot,
                              const uint8_t *dist, const uint16_t *angle)
 {
     const uint16_t c_vinyl = pal[P_VINYL], c_mark = pal[P_MARK];
@@ -628,7 +654,7 @@ static HOT void vinyl_pixels(uint16_t *px, int cx, int cy, int y0, int y1, int c
         if (y < y0 || y >= y1)
             continue;
         uint16_t *line = px + y * SCREEN_W;
-        int i0 = cx - VR < 0 ? VR - cx : 0;
+        int i0 = cx - VR < clip_x0 ? clip_x0 - (cx - VR) : 0;
         int i1 = clip_x1 - (cx - VR);
         if (i1 > VD) i1 = VD;
         if (i1 > SCREEN_W - (cx - VR)) i1 = SCREEN_W - (cx - VR);
@@ -668,7 +694,7 @@ static void draw_vinyl(int cx, int cy, int clip_x1, int rot)
         vinyl_glare();              // the theme changed
         glare_for = palette_version();
     }
-    vinyl_pixels(T->px, cx, cy, T->cy0, T->cy1, clip_x1, rot, v_dist, v_angle);
+    vinyl_pixels(T->px, cx, cy, T->cy0, T->cy1, T->cx0, clip_x1 < T->cx1 ? clip_x1 : T->cx1, rot, v_dist, v_angle);
     T->dirty = true;
 }
 
@@ -1114,33 +1140,36 @@ static bool draw_background(int p2)
         return bg_job != LIB_NONE;
     }
     bool busy = bg_job != LIB_NONE;
-    // only the rows being drawn (gfx_limit_rows)
-    int r0 = T->cy0, r1 = T->cy1;
-    if (r1 <= r0)
+    // only the part being drawn (gfx_limit: even x), whole rows in one go
+    int r0 = T->cy0, r1 = T->cy1, c0 = T->cx0 & ~1, c1 = (T->cx1 + 1) & ~1;
+    if (r1 <= r0 || c1 <= c0)
         return busy;
-    const int off = r0 * SCREEN_W / 2, words = (r1 - r0) * SCREEN_W / 2;
-    uint32_t *dst = (uint32_t *)(void *)T->px + off;
-    const uint32_t *src = (const uint32_t *)(const void *)bg_cur + off;
-    if (bg_fading)
+    int k = bg_fading ? 1 + (int)(app.frame - bg_fade_from) * 3 / BG_FADE : 0;
+    if (k >= 4)
     {
-        int k = 1 + (int)(app.frame - bg_fade_from) * 3 / BG_FADE;
-        if (k >= 4)
-        {
-            bg_swap();
-            src = (const uint32_t *)(const void *)bg_cur + off;
-        }
-        else
+        bg_swap();
+        k = 0;
+    }
+    // sliding in from the browser: from the plain color, in quarters
+    int k2 = p2 >= 256 ? 4 : p2 * 4 / 256;
+    bool whole_rows = c0 == 0 && c1 == SCREEN_W;
+    int pieces = whole_rows ? 1 : r1 - r0;
+    int words = whole_rows ? (r1 - r0) * SCREEN_W / 2 : (c1 - c0) / 2;
+    for (int i = 0; i < pieces; i++)
+    {
+        int off = ((r0 + i) * SCREEN_W + c0) / 2;
+        uint32_t *dst = (uint32_t *)(void *)T->px + off;
+        const uint32_t *src = (const uint32_t *)(const void *)bg_cur + off;
+        if (k > 0)
         {
             quarters(dst, src, (const uint32_t *)(const void *)bg_new + off, 0, k, words);
             src = dst;
         }
+        if (k2 < 4)
+            quarters(dst, src, NULL, C_BG | ((uint32_t)C_BG << 16), 4 - k2, words);
+        else if (src != dst)
+            memcpy(dst, src, (size_t)words * 4);
     }
-    // sliding in from the browser: from the plain color, in quarters
-    int k2 = p2 >= 256 ? 4 : p2 * 4 / 256;
-    if (k2 < 4)
-        quarters(dst, src, NULL, C_BG | ((uint32_t)C_BG << 16), 4 - k2, words);
-    else if (src != dst)
-        memcpy(dst, src, (size_t)words * 4);
     T->dirty = true;
     return busy;
 }
@@ -1201,13 +1230,20 @@ static bool ui_draw_top_screen(void)
     if (p2 > 0)
     {
         // paused or stopped: the bars fall back down
-        bool falling = viz_update(playing);
+        static bool falling;
+        if (!ui_again)
+            falling = viz_update(playing);
         draw_viz(p2);
-        if (playing || app.vinyl_speed > 0 || falling)
-            anim = true;
         // rolls out (turning with the distance) when the player slides in
         int travel = 40 * (256 - p2) / 256;
         draw_vinyl(cover_x + 24 + travel, 88, cover_x, app.vinyl_rot / 3 + travel * 955 / 1000);
+        if (playing || app.vinyl_speed > 0 || falling)
+        {
+            if (p2 >= 256)
+                moving_add(SCREEN_TOP, 0, 88 - VR, cover_x, 88 + VR + 1);  // only they move: their part
+            else
+                anim = true;
+        }
     }
     if (SA_STACK(app.sa_kind) && p == 0)
     {

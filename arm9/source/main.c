@@ -698,6 +698,7 @@ static void update_thumb(void)
     if (dsa_read_header(f, &h, err, sizeof(err)))
         app.has_thumb = dsa_read_thumb(f, &h, app.thumb);
     fclose(f);
+    redraw = true;                  // the player's top screen shows it
 }
 
 // ------------------------------------------------------------------ list actions
@@ -3420,17 +3421,25 @@ static uint32_t select_key(uint32_t down, uint32_t held)
     return down;
 }
 
-// Draws a screen: all of it, or (partial) only rows y0..y1 - 1, where text
-// scrolls and nothing else changed. Only the rows drawn go to the screen.
-static bool draw_screen(Screen s, bool partial, int y0, int y1)
+// Draws a screen: all of it (n = 0), or only the n parts where things move
+// and nothing else changed (the screen's drawing cut to each). Only their
+// rows go to the screen.
+static bool draw_screen(Screen s, int n, const UiRect *part)
 {
     Canvas *c = gfx_canvas(s);
-    if (!partial)
+    if (n == 0)
         return s == SCREEN_TOP ? ui_draw_top() : ui_draw_bottom();
-    gfx_rows(c, y0, y1);
-    gfx_limit_rows(c, y0, y1);
-    bool anim = s == SCREEN_TOP ? ui_draw_top() : ui_draw_bottom();
-    gfx_unlimit(c);
+    for (int i = 0; i < n; i++)
+        gfx_rows(c, part[i].y0, part[i].y1);
+    bool anim = false;
+    for (int i = 0; i < n; i++)
+    {
+        ui_again = i > 0;
+        gfx_limit(c, part[i].x0, part[i].y0, part[i].x1, part[i].y1);
+        anim |= s == SCREEN_TOP ? ui_draw_top() : ui_draw_bottom();
+        gfx_unlimit(c);
+    }
+    ui_again = false;
     return anim;
 }
 
@@ -4435,18 +4444,47 @@ static void app_tick_all(void)
 
     uint32_t prev_frame = app.frame;
     app.frame = now / 2;
-    // progress bars: redraw when they move a pixel or the time a second; the clock
+    // What changes by itself, only where it is: the progress bar and the time
+    // (on the screen that shows them), the clock (the top's header, each
+    // minute); the search cursor; all of it every 10 s, in case.
     static int last_px = -1;
-    static uint32_t last_sec;
+    static uint32_t last_sec, last_min = UINT32_MAX;
+    static UiRect changed[2];
+    static bool changed_on[2];
     uint32_t pos = player_position_smooth_ms(), dur = player_duration_ms();
     int px = dur ? (int)((uint64_t)240 * pos / dur) : 0;
-    bool blink = app.tab == TAB_SEARCH && app.kb_up && app.frame / 15 != prev_frame / 15;
-    if (px != last_px || pos / 1000 != last_sec || app.frame / 30 != prev_frame / 30 || blink)
+    UiRect ch = { 0, 0, 0, 0 };
+    int ch_on = -1;
+    if (px != last_px || pos / 1000 != last_sec)
     {
         last_px = px;
         last_sec = pos / 1000;
-        redraw = true;
+        ch_on = app.player_mode ? SCREEN_BOTTOM : SCREEN_TOP;
+        ch = app.player_mode ? (UiRect){ 0, 32, SCREEN_W, 68 } : (UiRect){ 0, 156, SCREEN_W, SCREEN_H };
     }
+    uint32_t minute = (uint32_t)(time(NULL) / 60);
+    for (int k = 0; k < 2; k++)
+    {
+        UiRect c = k == ch_on ? ch : (UiRect){ 0, 0, 0, 0 };
+        if (k == SCREEN_TOP && minute != last_min)
+        {
+            last_min = minute;
+            c = c.y1 ? (UiRect){ 0, 0, SCREEN_W, SCREEN_H } : (UiRect){ 0, 0, SCREEN_W, 16 };
+        }
+        if (!c.y1)
+            continue;
+        if (changed_on[k])
+        {
+            c.y0 = c.y0 < changed[k].y0 ? c.y0 : changed[k].y0;
+            c.y1 = c.y1 > changed[k].y1 ? c.y1 : changed[k].y1;
+        }
+        changed[k] = c;
+        changed_on[k] = true;
+    }
+    if (app.tab == TAB_SEARCH && app.kb_up && app.frame / 15 != prev_frame / 15)
+        redraw = true;              // the cursor blinks
+    if (app.frame / 300 != prev_frame / 300)
+        redraw = true;
     if (lid_closed)
         return;
     update_thumb();
@@ -4457,14 +4495,21 @@ static void app_tick_all(void)
         dirty_top = dirty_bottom = true;
         redraw = false;
     }
-    // Only scrolling text moving: just its rows, and only when it has moved on.
+    // Only scrolling text, the record or the visualizer moving: just their
+    // parts, and only when they have moved on; with what changed by itself.
     static uint32_t frame_drawn[2];
-    int my0[2], my1[2];
+    UiRect parts[2][UI_MOVING_MAX + 1];
+    int n_parts[2];
     bool moving[2];
     for (int k = 0; k < 2; k++)
-        moving[k] = ui_moving((Screen)k, &my0[k], &my1[k]) && app.frame != frame_drawn[k];
-    bool need_top = dirty_top || anim_top || moving[SCREEN_TOP];
-    bool need_bottom = dirty_bottom || anim_bottom || moving[SCREEN_BOTTOM];
+    {
+        n_parts[k] = ui_moving((Screen)k, parts[k], UI_MOVING_MAX);
+        moving[k] = n_parts[k] > 0 && app.frame != frame_drawn[k];
+        if (changed_on[k])
+            parts[k][n_parts[k]++] = changed[k];
+    }
+    bool need_top = dirty_top || anim_top || moving[SCREEN_TOP] || changed_on[SCREEN_TOP];
+    bool need_bottom = dirty_bottom || anim_bottom || moving[SCREEN_BOTTOM] || changed_on[SCREEN_BOTTOM];
     static uint32_t debug_drawn;
     if (app.debug_at == DEBUG_TOP)
         need_top = now - debug_drawn >= DEBUG_EVERY;    // it changes little from frame to frame
@@ -4473,24 +4518,26 @@ static void app_tick_all(void)
     if (need_top && (top_turn || !need_bottom))
     {
         uint32_t t0 = perf_ticks();
-        anim_top = draw_screen(SCREEN_TOP, !dirty_top && !anim_top && app.debug_at != DEBUG_TOP,
-                               my0[SCREEN_TOP], my1[SCREEN_TOP]);
+        bool part = !dirty_top && !anim_top && app.debug_at != DEBUG_TOP;
+        anim_top = draw_screen(SCREEN_TOP, part ? n_parts[SCREEN_TOP] : 0, parts[SCREEN_TOP]);
         perf_add(PERF_TOP, perf_ticks() - t0);
         if (app.debug_at == DEBUG_TOP)
             debug_drawn = now;
         frame_drawn[SCREEN_TOP] = app.frame;
+        changed_on[SCREEN_TOP] = false;
         dirty_top = false;
         top_turn = false;
     }
     else if (need_bottom)
     {
         uint32_t t0 = perf_ticks();
-        anim_bottom = draw_screen(SCREEN_BOTTOM, !dirty_bottom && !anim_bottom && app.debug_at != DEBUG_BOTTOM,
-                                  my0[SCREEN_BOTTOM], my1[SCREEN_BOTTOM]);
+        bool part = !dirty_bottom && !anim_bottom && app.debug_at != DEBUG_BOTTOM;
+        anim_bottom = draw_screen(SCREEN_BOTTOM, part ? n_parts[SCREEN_BOTTOM] : 0, parts[SCREEN_BOTTOM]);
         perf_add(PERF_BOTTOM, perf_ticks() - t0);
         if (app.debug_at == DEBUG_BOTTOM)
             debug_drawn = now;
         frame_drawn[SCREEN_BOTTOM] = app.frame;
+        changed_on[SCREEN_BOTTOM] = false;
         dirty_bottom = false;
         top_turn = true;
     }

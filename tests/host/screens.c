@@ -232,13 +232,15 @@ static bool partial_like_whole(Screen s)
     bool (*draw)(void) = s == SCREEN_TOP ? ui_draw_top : ui_draw_bottom;
     redraw = true;
     draw();
-    int y0, y1;
-    if (!ui_moving(s, &y0, &y1))
+    UiRect parts[UI_MOVING_MAX];
+    int n = ui_moving(s, parts, UI_MOVING_MAX);
+    if (n == 0)
         return false;
     uint32_t frame = app.frame;
     app.frame += 37;
+    app.vinyl_rot += 200;
     memcpy(part, gfx_canvas(s)->px, sizeof(part));
-    draw_screen(s, true, y0, y1);
+    draw_screen(s, n, parts);
     bool moved = memcmp(part, gfx_canvas(s)->px, sizeof(part)) != 0;
     memcpy(part, gfx_canvas(s)->px, sizeof(part));
     draw();
@@ -3969,8 +3971,9 @@ int main(int argc, char **argv)
         // test's songs are short, their progress bars move all the time)
         toggle_pause();
         run(30);
-        int y0, y1;
-        ui_moving(SCREEN_BOTTOM, &y0, &y1);
+        UiRect parts[UI_MOVING_MAX];
+        int np = ui_moving(SCREEN_BOTTOM, parts, UI_MOVING_MAX);
+        int y0 = np ? parts[0].y0 : 0, y1 = np ? parts[0].y1 : 0;
         Canvas *b = gfx_canvas(SCREEN_BOTTOM);
         bool rows_ok = true, partial_seen = false;
         for (int i = 0; i < 30; i++)
@@ -3990,6 +3993,41 @@ int main(int argc, char **argv)
         slide_to(false);
         run(SLIDE_TICKS + 4);
         check(partial_like_whole(SCREEN_TOP), "the top screen's song title: the same");
+        // the player's top screen: the record turning, the rest stays
+        slide_to(true);
+        run(SLIDE_TICKS + 4);
+        {
+            // playing: the top screen is drawn again in parts only (the record,
+            // the bars; a full one each second for the clock and the time)
+            Canvas *t = gfx_canvas(SCREEN_TOP);
+            int parts_seen = 0, wholes = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                gfx_present();
+                tick(0);
+                if (t->dirty && t->rows_only)
+                    parts_seen++;
+                else if (t->dirty)
+                    wholes++;
+            }
+            printf("top while playing: %d in parts, %d whole\n", parts_seen, wholes);
+            check(parts_seen > 10 && wholes <= 6, "the player's top screen while playing: in parts");
+        }
+        toggle_pause();
+        run(90);                    // the bars have fallen
+        app.vinyl_speed = 256;
+        check(partial_like_whole(SCREEN_TOP), "the record turning: only its part, as drawn whole");
+        {
+            UiRect r[UI_MOVING_MAX];
+            int n = ui_moving(SCREEN_TOP, r, UI_MOVING_MAX);
+            bool only_left = n >= 1 && r[0].x0 == 0 && r[0].x1 <= 64;
+            for (int i = 1; i < n; i++)
+                only_left &= r[i].x0 >= 64;        // (scrolling text elsewhere: parts of its own)
+            check(only_left, "the record's part: left of the cover");
+        }
+        toggle_pause();
+        slide_to(false);
+        run(SLIDE_TICKS + 4);
         // the list: the long title highlighted scrolls in its row
         show_tab(TAB_TITLE);
         run(TAB_TICKS + 4);

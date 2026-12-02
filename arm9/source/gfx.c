@@ -79,6 +79,8 @@ void gfx_clip(Canvas *c, int x0, int y0, int x1, int y1)
 {
     if (c->limited)
     {
+        x0 = x0 < c->lx0 ? c->lx0 : x0;
+        x1 = x1 > c->lx1 ? c->lx1 : x1;
         y0 = y0 < c->ly0 ? c->ly0 : y0;
         y1 = y1 > c->ly1 ? c->ly1 : y1;
     }
@@ -93,11 +95,13 @@ void gfx_unclip(Canvas *c)
     gfx_clip(c, 0, 0, SCREEN_W, SCREEN_H);
 }
 
-void gfx_limit_rows(Canvas *c, int y0, int y1)
+void gfx_limit(Canvas *c, int x0, int y0, int x1, int y1)
 {
     c->limited = false;
     gfx_unclip(c);
+    c->lx0 = x0;
     c->ly0 = y0;
+    c->lx1 = x1;
     c->ly1 = y1;
     c->limited = true;
     gfx_unclip(c);
