@@ -465,7 +465,7 @@ static void arm_next(void)
 {
     if (player_state() != PLAYER_PLAYING && player_state() != PLAYER_PAUSED)
         return;
-    int p = queue_next_pos(true);
+    int p = app.sleep == SLEEP_SONG ? -1 : queue_next_pos(true);     // stopping after this one: none
     uint32_t t = p >= 0 ? queue_track(p) : LIB_NONE;
     if (p == armed_pos && t == armed_track)
         return;
@@ -481,6 +481,8 @@ static void arm_next(void)
 
 static void song_started(SongAnim anim);
 static void next_song(bool automatic);
+static void toggle_pause(void);
+static void sleep_off(void);
 
 // Playback went on into the armed song: the queue follows.
 static void take_next(void)
@@ -506,6 +508,11 @@ static void take_next(void)
     armed_track = LIB_NONE;
     player_set_volume(replaygain_volume());
     song_started(by_layout(SA_FORWARD, SA_LIFT));
+    if (app.sleep == SLEEP_SONG)
+    {
+        toggle_pause();             // it had gone on already: stopped at its start
+        sleep_off();
+    }
 }
 
 // A song began: its animation, its texts from the start, its play counted anew.
@@ -2087,12 +2094,86 @@ static DdKind dd_open(void)
     case OV_ROWMENU: return DD_ROWMENU;
     case OV_PL_ADD: return DD_PL_ADD;
     case OV_IM: return DD_IM;
+    case OV_SLEEP: return DD_SLEEP;
     case OV_SETTINGS:
         if (app.set_page == PAGE_THEME && app.pride_open) return DD_PRIDE;
         if (app.set_page == PAGE_THEME && app.presets_open) return DD_PRESETS;
         if (app.choice_open && !app.picking) return DD_CHOICE;
         return DD_NONE;
     default: return DD_NONE;
+    }
+}
+
+// ---- the sleep timer (the crescent in the player): the music fades out over
+// its last 30 s and pauses; or it pauses at the end of the song playing.
+const uint8_t sleep_minutes[SLEEP_CHOICES] = { 0, 15, 30, 45, 60, 90, 0 };
+static bool sleep_fading;
+
+int app_sleep_left(void)
+{
+    if (app.sleep == SLEEP_SONG)
+        return -1;
+    if (app.sleep <= 0)
+        return 0;
+    uint32_t left = app.sleep_until > ticks ? app.sleep_until - ticks : 0;
+    return (int)((left + 3599) / 3600);
+}
+
+static void sleep_choose(int i)
+{
+    app.overlay = OV_NONE;
+    if (i < 0 || i >= SLEEP_CHOICES)
+        return;
+    if (sleep_fading)
+    {
+        player_fade_out(0);         // the song's volume again
+        sleep_fading = false;
+    }
+    app.sleep = i;
+    if (i == 0)
+        toast("%s", txt(S_SLEEP_OFF));
+    else if (i == SLEEP_SONG)
+        toast("%s", txt(S_SLEEP_AFTER));
+    else
+    {
+        app.sleep_until = ticks + (uint32_t)sleep_minutes[i] * 3600;
+        toast(txt(S_SLEEP_IN), sleep_minutes[i]);
+    }
+    redraw = true;
+}
+
+static void sleep_off(void)
+{
+    if (sleep_fading)
+        player_fade_out(0);         // paused: the volume back for the next play
+    sleep_fading = false;
+    app.sleep = 0;
+    redraw = true;
+}
+
+// Every loop: the fade, then the pause.
+static void sleep_tick(void)
+{
+    static int shown = -2;
+    if (app_sleep_left() != shown)
+    {
+        shown = app_sleep_left();
+        redraw = true;              // its minutes, in the player and next to the time
+    }
+    if (app.sleep <= 0 || app.sleep == SLEEP_SONG)
+        return;
+    if (!sleep_fading && ticks + SLEEP_FADE >= app.sleep_until && player_state() == PLAYER_PLAYING)
+    {
+        uint32_t left = app.sleep_until > ticks ? app.sleep_until - ticks : 1;
+        player_fade_out(left);
+        sleep_fading = true;
+    }
+    if (ticks >= app.sleep_until)
+    {
+        if (player_state() == PLAYER_PLAYING)
+            toggle_pause();
+        sleep_off();
+        touch_state();              // where it stopped
     }
 }
 
@@ -2116,6 +2197,7 @@ static void dd_choose(DdKind k, int i)
     case DD_PRESETS: preset_choose(i); break;
     case DD_PRIDE: pride_choose(i); break;
     case DD_CHOICE: choice_choose(i); break;
+    case DD_SLEEP: sleep_choose(i); break;
     default: break;
     }
     redraw = true;
@@ -2695,6 +2777,7 @@ static void tap_player(int x, int y)
         if (x < 34) app.overlay = OV_INFO;
         else if (x < 62) eq_open();
         else if (x >= 104 && x < 152) slide_to(false);
+        else if (x >= SLEEP_X0 && x < SLEEP_X1) { app.overlay = OV_SLEEP; app.menu_sel = -1; }
         else if (x >= HOLD_X0 && x < HOLD_X1) hold_toggle();
         else if (x >= HOLD_X1) { app.overlay = OV_QUEUE; app.q_sel = -1; app.q_drag_from = -1;
                              app.q_scroll = queue_pos() > 2 ? queue_pos() - 2 : 0; }
@@ -2774,6 +2857,7 @@ static int button_at(int x, int y)
             if (x < 34) return BTN_INFO;
             if (x < 62) return BTN_EQ;
             if (x >= 104 && x < 152) return BTN_UP;
+            if (x >= SLEEP_X0 && x < SLEEP_X1) return BTN_SLEEP;
             if (x >= HOLD_X0 && x < HOLD_X1) return BTN_HOLD;
             if (x >= HOLD_X1) return BTN_QUEUE;
         }
@@ -3222,6 +3306,7 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
     case OV_ROWMENU:
     case OV_PL_ADD:
     case OV_IM:
+    case OV_SLEEP:
         dd_keys(dd_open(), rep, down);
         return;
     case OV_PL_ASK:
@@ -3859,8 +3944,16 @@ static void app_tick(void)
     player_service();
     if (player_next_due())
         take_next();
+    else if (player_state() == PLAYER_ENDED && app.sleep == SLEEP_SONG)
+    {
+        // the sleep timer: the next song, paused at its start (or this one, at the end of the queue)
+        int p = queue_next_pos(true);
+        open_pos(p >= 0 ? p : queue_pos(), 0, false, p >= 0 ? by_layout(SA_FORWARD, SA_LIFT) : SA_NONE);
+        sleep_off();
+    }
     else if (player_state() == PLAYER_ENDED)
         next_song(true);
+    sleep_tick();
 
     count_plays(elapsed);
     if (stats_save_at && ticks >= stats_save_at)

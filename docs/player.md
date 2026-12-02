@@ -7,7 +7,7 @@
 The cover of the song on a turning record, with a visualizer.
 
 - ⮟ in the bottom bar opens the player.
-- Buttons: seek bar, shuffle, previous, play/pause, next, repeat, ⓘ song info, hold, ☰ queue, ⮝ back to browsing
+- Buttons: seek bar, shuffle, previous, play/pause, next, repeat, ⓘ song info, the sleep timer, hold, ☰ queue, ⮝ back to browsing
 - Previous on the first song and Next on the last are faint and do nothing (with repeat on they go round).
 - One song goes into the next without a gap (live albums, DJ mixes): see [How playback works](how-it-works.md).
 - ⓘ: give the song stars.
@@ -70,5 +70,9 @@ The cover of the song on a turning record, with a visualizer.
   - Every star doubles the chance of a song coming next (unrated counts as 3 stars). So 5 stars come up 4× as often as unrated ones.
   - A short queue still plays every song once per round, the good ones just come earlier.
 - Lid closed: the screens fade to dark and the music keeps playing (pausing instead: Settings › Playback). L/R change songs, unless hold is on.
+- Sleep timer (the crescent, left of hold): *Off*, 15, 30, 45, 60 or 90 minutes, or *End of this song*.
+  - While it runs, the crescent is lit with the minutes left, in the player and next to the time on the top screen; ♪ instead of minutes: after this song.
+  - The last 30 seconds fade out, then the music pauses; where it stopped is kept, so it plays on from there next time.
+  - *End of this song*: the next song isn't played into; it waits, paused at its start.
 - Hold (the lock with L R in it, left of ☰): L/R change no songs while the lid is closed, so nothing skips in a pocket. Closed and lit while it's on, open while it's off; a toast says which.
 - Switching on loads the last song at the same position, paused. With *Play on launch* it keeps playing, fading in over 1.5 s. The screens fade in from black, like when you open the lid.

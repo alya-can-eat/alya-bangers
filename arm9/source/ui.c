@@ -405,6 +405,8 @@ static void clock_text(const struct tm *t, char *buf, int size)
         snprintf(buf, size, "%02d:%02d", t->tm_hour, t->tm_min);
 }
 
+static void sleep_left_text(char *buf, int size);
+
 static void header(void)
 {
     gfx_fill(T, 0, 0, SCREEN_W, 16, C_PANEL);
@@ -415,6 +417,15 @@ static void header(void)
     clock_text(&tmv, s, sizeof(s));
     text(T, 4, 0, s, C_TEXT);
     int after_clock = 4 + font_text_width(s) + 8;
+    char left[8];
+    sleep_left_text(left, sizeof(left));
+    if (left[0])
+    {
+        // the sleep timer runs: the crescent and its minutes, after the time
+        icon(T, after_clock, 0, ICON_SLEEP, C_ACC);
+        text(T, after_clock + 16, 0, left, C_ACC);
+        after_clock += 16 + font_text_width(left) + 8;
+    }
     ui_date(&tmv, d, sizeof(d));
     snprintf(s, sizeof(s), "%s %s", txt(S_SUN + tmv.tm_wday % 7), d);
     text_r(T, 252, 0, s, C_DIM);
@@ -1659,6 +1670,28 @@ static bool shifted(bool (*fn)(int), int arg, int x0, int y0, int x1, int y1, in
 // ------------------------------------------------------------ dropdowns
 
 static bool theme_is(const Theme *a, const Theme *b);
+
+// The sleep timer's choices: Off, 15 min … 90 min, End of this song.
+static void sleep_choice_name(int i, char *buf, int size)
+{
+    if (i == 0)
+        snprintf(buf, size, "%s", txt(S_OFF));
+    else if (i == SLEEP_SONG)
+        snprintf(buf, size, "%s", txt(S_SLEEP_SONG));
+    else
+        snprintf(buf, size, txt(S_MINUTES), sleep_minutes[i]);
+}
+
+// The sleep timer's state in a few characters: the minutes left, ♪ after
+// this song; "" off.
+static void sleep_left_text(char *buf, int size)
+{
+    int left = app_sleep_left();
+    if (left > 0)
+        snprintf(buf, size, "%d", left);
+    else
+        snprintf(buf, size, "%s", left < 0 ? "♪" : "");
+}
 static const uint8_t sort_titles[SORT_SLOTS + 1] = { S_SORT_ARTISTS, S_SORT_ALBUMS, S_SORT_SONGS, S_SORT_SONGS,
                                                      S_SORT_FOLDERS, S_SORT_SONGS };
 
@@ -1722,6 +1755,23 @@ bool ui_dropdown(DdKind kind, Dropdown *d)
         d->scroll = &app.pride_scroll;
         d->fixed = true;
         return true;
+    case DD_SLEEP:          // the sleep timer: over the player, rising from behind the tabs
+    {
+        d->n = d->rows = SLEEP_CHOICES;
+        int w = font_text_width(txt(S_SLEEP)) + 16;
+        for (int i = 0; i < SLEEP_CHOICES; i++)
+        {
+            char nm[48];
+            sleep_choice_name(i, nm, sizeof(nm));
+            int ow = 24 + font_text_width(nm) + 8;
+            w = ow > w ? ow : w;
+        }
+        d->x1 = HOLD_X1;
+        d->x0 = d->x1 - w < 8 ? 8 : d->x1 - w;
+        d->y0 = PANEL_DOWN - DD_H(d->rows);
+        d->from = PANEL_DOWN;
+        return true;
+    }
     case DD_CHOICE:         // a setting's: at its row
         if (app.choice_row < 0 || app.choice_row >= ui_set_count(app.set_page))
             return false;
@@ -1759,6 +1809,7 @@ static void dd_title(const Dropdown *d, char *buf, int size)
     case DD_PRESETS: snprintf(buf, size, "%s", txt(S_PRESETS)); break;
     case DD_PRIDE: snprintf(buf, size, "%s", txt(S_PRIDE_WHERE)); break;
     case DD_CHOICE: snprintf(buf, size, "%s", txt(ui_set_item(app.set_page, app.choice_row)->label)); break;
+    case DD_SLEEP: snprintf(buf, size, "%s", txt(S_SLEEP)); break;
     default: buf[0] = 0; break;
     }
 }
@@ -1782,6 +1833,13 @@ static void dd_row(const Dropdown *d, int i, int x0, int y, int x1)
     {
         int id = ui_set_item(app.set_page, app.choice_row)->id;
         dd_choice_row(x0, y, ui_choice_name(id, i), ui_choice_cur(id) == i);
+        break;
+    }
+    case DD_SLEEP:
+    {
+        char nm[48];
+        sleep_choice_name(i, nm, sizeof(nm));
+        dd_choice_row(x0, y, nm, app.sleep == i);
         break;
     }
     case DD_ROWMENU:
@@ -2679,6 +2737,20 @@ static bool draw_player_area(void)
     icon(B, 12, 140, 0x24D8, C_TEXT);
     lit_box(48, 148, 28, 24, BTN_EQ);
     icon(B, 40, 140, ICON_EQ, eq_bands_active() ? C_ACC : C_TEXT);   // lit while it changes the sound
+    // the sleep timer: the crescent, lit with the minutes left while it runs
+    {
+        char left[8];
+        sleep_left_text(left, sizeof(left));
+        lit_box((SLEEP_X0 + SLEEP_X1) / 2, 148, 34, 24, BTN_SLEEP);
+        if (left[0])
+        {
+            int w = 16 + font_text_width(left), x0 = (SLEEP_X0 + SLEEP_X1) / 2 - w / 2;
+            icon(B, x0, 140, ICON_SLEEP, C_ACC);
+            text(B, x0 + 16, 140, left, C_ACC);
+        }
+        else
+            icon(B, (SLEEP_X0 + SLEEP_X1) / 2 - 8, 140, ICON_SLEEP, C_DIM);
+    }
     // Hold: L/R locked while the lid is closed (lit when it is)
     bool hold = !app.set.lr_skip_lid;
     lit_box((HOLD_X0 + HOLD_X1) / 2 + 2, 148, 28, 24, BTN_HOLD);
@@ -3733,6 +3805,15 @@ bool ui_draw_bottom(void)
         }
     }
     anim |= draw_panel(oy);
+    if (app.ov_vis == OV_SLEEP)
+    {
+        Dropdown d;
+        if (ui_dropdown(DD_SLEEP, &d))
+        {
+            dd_draw(&d, 0, 0, p);
+            anim |= p < 256;
+        }
+    }
     if (oy >= PANEL_DOWN / 2)
         anim |= draw_toast_at((SCREEN_W - 228) / 2, PLAYER_TOAST);   // the player's (Hold, a song that can't play)
     if (app.ov_vis == OV_SETTINGS || app.ov_vis == OV_EQ_NAME || app.ov_vis == OV_LANG)

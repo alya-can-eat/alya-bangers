@@ -127,11 +127,12 @@ typedef enum { SA_NONE, SA_FORWARD, SA_BACK, SA_JUMP, SA_PUT, SA_LIFT } SongAnim
 // Buttons that light up when tapped.
 enum { BTN_NONE, BTN_PLAY, BTN_NEXT, BTN_ADD, BTN_DOWN, BTN_SORT, BTN_BRIGHT, BTN_SETTINGS,
        BTN_SHUFFLE, BTN_PREV, BTN_PPLAY, BTN_PNEXT, BTN_REPEAT, BTN_INFO, BTN_UP, BTN_QUEUE, BTN_EQ,
-       BTN_EQ_SAVE, BTN_EQ_DELETE, BTN_HOLD };
+       BTN_EQ_SAVE, BTN_EQ_DELETE, BTN_HOLD, BTN_SLEEP };
 
 typedef enum { TAB_ARTIST, TAB_ALBUM, TAB_TITLE, TAB_FOLDER, TAB_SEARCH, TAB_COUNT } Tab;
 typedef enum { OV_NONE, OV_SORT, OV_ROWMENU, OV_SETTINGS, OV_INFO, OV_QUEUE, OV_FILTER, OV_IM, OV_EQ,
-               OV_EQ_NAME, OV_PL_ADD, OV_PL_ASK, OV_LANG } Overlay;
+               OV_EQ_NAME, OV_PL_ADD, OV_PL_ASK, OV_LANG, OV_SLEEP } Overlay;
+// OV_SLEEP: the sleep timer's choices, over the player
 // OV_LANG: the first start (no state.bin yet) asks for the language first
 // The file and folder picker, a page of the settings past the one it's for
 // (rows like theirs): the launcher's .nds or the music folder.
@@ -160,6 +161,12 @@ int app_row_count(int i);               // rows of the row menu for item i
 // "Add to playlist": rising from behind the bar
 #define HOLD_X0     190             // the player: Hold (🔒), left of the queue
 #define HOLD_X1     222
+#define SLEEP_X0    152             // the sleep timer, left of Hold
+#define SLEEP_X1    HOLD_X0
+// The sleep timer: off, minutes, or the end of the song playing.
+#define SLEEP_CHOICES   7
+#define SLEEP_SONG      (SLEEP_CHOICES - 1)
+#define SLEEP_FADE      (30 * 60)   // vblanks: the last 30 s fade out
 #define PLADD_ROWS  6
 #define PLADD_H     (20 + 16 * PLADD_ROWS + 4)
 #define PLADD_X0    40
@@ -201,6 +208,7 @@ typedef struct {
 #define ICON_MISC     0x1F527       // 🔧
 #define ICON_HOLD_ON  0xE008        // the player's Hold: a lock, L R in it (builtin_font.c)
 #define ICON_HOLD_OFF 0xE009        // the same, open
+#define ICON_SLEEP    0xE00A        // the sleep timer: a crescent
 #define ICON_LAUNCH   0x1F680       // 🚀 the launcher (Misc, the settings' header)
 #define LAUNCH_X      208           // 🚀 in the settings' header (left of ×)
 #define ICON_KEYBOARD 0x1F5AE       // 🖮
@@ -323,6 +331,8 @@ typedef struct {
     bool lang_open;             // Settings › Regional › Language: the first start's page of languages
     int lang_t;                 // it slides in: 0 .. TAB_TICKS
     int lang_back_sel;          // the row highlighted before
+    int sleep;                  // the sleep timer: 0 off, a choice (1.. minutes, SLEEP_SONG)
+    uint32_t sleep_until;       // timed: the vblank it stops at
     bool album_queue;           // the queue is one album
 
     uint32_t frame;             // time in 1/30 s (scrolling text, the record)
@@ -409,7 +419,7 @@ int ui_rowmenu_y(int row_y);
 // Dropdowns: every menu is one. A title, then rows of DD_ROW px under it;
 // more options than rows: a scroll bar on the right. ui_dropdown says where a
 // kind's is and what it holds; the input is in main.c (dd_…).
-typedef enum { DD_NONE, DD_SORT, DD_ROWMENU, DD_PL_ADD, DD_IM, DD_PRESETS, DD_PRIDE, DD_CHOICE } DdKind;
+typedef enum { DD_NONE, DD_SORT, DD_ROWMENU, DD_PL_ADD, DD_IM, DD_PRESETS, DD_PRIDE, DD_CHOICE, DD_SLEEP } DdKind;
 #define DD_ROW      16
 #define DD_H(rows)  (20 + DD_ROW * (rows) + 4)
 #define DD_BAR_W    13              // the scroll bar's column, at the right edge
@@ -434,6 +444,10 @@ int ui_choice_cur(int id);
 
 // Song currently loaded, or LIB_NONE.
 uint32_t app_current_track(void);
+// The sleep timer's minutes (0..90 of the choices), its minutes left (0: off,
+// -1: after this song).
+extern const uint8_t sleep_minutes[SLEEP_CHOICES];
+int app_sleep_left(void);
 // Previous and Next: is there a song before or after this one (repeating: always)?
 bool app_can_prev(void);
 bool app_can_next(void);

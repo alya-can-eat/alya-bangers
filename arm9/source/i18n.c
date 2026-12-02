@@ -228,6 +228,12 @@ static const char *const en[S_COUNT] = {
     [S_SMART_FORGOTTEN] = "Not heard in a while",
     [S_SMART_NEVER] = "Never played",
     [S_SMART_YEAR] = "Most played %d",
+    [S_SLEEP] = "Sleep timer",
+    [S_SLEEP_SONG] = "End of this song",
+    [S_MINUTES] = "%d min",
+    [S_SLEEP_IN] = "Stops in %d min",
+    [S_SLEEP_AFTER] = "Stops after this song",
+    [S_SLEEP_OFF] = "Sleep timer off",
 };
 
 // German as written in Switzerland: ss, never ß; «».
@@ -447,6 +453,12 @@ static const char *const de[S_COUNT] = {
     [S_SMART_FORGOTTEN] = "Länger nicht gehört",
     [S_SMART_NEVER] = "Nie gespielt",
     [S_SMART_YEAR] = "Meistgespielt %d",
+    [S_SLEEP] = "Schlaftimer",
+    [S_SLEEP_SONG] = "Ende dieses Songs",
+    [S_MINUTES] = "%d Min.",
+    [S_SLEEP_IN] = "Stoppt in %d Min.",
+    [S_SLEEP_AFTER] = "Stoppt nach diesem Song",
+    [S_SLEEP_OFF] = "Schlaftimer aus",
 };
 
 // French as written in Switzerland: tu, like the German du; «» without spaces
@@ -667,6 +679,12 @@ static const char *const fr[S_COUNT] = {
     [S_SMART_FORGOTTEN] = "Pas écoutés depuis longtemps",
     [S_SMART_NEVER] = "Jamais écoutés",
     [S_SMART_YEAR] = "Les plus écoutés en %d",
+    [S_SLEEP] = "Minuterie de sommeil",
+    [S_SLEEP_SONG] = "Fin de ce morceau",
+    [S_MINUTES] = "%d min",
+    [S_SLEEP_IN] = "Arrêt dans %d min",
+    [S_SLEEP_AFTER] = "Arrêt après ce morceau",
+    [S_SLEEP_OFF] = "Minuterie arrêtée",
 };
 
 // Swiss German, as spoken in the Aargau: Alya's translation.
@@ -891,6 +909,12 @@ static const char *const gsw[S_COUNT] = {
     [S_SMART_FORGOTTEN] = "Scho lang nümm glost",
     [S_SMART_NEVER] = "No nie abgspillt",
     [S_SMART_YEAR] = "Am meischte abgspillt %d",
+    [S_SLEEP] = "Schloftimer",
+    [S_SLEEP_SONG] = "Änd vo dem Lied",
+    [S_MINUTES] = "%d Min.",
+    [S_SLEEP_IN] = "Hört i %d Min. uf",
+    [S_SLEEP_AFTER] = "Hört nach dem Lied uf",
+    [S_SLEEP_OFF] = "Schloftimer us",
 };
 
 // German as in Germany: ß, „“. Only what differs from the Swiss German

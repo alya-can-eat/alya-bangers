@@ -70,6 +70,8 @@ typedef enum {
     S_LR_HOLD,
     // the smart playlists, in SmartKind's order (smart.h); %d: the year
     S_SMART_TOP, S_SMART_MOST, S_SMART_RECENT, S_SMART_FORGOTTEN, S_SMART_NEVER, S_SMART_YEAR,
+    // the sleep timer: its title, a choice, minutes, the toasts
+    S_SLEEP, S_SLEEP_SONG, S_MINUTES, S_SLEEP_IN, S_SLEEP_AFTER, S_SLEEP_OFF,
     S_COUNT
 } StrId;
 

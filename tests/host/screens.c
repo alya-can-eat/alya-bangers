@@ -1725,6 +1725,69 @@ int main(int argc, char **argv)
         shot("05h_gapless_next");
         queue_set_repeat(rep_was);
     }
+    // the sleep timer (the crescent left of Hold): its choices rise over the player
+    {
+        int rep_was = queue_repeat();
+        queue_set_repeat(REPEAT_OFF);
+        check(app.sleep == 0 && app_sleep_left() == 0, "the sleep timer: off");
+        open_pos(0, 0, true, SA_NONE);
+        run(10);
+        tap((SLEEP_X0 + SLEEP_X1) / 2, 148);
+        check(app.overlay == OV_SLEEP && app.menu_sel == -1, "the crescent: its choices");
+        run(OV_TICKS + 2);
+        shot("05i_sleep_choices");
+        Dropdown d;
+        check(ui_dropdown(DD_SLEEP, &d) && d.y0 >= 20 && d.y0 + DD_H(d.rows) == PANEL_DOWN && d.n == SLEEP_CHOICES,
+              "they fit over the player");
+        tap(d.x0 + 30, d.y0 + 20 + 1 * DD_ROW + 8);
+        check(app.overlay == OV_NONE && app.sleep == 1 && app_sleep_left() == 15 && strcmp(app.toast, "Stops in 15 min") == 0,
+              "15 min: a toast says so");
+        run(OV_TICKS + 2);
+        shot("05j_sleep_15");
+        // its last 30 s fade out, then it pauses
+        app.sleep_until = ticks + SLEEP_FADE + 30;
+        run(60);
+        check(player_state() == PLAYER_PLAYING && sim_hw.volume < replaygain_volume(), "its last 30 s: fading out");
+        run(SLEEP_FADE);
+        check(player_state() == PLAYER_PAUSED && app.sleep == 0 && app_sleep_left() == 0, "then paused, the timer off");
+        toggle_pause();
+        run(10);
+        check(player_state() == PLAYER_PLAYING && sim_hw.volume == replaygain_volume(), "played again: at its volume");
+        // after this song: the next one isn't read on into, it waits paused
+        tap((SLEEP_X0 + SLEEP_X1) / 2, 148);
+        run(OV_TICKS + 2);
+        ui_dropdown(DD_SLEEP, &d);
+        tap(d.x0 + 30, d.y0 + 20 + SLEEP_SONG * DD_ROW + 8);
+        run(2);
+        check(app.sleep == SLEEP_SONG && app_sleep_left() == -1 && armed_track == LIB_NONE
+              && strcmp(app.toast, txt(S_SLEEP_AFTER)) == 0, "End of this song: the next one isn't waiting");
+        run(OV_TICKS + 2);
+        shot("05k_sleep_song");
+        int was = queue_pos();
+        player_seek_ms(player_duration_ms() > 1500 ? player_duration_ms() - 1500 : 0);
+        for (int i = 0; i < 400 && app.sleep; i++)
+            run(1);
+        check(app.sleep == 0 && queue_pos() == was + 1 && player_state() == PLAYER_PAUSED && player_position_ms() == 0,
+              "the song's end: the next one, paused at its start");
+        // Off, and B
+        tap((SLEEP_X0 + SLEEP_X1) / 2, 148);
+        run(OV_TICKS + 2);
+        ui_dropdown(DD_SLEEP, &d);
+        tap(d.x0 + 30, d.y0 + 20 + 3 * DD_ROW + 8);
+        check(app.sleep == 3 && app_sleep_left() == 45, "45 min");
+        tap((SLEEP_X0 + SLEEP_X1) / 2, 148);
+        run(OV_TICKS + 2);
+        press(KEY_B);
+        check(app.overlay == OV_NONE && app.sleep == 3, "B: closed, still 45 min");
+        run(OV_TICKS + 2);
+        tap((SLEEP_X0 + SLEEP_X1) / 2, 148);
+        run(OV_TICKS + 2);
+        ui_dropdown(DD_SLEEP, &d);
+        tap(d.x0 + 30, d.y0 + 20 + 0 * DD_ROW + 8);
+        check(app.sleep == 0 && strcmp(app.toast, txt(S_SLEEP_OFF)) == 0, "Off: off, a toast says so");
+        run(OV_TICKS + 2);
+        queue_set_repeat(rep_was);
+    }
     // the artist's name in the player's top line: its albums in the browser
     {
         uint32_t cur = app_current_track();
@@ -2896,6 +2959,13 @@ int main(int argc, char **argv)
             // beside "Language" in Settings › Regional
             FIT(font_text_width(lang_name(lang)) <= SCREEN_W - 30 - 8 && font_text_width(lang_short(lang)) <= LANG_VALUE_W
                 && font_text_width(txt(S_LANGUAGE)) + 30 + 16 + font_text_width(lang_short(lang)) <= 244);
+            // the sleep timer: its toast with 90 min, its choices over the player
+            {
+                char st[64];
+                snprintf(st, sizeof(st), txt(S_SLEEP_IN), 90);
+                Dropdown sd;
+                FIT(font_text_width(st) <= TOAST_W && ui_dropdown(DD_SLEEP, &sd) && sd.x0 > 8);
+            }
             // a setting's choices: room in their dropdown for its title and each of them
             for (int pg = 0; pg < PAGE_COUNT; pg++)
                 for (int r = 0; r < ui_set_count(pg); r++)
@@ -2908,8 +2978,8 @@ int main(int argc, char **argv)
             // toasts: read at once, without scrolling. Without a name in them
             // they must fit; with one (a typical short name filled in) a warning
             // says which would scroll anyway
-            static const int more[] = { S_EQ_FULL, S_LR_LID, S_LR_HOLD };     // Hold's two
-            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + 3; i++)
+            static const int more[] = { S_EQ_FULL, S_LR_LID, S_LR_HOLD, S_SLEEP_AFTER, S_SLEEP_OFF };
+            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + 5; i++)
             {
                 int id = i <= S_MUSIC_NOW ? i : more[i - S_MUSIC_NOW - 1];
                 char filled[256] = "";
