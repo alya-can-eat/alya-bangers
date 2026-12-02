@@ -27,7 +27,8 @@ The rest is technical stuff, in case you're curious :-D
 - Equalizer:
   - Runs on the samples in the ring, in place, at most 4 blocks (0.5 s) ahead of the one playing. The reading stays up to 8 blocks ahead, so a change is heard within half a second without reading anything again.
   - Biquads (RBJ Audio EQ Cookbook) with 32-bit coefficients from `arm9/source/eq_tables.h`, samples carried with 12 extra bits, 64-bit sums.
-  - The inner loop runs from ITCM in ARM mode, on a buffer in DTCM. Bands at 0 dB are skipped, so Flat costs nothing. All 3 bands take about 12 % of the ARM9 (counted from the compiled loop, not measured on the DS yet).
+  - The inner loop runs from ITCM in ARM mode, on a buffer in DTCM. Bands at 0 dB are skipped, so Flat costs nothing. Measured on a DS Lite (debug screen): 2 bands, the high cut and dither take about 200 ms a second, 20 % of the ARM9.
+  - The work is spread evenly: at most 640 frames a vblank (playback needs 548), so a frame does about 4 ms of it instead of a whole block (25 ms) at once. Only if fewer than 2 blocks are ready does it do all that's missing at once.
   - The loudest point of the curve (+0.25 dB) is worked out when a slider moves, and the input is turned down by that much.
 
 <img src="img/sound.png" width="256" align="right" alt="Settings › Sound: the high cut at 15.0 kHz, no mirrors below 17.0 kHz; Dither on">

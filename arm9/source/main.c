@@ -3644,6 +3644,7 @@ static void handle_lid(uint32_t held, uint32_t down)
 
 static void save_now(void)
 {
+    uint32_t t0 = perf_ticks();
     Resume r;
     memset(&r, 0, sizeof(r));
     uint32_t cur = app_current_track();
@@ -3656,6 +3657,7 @@ static void save_now(void)
         launcher_brightness_save();
     last_save = ticks;
     save_at = 0;
+    perf_save(perf_ticks() - t0);
 }
 
 // ---- starting the launcher (Settings › Misc): the music and the screens
@@ -4123,7 +4125,9 @@ static void app_tick_all(void)
     count_plays(elapsed);
     if (stats_save_at && ticks >= stats_save_at)
     {
+        uint32_t t0 = perf_ticks();
         stats_save();
+        perf_save(perf_ticks() - t0);
         stats_save_at = 0;
     }
     if (save_at && ticks >= save_at)

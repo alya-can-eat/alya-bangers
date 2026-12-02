@@ -73,10 +73,10 @@ The very first start asks for the language, with the DS's own one highlighted (G
       - frame: the average time a frame takes and the longest one in the last second, how much of the ARM9's time that is (CPU). A frame has 16.7 ms (one vblank at 59.8 Hz); a longer one shows in red.
       - missed: vblanks without a frame in the last second (the screens and the keys skipped one) and since the start, how often the top and the bottom screen were drawn per second.
       - the lagometer: the last 240 frames (4 s), oldest on the left, each a bar of its parts (2 px per ms). The dashed line is 16.7 ms, a red mark on top a frame that came late.
-      - the parts, with their colours in the lagometer and their average per frame: SD (reading the songs), EQ (the equalizer, high cut and dither), top and bottom (drawing the screens; while it shows, top is the debug screen itself), copy (the drawn screens to the display) and rest (keys, lists, the queue, saving, opening songs except their reads).
+      - the parts, with their colours in the lagometer and their average per frame. While it shows, the usual top screen isn't drawn, so top is the debug screen alone: SD (reading the songs), EQ (the equalizer, high cut and dither), top and bottom (drawing the screens), copy (the drawn screens to the display) and rest (keys, lists, the queue, saving, opening songs except their reads).
       - card: the read speed while reading (MB/s), what was read in the last second (kB/s), reads per second.
-      - block: the time to read the last 125 ms of music into the ring and the longest so far (red above 50 ms).
-      - open: the time to open the last song (its file, header, tags and cover, the first blocks), the longest so far, reads that failed.
+      - block: the time to read the last 125 ms of music into the ring / the longest so far (red above 50 ms), reads that failed.
+      - open: the time to open the last song (its file, header, tags and cover, the first blocks) / the longest so far. save: writing what's kept (the state every 30 s while playing, the play counts) / the longest so far.
       - total: read since the start, reads, seeks.
       - ring: the blocks ready ahead of the one playing (of 8, 1 s), the lowest in the last second (red below 3), dropouts since the start (the card was too slow and a block played again).
       - song: playing or paused, position and length, the rate, stereo or mono.

@@ -296,12 +296,12 @@ static void text_line(int i)
         break;
     }
     case 6:
-        row(1, perf.block_max > PERF_HZ / 20 ? D_WARN : D_TEXT, "%s ms  max %s ms  (of 125 ms)", ms1(perf.block_last),
-            ms1(perf.block_max));
+        row(1, perf.block_max > PERF_HZ / 20 || perf.sd_errors ? D_WARN : D_TEXT, "%s/%s ms of 125  errors %lu",
+            ms1(perf.block_last), ms1(perf.block_max), (unsigned long)perf.sd_errors);
         break;
     case 7:
-        row(2, D_TEXT, "%s ms  max %s ms  errors %lu", ms1(perf.open_last), ms1(perf.open_max),
-            (unsigned long)perf.sd_errors);
+        row(2, D_TEXT, "%s/%s ms  save %s/%s ms", ms1(perf.open_last), ms1(perf.open_max),
+            ms1(perf.save_last), ms1(perf.save_max));
         break;
     case 8:
         row(3, D_TEXT, "%s MB  %s reads  %s seeks", dec1((uint32_t)(perf.sd_bytes_total / 100000)),

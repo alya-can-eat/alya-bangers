@@ -73,6 +73,13 @@ void perf_open(uint32_t ticks)
         perf.open_max = ticks;
 }
 
+void perf_save(uint32_t ticks)
+{
+    perf.save_last = ticks;
+    if (ticks > perf.save_max)
+        perf.save_max = ticks;
+}
+
 static uint8_t tenths(uint32_t ticks)
 {
     uint32_t t = ticks / (PERF_HZ / 10000);     // 0.1 ms

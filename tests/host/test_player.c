@@ -166,7 +166,12 @@ static void test_eq(const char *path, const Song *s)
     int off_at = -1;
     for (; b < s->h.block_count && player_state() == PLAYER_PLAYING; b++)
     {
-        player_service();
+        // a block lasts 7.5 vblanks: the equalizer does a little each (parts of blocks)
+        for (int k = 0; k < 7; k++)
+        {
+            player_tick(1);
+            player_service();
+        }
         if (player_state() != PLAYER_PLAYING || !sim_play_block(heard_l, heard_r))
             break;
         bool eq_ok = memcmp(heard_l, l + (size_t)b * BF, BF * 2) == 0 && memcmp(heard_r, r + (size_t)b * BF, BF * 2) == 0;

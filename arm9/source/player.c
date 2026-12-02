@@ -42,7 +42,7 @@
 #define RING_BYTES      (RING_BLOCKS * BLOCK_BYTES)
 #define EQ_LEAD         4                       // blocks equalized ahead of the one playing
 #define EQ_URGENT       2                       // fewer ready: all that's missing at once
-#define EQ_STEP         1024                    // frames per call otherwise
+#define EQ_PER_VBLANK   640                     // otherwise frames per vblank (playback: 548), spread evenly
 #define FADE_FRAMES     480                     // pause and resume: 15 ms
 
 static int16_t ring_l[RING_BLOCKS * BLOCK_FRAMES] __attribute__((aligned(32)));
@@ -112,6 +112,7 @@ static uint32_t tick_played, tick_frames;   // last report seen, frames since: p
 static EqState eq_st;
 static uint32_t eq_blk, eq_off;     // the next frame to equalize: block since start, frame in it
 static bool eq_was_on;
+static uint32_t eq_credit;          // frames the equalizer may do now (EQ_PER_VBLANK a vblank)
 
 static void event_handler(u32 value, void *userdata)
 {
@@ -331,15 +332,21 @@ static void eq_ahead(void)
         eq_off = 0;
         eq_was_on = true;
     }
+    // A little every frame: a whole block at once (25 ms) would make frames late.
     uint32_t target = p + 1 + EQ_LEAD < loaded ? p + 1 + EQ_LEAD : loaded;
-    int budget = eq_blk < p + 1 + EQ_URGENT ? INT_MAX : EQ_STEP;
-    while (eq_blk < target && budget > 0)
+    while (eq_blk < target)
     {
         int n = BLOCK_FRAMES - eq_off;
-        if (n > EQ_STEP)
-            n = EQ_STEP;
+        bool urgent = eq_blk < p + 1 + EQ_URGENT;
+        if (!urgent)
+        {
+            if (eq_credit == 0)
+                break;
+            if ((uint32_t)n > eq_credit)
+                n = (int)eq_credit;
+            eq_credit -= (uint32_t)n;
+        }
         eq_part(eq_blk, eq_off, n);
-        budget -= n;
         eq_off += n;
         if (eq_off == BLOCK_FRAMES)
         {
@@ -685,6 +692,9 @@ void player_set_volume(uint8_t v)
 
 void player_tick(uint32_t elapsed)
 {
+    eq_credit += elapsed * EQ_PER_VBLANK;
+    if (eq_credit > 2 * EQ_PER_VBLANK)
+        eq_credit = 2 * EQ_PER_VBLANK;      // after a long frame: not all of it at once
     if ((fade_in_len || fade_out_len) && state == PLAYER_PLAYING)
     {
         // the fade: a step every frame (the ARM7 sets it right away)
