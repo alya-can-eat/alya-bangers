@@ -2908,11 +2908,15 @@ int main(int argc, char **argv)
         time_t tt = (time_t)now;
         localtime_r(&tt, &tmv);
         int this_year = tmv.tm_year + 1900;
-        check(n >= 7 && ids[0] == SMART_ID(SMART_TOP_RATED, 0) && ids[1] == SMART_ID(SMART_MOST_PLAYED, 0)
+        check(n == 5 && ids[0] == SMART_ID(SMART_TOP_RATED, 0) && ids[1] == SMART_ID(SMART_MOST_GROUP, 0)
               && ids[2] == SMART_ID(SMART_RECENT, 0) && ids[3] == SMART_ID(SMART_FORGOTTEN, 0)
-              && ids[4] == SMART_ID(SMART_NEVER, 0) && ids[5] == SMART_ID(SMART_YEAR, this_year)
-              && ids[6] == SMART_ID(SMART_YEAR, 2024) && ny >= 2 && years[0] == this_year,
-              "the lists: Top rated, Most played, Recently played, Not heard in a while, Never played, then the years, newest first");
+              && ids[4] == SMART_ID(SMART_NEVER, 0) && ny >= 2 && years[0] == this_year,
+              "on top: Top rated, Most played, Recently played, Not heard in a while, Never played (no years)");
+        uint32_t kids[SMART_MAX];
+        int nk = smart_children(ids[1], kids, SMART_MAX);
+        check(nk >= 3 && kids[0] == SMART_ID(SMART_MOST_PLAYED, 0) && kids[1] == SMART_ID(SMART_YEAR, this_year)
+              && kids[2] == SMART_ID(SMART_YEAR, 2024) && counts[1] == nk,
+              "in Most played: all time, then the years, newest first");
         uint32_t got[400];
         int g = smart_tracks(ids[0], 0, got, 400);
         bool top_ok = g >= 2;
@@ -2941,11 +2945,12 @@ int main(int argc, char **argv)
         for (int i = 0; i < na; i++)
             never_ok &= stats_plays(lib_path(a[i])) == 0;
         check(never_ok && memcmp(a, b, na * sizeof(uint32_t)) != 0, "Never played: no plays, another order each time");
-        g = smart_tracks(ids[6], 0, got, 400);
-        check(g == 1 && got[0] == t[4], "Most played 2024: the song played then");
-        char name[64];
-        smart_name(ids[6], name, sizeof(name));
-        check(strcmp(name, "Most played 2024") == 0, "its name: Most played 2024");
+        g = smart_tracks(kids[2], 0, got, 400);
+        check(g == 1 && got[0] == t[4], "2024: the song played then");
+        char name[64], all[64];
+        smart_short_name(kids[2], name, sizeof(name));
+        smart_short_name(kids[0], all, sizeof(all));
+        check(strcmp(name, "2024") == 0 && strcmp(all, "All time") == 0, "their names in it: All time, 2024");
 
         // in the folder tab: Playlists › the smart ones on top, with their icons
         app.folder[0] = 0;
@@ -2959,12 +2964,22 @@ int main(int argc, char **argv)
         select_index(2);
         press(KEY_A);
         run(TAB_TICKS + 4);
-        char up[128];
+        char up[128], row[64];
         ui_item_label(&app.items[0], up, sizeof(up));
-        check(app.pl == PL_OF_SMART(ids[1]) && app.items[1].kind == ITEM_TRACK && app.items[1].id == t[2]
-              && strcmp(up, "Playlists › Most played") == 0, "Most played opened: its songs, the most played first");
+        ui_item_label(&app.items[1], row, sizeof(row));
+        check(app.pl == PL_OF_SMART(ids[1]) && app.n_items == 1 + nk && app.items[1].kind == ITEM_SMART
+              && app.items[1].id == kids[0] && strcmp(row, "All time") == 0 && strcmp(up, "Playlists › Most played") == 0,
+              "Most played opened: All time, then the years");
         app.scroll = 0;
         shot("55a_smart_most");
+        select_index(1);
+        press(KEY_A);
+        run(TAB_TICKS + 4);
+        ui_item_label(&app.items[0], up, sizeof(up));
+        check(app.pl == PL_OF_SMART(kids[0]) && app.items[1].kind == ITEM_TRACK && app.items[1].id == t[2]
+              && strcmp(up, "Playlists › Most played › All time") == 0, "All time: its songs, the most played first");
+        app.scroll = 0;
+        shot("55b_smart_all_time");
         hold(100, LIST_Y + ROW_H + 8, 35);
         release();
         check(app.overlay == OV_ROWMENU && app_row_action(app.menu_item, 3) == ROWX_ADD && app_row_count(app.menu_item) == 4,
@@ -2978,8 +2993,12 @@ int main(int argc, char **argv)
         app.scroll = 0;
         tap(100, LIST_Y + 8);
         run(TAB_TICKS + 4);
+        check(app.pl == PL_OF_SMART(ids[1]) && app.items[app.sel].id == kids[0], "‹: back in Most played, on All time");
+        app.scroll = 0;
+        tap(100, LIST_Y + 8);
+        run(TAB_TICKS + 4);
         check(app.pl == PL_LIST && app.items[app.sel].kind == ITEM_SMART && app.items[app.sel].id == ids[1],
-              "‹: back on Most played");
+              "‹ again: the playlists, on Most played");
         app.pl = PL_FOLDERS;
         show_tab(TAB_ARTIST);
         run(30);

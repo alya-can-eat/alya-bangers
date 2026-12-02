@@ -55,7 +55,7 @@ static int limit(uint32_t id, int n)
 }
 
 static uint32_t c_changes = 0xFFFFFFFFu, c_fp;
-static uint32_t c_ids[SMART_MAX];
+static uint32_t c_ids[SMART_MAX];       // all with songs: Most played's (all time, the years) too
 static int c_counts[SMART_MAX], c_n;
 
 // The lists with songs and their sizes, counted again if the numbers or the library changed.
@@ -101,32 +101,59 @@ static void refresh(void)
     }
 }
 
+bool smart_is_child(uint32_t id)
+{
+    return SMART_KIND(id) == SMART_MOST_PLAYED || SMART_KIND(id) == SMART_YEAR;
+}
+
+int smart_children(uint32_t group, uint32_t *ids, int max)
+{
+    refresh();
+    int n = 0;
+    for (int i = 0; i < c_n && n < max && SMART_KIND(group) == SMART_MOST_GROUP; i++)
+        if (smart_is_child(c_ids[i]))
+            ids[n++] = c_ids[i];
+    return n;
+}
+
+int smart_size(uint32_t id)
+{
+    refresh();
+    if (SMART_KIND(id) == SMART_MOST_GROUP)
+    {
+        uint32_t kids[SMART_MAX];
+        return smart_children(id, kids, SMART_MAX);
+    }
+    for (int i = 0; i < c_n; i++)
+        if (c_ids[i] == id)
+            return c_counts[i];
+    return 0;
+}
+
 int smart_lists(uint32_t *ids, int *counts, int max)
 {
     refresh();
-    int n = c_n < max ? c_n : max;
-    for (int i = 0; i < n; i++)
+    // on top: Most played stands for all time and the years
+    int n = 0;
+    for (int i = 0; i < c_n && n < max; i++)
     {
-        ids[i] = c_ids[i];
+        uint32_t id = c_ids[i];
+        if (SMART_KIND(id) == SMART_YEAR)
+            continue;
+        if (SMART_KIND(id) == SMART_MOST_PLAYED)
+            id = SMART_ID(SMART_MOST_GROUP, 0);
+        ids[n] = id;
         if (counts)
-            counts[i] = c_counts[i];
+            counts[n] = smart_size(id);
+        n++;
     }
     return n;
 }
 
 int smart_count(void)
 {
-    refresh();
-    return c_n;
-}
-
-int smart_size(uint32_t id)
-{
-    refresh();
-    for (int i = 0; i < c_n; i++)
-        if (c_ids[i] == id)
-            return c_counts[i];
-    return 0;
+    uint32_t ids[SMART_MAX];
+    return smart_lists(ids, NULL, SMART_MAX);
 }
 
 int smart_tracks(uint32_t id, uint32_t seed, uint32_t *out, int max)
@@ -135,7 +162,8 @@ int smart_tracks(uint32_t id, uint32_t seed, uint32_t *out, int max)
     Cand *c = total ? malloc(total * sizeof(Cand)) : NULL;
     if (!c)
         return 0;
-    int kind = SMART_KIND(id), year = SMART_YEAR_OF(id), n = 0;
+    int kind = SMART_KIND(id) == SMART_MOST_GROUP ? SMART_MOST_PLAYED : SMART_KIND(id);   // its songs: all time
+    int year = SMART_YEAR_OF(id), n = 0;
     uint32_t now = (uint32_t)time(NULL);
     for (uint32_t t = 0; t < total; t++)
     {
@@ -175,16 +203,27 @@ int smart_tracks(uint32_t id, uint32_t seed, uint32_t *out, int max)
 
 void smart_name(uint32_t id, char *buf, int size)
 {
-    if (SMART_KIND(id) == SMART_YEAR)
-        snprintf(buf, size, txt(S_SMART_YEAR), SMART_YEAR_OF(id));
+    int k = SMART_KIND(id);
+    if (k == SMART_YEAR)
+        snprintf(buf, size, "%s %d", txt(S_SMART_MOST), SMART_YEAR_OF(id));
     else
-        snprintf(buf, size, "%s", txt(S_SMART_TOP + SMART_KIND(id)));
+        snprintf(buf, size, "%s", txt(k == SMART_MOST_GROUP ? S_SMART_MOST : S_SMART_TOP + k));
+}
+
+void smart_short_name(uint32_t id, char *buf, int size)
+{
+    if (SMART_KIND(id) == SMART_YEAR)
+        snprintf(buf, size, "%d", SMART_YEAR_OF(id));
+    else if (SMART_KIND(id) == SMART_MOST_PLAYED)
+        snprintf(buf, size, "%s", txt(S_SMART_ALL_TIME));
+    else
+        smart_name(id, buf, size);
 }
 
 uint32_t smart_icon(uint32_t id)
 {
-    // ★ 🔥 🕒 💤 ✨ 📅
-    static const uint32_t icons[] = { 0x2605, 0x1F525, 0x1F552, 0x1F4A4, 0x2728, 0x1F4C5 };
+    // ★ 🔥 🕒 💤 ✨ 📅 🔥
+    static const uint32_t icons[] = { 0x2605, 0x1F525, 0x1F552, 0x1F4A4, 0x2728, 0x1F4C5, 0x1F525 };
     int k = SMART_KIND(id);
-    return k <= SMART_YEAR ? icons[k] : 0x1F3B5;
+    return k <= SMART_MOST_GROUP ? icons[k] : 0x1F3B5;
 }

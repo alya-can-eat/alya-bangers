@@ -6,6 +6,7 @@
 #ifndef DSPLAYER_SMART_H__
 #define DSPLAYER_SMART_H__
 
+#include <stdbool.h>
 #include <stdint.h>
 
 typedef enum {
@@ -15,6 +16,7 @@ typedef enum {
     SMART_FORGOTTEN,        // played, but not for SMART_FORGET_DAYS; the more played first
     SMART_NEVER,            // no plays yet, in a new order each time it opens
     SMART_YEAR,             // the most plays in a year
+    SMART_MOST_GROUP,       // "Most played" on top: all time, then a year each (so the top stays short)
 } SmartKind;
 
 // One of them: its kind and (SMART_YEAR) the year.
@@ -26,13 +28,19 @@ typedef enum {
 #define SMART_MAX           24  // lists at most (with the years)
 #define SMART_FORGET_DAYS   60
 
-// The ones with songs, in order (the years newest first), and how many each has.
+// The ones on top with songs, in order, and how many each has (Most played:
+// how many lists are in it).
 int smart_lists(uint32_t *ids, int *counts, int max);
 int smart_count(void);
-int smart_size(uint32_t id);    // its songs (0: it has none)
+// What's in Most played: all time, then the years newest first.
+int smart_children(uint32_t group, uint32_t *ids, int max);
+int smart_size(uint32_t id);    // its songs (0: it has none); Most played: its lists
+bool smart_is_child(uint32_t id);   // in Most played (all time, a year)
 // Its songs, in its order (Never played: in the order of seed).
 int smart_tracks(uint32_t id, uint32_t seed, uint32_t *out, int max);
+// Its name: on top ("Most played"), and in Most played ("All time", "2026").
 void smart_name(uint32_t id, char *buf, int size);
+void smart_short_name(uint32_t id, char *buf, int size);
 uint32_t smart_icon(uint32_t id);
 
 #endif

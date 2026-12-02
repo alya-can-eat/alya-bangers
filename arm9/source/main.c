@@ -251,6 +251,15 @@ static void rebuild_list(void)
                 app.items[n++] = (Item){ ITEM_PLAYLIST, (uint32_t)k };
             }
         }
+        else if (PL_IS_SMART(app.pl) && SMART_KIND(PL_SMART_ID(app.pl)) == SMART_MOST_GROUP)
+        {
+            // Most played: all time, then the years
+            app.items[n++] = (Item){ ITEM_UP, 0 };
+            uint32_t kids[SMART_MAX];
+            int nk = smart_children(PL_SMART_ID(app.pl), kids, SMART_MAX);
+            for (int i = 0; i < nk; i++)
+                app.items[n++] = (Item){ ITEM_SMART, kids[i] };
+        }
         else if (app.pl >= 0 || PL_IS_SMART(app.pl))
         {
             // its songs: in its order, or sorted for showing (the order it keeps doesn't change)
@@ -795,8 +804,11 @@ static void activate(int i)
         if (app.pl != PL_FOLDERS)
         {
             // a playlist: back to the playlists; the playlists: back to the folders
+            // (all time or a year: back to Most played)
             int was = app.pl;
-            app.pl = was >= 0 || PL_IS_SMART(was) ? PL_LIST : PL_FOLDERS;
+            bool child = PL_IS_SMART(was) && smart_is_child(PL_SMART_ID(was));
+            app.pl = child ? PL_OF_SMART(SMART_ID(SMART_MOST_GROUP, 0))
+                     : was >= 0 || PL_IS_SMART(was) ? PL_LIST : PL_FOLDERS;
             show_tab_dir(TAB_FOLDER, -1);
             if (was >= 0)
                 select_item(ITEM_PLAYLIST, (uint32_t)was);

@@ -270,15 +270,24 @@ void ui_item_label(const Item *it, char *buf, int size)
         snprintf(buf, size, "%s", pl_name((int)it->id));
         break;
     case ITEM_SMART:
-        smart_name(it->id, buf, size);
+        if (smart_is_child(it->id))
+            smart_short_name(it->id, buf, size);    // in Most played: "All time", "2026"
+        else
+            smart_name(it->id, buf, size);
         break;
     case ITEM_UP:
     {
         if (app.pl != PL_FOLDERS)
         {
-            // "Playlists", "Playlists › Night drive", "Playlists › Most played"
-            char name[64];
-            if (PL_IS_SMART(app.pl))
+            // "Playlists", "Playlists › Night drive", "Playlists › Most played › 2026"
+            char name[96];
+            if (PL_IS_SMART(app.pl) && smart_is_child(PL_SMART_ID(app.pl)))
+            {
+                char sub[32];
+                smart_short_name(PL_SMART_ID(app.pl), sub, sizeof(sub));
+                snprintf(name, sizeof(name), "%s › %s", txt(S_SMART_MOST), sub);
+            }
+            else if (PL_IS_SMART(app.pl))
                 smart_name(PL_SMART_ID(app.pl), name, sizeof(name));
             if (app.pl >= 0 || PL_IS_SMART(app.pl))
                 snprintf(buf, size, "%s › %s", txt(S_PLAYLISTS), app.pl >= 0 ? pl_name(app.pl) : name);

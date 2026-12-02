@@ -13,11 +13,10 @@ Find your music by artist, album, song title or folder.
 - Your playlists are on top of the Folder tab. Playlists from your PC come along when you convert.
 - Smart playlists, on top of yours, made from your ratings and plays each time you open one:
   - ★ Top rated: 5 stars, then 4, the more played first
-  - 🔥 Most played: the 50 with the most plays
+  - 🔥 Most played: *All time* (the 50 with the most plays), then one list per year (the 50 most played in it), newest first; so the top stays short over the years
   - 🕒 Recently played: the last 50, newest first
   - 💤 Not heard in a while: played, but not in the last 60 days (the more played first, 50 at most)
   - ✨ Never played: 50 without a play, in a new order each time
-  - 📅 Most played 2026, 2025, …: the 50 most played in each year
   - Only the ones with songs show. They can't be changed; hold one for *Add to playlist* to keep it as a playlist of your own.
 - The bar at the bottom: play/pause, next, add to queue, ⮟ the player, sort, brightness, ⋮ settings
 - Japanese, Chinese, Cyrillic and Vietnamese names and even emoji show up correctly.
