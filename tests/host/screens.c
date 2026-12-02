@@ -224,6 +224,29 @@ static void set_choose(int row, int option)
     run(OV_TICKS);
 }
 
+// A redraw of only the rows where text scrolls equals a whole one, a moment
+// later (the text has moved on).
+static bool partial_like_whole(Screen s)
+{
+    static uint16_t part[SCREEN_W * SCREEN_H];
+    bool (*draw)(void) = s == SCREEN_TOP ? ui_draw_top : ui_draw_bottom;
+    redraw = true;
+    draw();
+    int y0, y1;
+    if (!ui_moving(s, &y0, &y1))
+        return false;
+    uint32_t frame = app.frame;
+    app.frame += 37;
+    memcpy(part, gfx_canvas(s)->px, sizeof(part));
+    draw_screen(s, true, y0, y1);
+    bool moved = memcmp(part, gfx_canvas(s)->px, sizeof(part)) != 0;
+    memcpy(part, gfx_canvas(s)->px, sizeof(part));
+    draw();
+    bool same = memcmp(part, gfx_canvas(s)->px, sizeof(part)) == 0;
+    app.frame = frame;
+    return moved && same;
+}
+
 static int find_row(const char *label)
 {
     for (int i = 0; i < app.n_items; i++)
@@ -3882,6 +3905,73 @@ int main(int argc, char **argv)
         press(KEY_SELECT);
         run(SLIDE_TICKS + 4);
         player_stop();
+    }
+
+    // Only scrolling text moving: just its rows are drawn again, they come out
+    // as a whole redraw would, and only they are copied to the screen.
+    {
+        uint32_t long_t = LIB_NONE;
+        for (uint32_t t = 0; t < lib_track_count() && long_t == LIB_NONE; t++)
+        {
+            char title[256];
+            if (lib_tag_joined(t, "title", " / ", title, sizeof(title)) > 0 && font_text_width(title) > 300)
+                long_t = t;
+        }
+        check(long_t != LIB_NONE, "(a song with a long title)");
+        queue_set(&long_t, 1, 0);
+        open_pos(0, 0, true, SA_NONE);
+        run(40);
+        if (!app.player_mode)
+        {
+            slide_to(true);
+            run(SLIDE_TICKS + 4);
+        }
+        run(60);
+        check(partial_like_whole(SCREEN_BOTTOM), "the player's title: only its rows, as drawn whole");
+        // in the app's own frames: the title's rows, nothing else (paused: the
+        // test's songs are short, their progress bars move all the time)
+        toggle_pause();
+        run(30);
+        int y0, y1;
+        ui_moving(SCREEN_BOTTOM, &y0, &y1);
+        Canvas *b = gfx_canvas(SCREEN_BOTTOM);
+        bool rows_ok = true, partial_seen = false;
+        for (int i = 0; i < 30; i++)
+        {
+            gfx_present();
+            tick(0);
+            if (b->dirty && b->rows_only)
+            {
+                partial_seen = true;
+                rows_ok &= b->ry0 == y0 && b->ry1 == y1;
+            }
+        }
+        check(partial_seen && rows_ok && y1 - y0 <= 2 * ROW_H, "while it scrolls: only those rows go to the screen");
+        gfx_present();
+        check(memcmp(bgGetGfxPtr(1), b->px, SCREEN_W * SCREEN_H * 2) == 0, "(the screen as drawn)");
+        toggle_pause();
+        slide_to(false);
+        run(SLIDE_TICKS + 4);
+        check(partial_like_whole(SCREEN_TOP), "the top screen's song title: the same");
+        // the list: the long title highlighted scrolls in its row
+        show_tab(TAB_TITLE);
+        run(TAB_TICKS + 4);
+        int lr = -1;
+        for (int i = 0; i < app.n_items && lr < 0; i++)
+        {
+            char lb[256];
+            ui_item_label(&app.items[i], lb, sizeof(lb));
+            if (font_text_width(lb) > 300)
+                lr = i;
+        }
+        select_index(lr);
+        app.sel_on = true;
+        run(20);
+        check(lr >= 0 && partial_like_whole(SCREEN_BOTTOM), "a long row in the list: the same");
+        show_tab(TAB_ARTIST);
+        run(TAB_TICKS + 4);
+        player_stop();
+        run(10);
     }
 
     if (film_on)

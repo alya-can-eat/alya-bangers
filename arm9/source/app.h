@@ -410,6 +410,9 @@ void ui_capture_list(void);
 // (scrolling text, the record, the visualizer), so they need redrawing.
 bool ui_draw_top(void);
 bool ui_draw_bottom(void);
+// Rows y0..y1 - 1 of a screen where text scrolls (from its last drawing): if
+// nothing else changed, drawing just those rows again is enough.
+bool ui_moving(Screen s, int *y0, int *y1);
 
 // Text for list rows and the current song (shared by drawing and input).
 void ui_item_label(const Item *it, char *buf, int size);

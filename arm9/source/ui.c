@@ -126,7 +126,25 @@ static void edge(Canvas *c, int x, int y, uint16_t *buf, int mode, int amount)
     }
 }
 
-// Scrolling text made of colored pieces. Returns true if it scrolls.
+// Rows of each screen where text scrolls (ui_moving), from the last drawing.
+static int mv_y0[2], mv_y1[2];
+
+static void moving_clear(Screen s)
+{
+    mv_y0[s] = SCREEN_H;
+    mv_y1[s] = 0;
+}
+
+bool ui_moving(Screen s, int *y0, int *y1)
+{
+    *y0 = mv_y0[s];
+    *y1 = mv_y1[s];
+    return mv_y1[s] > mv_y0[s];
+}
+
+// Scrolling text made of colored pieces. Returns false even when it scrolls:
+// it moves on its own rows (ui_moving), the rest of the screen needn't be
+// drawn again for it.
 static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col,
                     int n, uint32_t t, bool center)
 {
@@ -147,6 +165,13 @@ static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const 
             pen += font_draw_ex(c, pen, y, x, x + w, s[i], col[i], jp, 1);
         return false;
     }
+    for (int k = 0; k < 2; k++)
+        if (c == gfx_canvas((Screen)k))
+        {
+            int y1 = y + (ROW_H > FONT_HEIGHT ? ROW_H : FONT_HEIGHT);
+            mv_y0[k] = y < mv_y0[k] ? y : mv_y0[k];
+            mv_y1[k] = y1 > mv_y1[k] ? y1 : mv_y1[k];
+        }
     int period = tw + GAP;
     uint32_t lap = HOLD_FRAMES + period;
     uint32_t tt = t % lap;
@@ -167,7 +192,7 @@ static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const 
     if (away > 0)
         edge(c, x, y, left, EDGE_LEFT, (away > EDGE_RAMP ? EDGE_RAMP : away) * 256 / EDGE_RAMP);
     edge(c, x + w - EDGE_W, y, right, EDGE_RIGHT, 256);
-    return true;
+    return false;
 }
 
 static bool marquee1(Canvas *c, int x, int y, int w, const char *s, uint16_t col, uint32_t t,
@@ -1087,20 +1112,24 @@ static bool draw_background(int p2)
         return bg_job != LIB_NONE;
     }
     bool busy = bg_job != LIB_NONE;
-    const int words = SCREEN_W * SCREEN_H / 2;
-    uint32_t *dst = (uint32_t *)(void *)T->px;
-    const uint32_t *src = (const uint32_t *)bg_cur;
+    // only the rows being drawn (gfx_limit_rows)
+    int r0 = T->cy0, r1 = T->cy1;
+    if (r1 <= r0)
+        return busy;
+    const int off = r0 * SCREEN_W / 2, words = (r1 - r0) * SCREEN_W / 2;
+    uint32_t *dst = (uint32_t *)(void *)T->px + off;
+    const uint32_t *src = (const uint32_t *)(const void *)bg_cur + off;
     if (bg_fading)
     {
         int k = 1 + (int)(app.frame - bg_fade_from) * 3 / BG_FADE;
         if (k >= 4)
         {
             bg_swap();
-            src = (const uint32_t *)bg_cur;
+            src = (const uint32_t *)(const void *)bg_cur + off;
         }
         else
         {
-            quarters(dst, src, (const uint32_t *)bg_new, 0, k, words);
+            quarters(dst, src, (const uint32_t *)(const void *)bg_new + off, 0, k, words);
             src = dst;
         }
     }
@@ -1109,7 +1138,7 @@ static bool draw_background(int p2)
     if (k2 < 4)
         quarters(dst, src, NULL, C_BG | ((uint32_t)C_BG << 16), 4 - k2, words);
     else if (src != dst)
-        memcpy(dst, src, SCREEN_W * SCREEN_H * 2);
+        memcpy(dst, src, (size_t)words * 4);
     T->dirty = true;
     return busy;
 }
@@ -1121,6 +1150,7 @@ static bool ui_draw_top_screen(void);
 bool ui_draw_top(void)
 {
     T = gfx_canvas(SCREEN_TOP);
+    moving_clear(SCREEN_TOP);
     if (app.debug_at == DEBUG_TOP)
     {
         debug_draw(T);
@@ -1651,7 +1681,7 @@ static void draw_bar(int oy)
 // into a scratch screen, then its rows are copied onto the real one, moved down
 
 static uint16_t scratch_px[SCREEN_W * SCREEN_H] __attribute__((aligned(4)));
-static Canvas scratch = { scratch_px, true, 0, 0, SCREEN_W, SCREEN_H };
+static Canvas scratch = { .px = scratch_px, .dirty = true, .cx1 = SCREEN_W, .cy1 = SCREEN_H };
 
 static int ov_progress(void)
 {
@@ -3768,6 +3798,7 @@ static bool (*panel_fn(Overlay ov))(int)
 bool ui_draw_bottom(void)
 {
     B = gfx_canvas(SCREEN_BOTTOM);
+    moving_clear(SCREEN_BOTTOM);
     if (app.debug_at == DEBUG_BOTTOM)
     {
         debug_draw(B);

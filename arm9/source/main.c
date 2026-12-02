@@ -3411,6 +3411,20 @@ static uint32_t select_key(uint32_t down, uint32_t held)
     return down;
 }
 
+// Draws a screen: all of it, or (partial) only rows y0..y1 - 1, where text
+// scrolls and nothing else changed. Only the rows drawn go to the screen.
+static bool draw_screen(Screen s, bool partial, int y0, int y1)
+{
+    Canvas *c = gfx_canvas(s);
+    if (!partial)
+        return s == SCREEN_TOP ? ui_draw_top() : ui_draw_bottom();
+    gfx_rows(c, y0, y1);
+    gfx_limit_rows(c, y0, y1);
+    bool anim = s == SCREEN_TOP ? ui_draw_top() : ui_draw_bottom();
+    gfx_unlimit(c);
+    return anim;
+}
+
 static uint32_t vert_since;
 
 static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
@@ -4427,7 +4441,14 @@ static void app_tick_all(void)
         dirty_top = dirty_bottom = true;
         redraw = false;
     }
-    bool need_top = dirty_top || anim_top, need_bottom = dirty_bottom || anim_bottom;
+    // Only scrolling text moving: just its rows, and only when it has moved on.
+    static uint32_t frame_drawn[2];
+    int my0[2], my1[2];
+    bool moving[2];
+    for (int k = 0; k < 2; k++)
+        moving[k] = ui_moving((Screen)k, &my0[k], &my1[k]) && app.frame != frame_drawn[k];
+    bool need_top = dirty_top || anim_top || moving[SCREEN_TOP];
+    bool need_bottom = dirty_bottom || anim_bottom || moving[SCREEN_BOTTOM];
     static uint32_t debug_drawn;
     if (app.debug_at == DEBUG_TOP)
         need_top = now - debug_drawn >= DEBUG_EVERY;    // it changes little from frame to frame
@@ -4436,20 +4457,24 @@ static void app_tick_all(void)
     if (need_top && (top_turn || !need_bottom))
     {
         uint32_t t0 = perf_ticks();
-        anim_top = ui_draw_top();
+        anim_top = draw_screen(SCREEN_TOP, !dirty_top && !anim_top && app.debug_at != DEBUG_TOP,
+                               my0[SCREEN_TOP], my1[SCREEN_TOP]);
         perf_add(PERF_TOP, perf_ticks() - t0);
         if (app.debug_at == DEBUG_TOP)
             debug_drawn = now;
+        frame_drawn[SCREEN_TOP] = app.frame;
         dirty_top = false;
         top_turn = false;
     }
     else if (need_bottom)
     {
         uint32_t t0 = perf_ticks();
-        anim_bottom = ui_draw_bottom();
+        anim_bottom = draw_screen(SCREEN_BOTTOM, !dirty_bottom && !anim_bottom && app.debug_at != DEBUG_BOTTOM,
+                                  my0[SCREEN_BOTTOM], my1[SCREEN_BOTTOM]);
         perf_add(PERF_BOTTOM, perf_ticks() - t0);
         if (app.debug_at == DEBUG_BOTTOM)
             debug_drawn = now;
+        frame_drawn[SCREEN_BOTTOM] = app.frame;
         dirty_bottom = false;
         top_turn = true;
     }

@@ -15,6 +15,9 @@ The rest is technical stuff, in case you're curious :-D
   - A frame has 16.7 ms. After the copy to the screens, the keys and the drawing, reading ahead and the equalizer get what's left of 14 ms (the rest is margin).
   - While 4 or more blocks (0.5 s) are ready ahead, a block (about 9 ms on a DSpico) is read only if the frame has the time for it, one per frame.
   - When fewer are ready, it reads everything that's missing at once, however long drawing has to wait.
+- Drawing: both screens are drawn into buffers in RAM, and what changed is copied to the screens at the next vblank.
+  - A whole screen takes about 14 to 22 ms on a DS Lite (debug screen), more than a frame. So it's drawn again whole only when something on it changed or an animation runs.
+  - Text that scrolls (a long title, the highlighted row) moves on its own rows: if nothing else changed, only those rows are drawn again (the screen's drawing, cut to them) and copied to the screen.
   - The ARM7 (and with it the sound hardware) has priority on main RAM, so copying whole screens can't make the sound wait.
 - Seek restarts the stream at a block boundary (0.125 s steps).
 - Gapless: the next song in the queue is opened while this one plays. Where this one ends, in the middle of a block, the next one's first sample follows in the same block, and on from there; the hardware never stops.

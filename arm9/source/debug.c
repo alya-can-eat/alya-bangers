@@ -206,6 +206,7 @@ static void graph_update(void)
     uint32_t n = perf.frames_total - graph_frames;
     if (n == 0)
         return;
+    gfx_rows(C, GRAPH_Y, GRAPH_Y + GRAPH_H);     // only these go to the screen
     graph_frames = perf.frames_total;
     int k = n >= PERF_HIST ? PERF_HIST : (int)n;
     if (k < PERF_HIST)
@@ -217,7 +218,6 @@ static void graph_update(void)
     columns(PERF_HIST - k, PERF_HIST);
     columns(LABEL_X - k, LABEL_X + 7 * 6);     // the label moved too: under it again, then it
     line_label();
-    C->dirty = true;
 }
 
 // What stays: the background, the names, the legend's colors.
@@ -245,6 +245,8 @@ static void labels(void)
 // parts, 5.. the rows.
 static void text_line(int i)
 {
+    int y = i == 0 ? 0 : (i <= 2 ? 10 + (i - 1) * LH : (i <= 4 ? LEGEND_Y + (i - 3) * LH : ROWS_Y + (i - 5) * LH));
+    gfx_rows(C, y, y + (i == 0 ? 9 : LH));
     uint32_t frames = perf.frames ? perf.frames : 1;
     switch (i)
     {

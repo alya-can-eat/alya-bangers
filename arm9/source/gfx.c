@@ -9,8 +9,8 @@
 static uint16_t back_top[SCREEN_W * SCREEN_H] __attribute__((aligned(32)));
 static uint16_t back_bottom[SCREEN_W * SCREEN_H] __attribute__((aligned(32)));
 static Canvas canvases[2] = {
-    { back_top, true, 0, 0, SCREEN_W, SCREEN_H },
-    { back_bottom, true, 0, 0, SCREEN_W, SCREEN_H },
+    { .px = back_top, .dirty = true, .cx1 = SCREEN_W, .cy1 = SCREEN_H },
+    { .px = back_bottom, .dirty = true, .cx1 = SCREEN_W, .cy1 = SCREEN_H },
 };
 static uint16_t *vram[2];
 
@@ -40,16 +40,48 @@ void gfx_present(void)
         Canvas *c = &canvases[i];
         if (!c->dirty)
             continue;
-        // A bitmap row is 256 pixels both in RAM and in VRAM, so the 192
-        // visible rows are one contiguous copy.
-        DC_FlushRange(c->px, sizeof(back_top));
-        dmaCopy(c->px, vram[i], sizeof(back_top));
+        // A bitmap row is 256 pixels both in RAM and in VRAM, so rows are one
+        // contiguous copy.
+        int y0 = c->rows_only ? c->ry0 : 0, y1 = c->rows_only ? c->ry1 : SCREEN_H;
+        if (y1 > y0)
+        {
+            DC_FlushRange(c->px + y0 * SCREEN_W, (y1 - y0) * SCREEN_W * 2);
+            dmaCopy(c->px + y0 * SCREEN_W, vram[i] + y0 * SCREEN_W, (y1 - y0) * SCREEN_W * 2);
+        }
         c->dirty = false;
+        c->rows_only = false;
     }
+}
+
+void gfx_rows(Canvas *c, int y0, int y1)
+{
+    y0 = y0 < 0 ? 0 : y0;
+    y1 = y1 > SCREEN_H ? SCREEN_H : y1;
+    if (y1 <= y0)
+        return;
+    if (!c->rows_only)
+    {
+        if (c->dirty)
+            return;             // already all of it
+        c->rows_only = true;
+        c->ry0 = y0;
+        c->ry1 = y1;
+    }
+    else
+    {
+        c->ry0 = y0 < c->ry0 ? y0 : c->ry0;
+        c->ry1 = y1 > c->ry1 ? y1 : c->ry1;
+    }
+    c->dirty = true;
 }
 
 void gfx_clip(Canvas *c, int x0, int y0, int x1, int y1)
 {
+    if (c->limited)
+    {
+        y0 = y0 < c->ly0 ? c->ly0 : y0;
+        y1 = y1 > c->ly1 ? c->ly1 : y1;
+    }
     c->cx0 = x0 < 0 ? 0 : x0;
     c->cy0 = y0 < 0 ? 0 : y0;
     c->cx1 = x1 > SCREEN_W ? SCREEN_W : x1;
@@ -59,6 +91,22 @@ void gfx_clip(Canvas *c, int x0, int y0, int x1, int y1)
 void gfx_unclip(Canvas *c)
 {
     gfx_clip(c, 0, 0, SCREEN_W, SCREEN_H);
+}
+
+void gfx_limit_rows(Canvas *c, int y0, int y1)
+{
+    c->limited = false;
+    gfx_unclip(c);
+    c->ly0 = y0;
+    c->ly1 = y1;
+    c->limited = true;
+    gfx_unclip(c);
+}
+
+void gfx_unlimit(Canvas *c)
+{
+    c->limited = false;
+    gfx_unclip(c);
 }
 
 static inline void span(Canvas *c, int y, int x0, int x1, uint16_t color)

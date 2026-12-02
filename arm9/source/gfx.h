@@ -30,14 +30,27 @@ typedef struct {
     uint16_t *px;   // SCREEN_W * SCREEN_H pixels
     bool dirty;
     int cx0, cy0, cx1, cy1;     // clip rectangle, x1/y1 exclusive
+    // Drawing only rows ly0..ly1 - 1 (gfx_limit_rows): every clip stays inside them.
+    bool limited;
+    int ly0, ly1;
+    // Only rows ry0..ry1 - 1 changed (gfx_rows): gfx_present copies just these.
+    bool rows_only;
+    int ry0, ry1;
 } Canvas;
 
 void gfx_init(void);
 Canvas *gfx_canvas(Screen s);
+// Copies what changed to the screens (all of a canvas, or its rows from gfx_rows).
 void gfx_present(void);
+// Only rows y0..y1 - 1 changed since the last gfx_present (more calls: all of them).
+void gfx_rows(Canvas *c, int y0, int y1);
 
 void gfx_clip(Canvas *c, int x0, int y0, int x1, int y1);
 void gfx_unclip(Canvas *c);
+// A redraw of only some rows: the whole screen's drawing, cut to rows y0..y1 - 1.
+// Whatever writes pixels itself keeps to cy0..cy1.
+void gfx_limit_rows(Canvas *c, int y0, int y1);
+void gfx_unlimit(Canvas *c);
 
 void gfx_fill(Canvas *c, int x, int y, int w, int h, uint16_t color);
 void gfx_rect(Canvas *c, int x, int y, int w, int h, uint16_t color);   // 1 px outline
