@@ -1127,10 +1127,9 @@ static void toggle_add_mode(void)
 // all of them read (the DS Lite's firmware has one, but they don't), so it
 // goes where the ones known keep theirs, if they're on the card:
 // - akmenu-next: /_nds/akmenunext/backlight.ini, "[brightness]" "brightness = 0..3"
-//   (without the file it starts at 1, so the file is made, as it makes it)
 // - Pico Launcher Enhanced: /_pico/settings.json, "backlightLevel": 0..3
-//   (without it, it leaves the brightness alone: nothing written)
-// Only that one digit is overwritten, in place; nothing else of a file changes.
+// Only that one digit is overwritten, in place; nothing else of a file
+// changes, and no other app's file is made: without it, nothing is written.
 static const char *akmenu_dir = "/_nds/akmenunext";
 static const char *ple_settings = "/_pico/settings.json";
 static bool launcher_bl_pending;
@@ -1177,17 +1176,7 @@ static void launcher_brightness_save(void)
     char want = (char)('0' + (app.set.brightness - 2));
     char ini[300];
     snprintf(ini, sizeof(ini), "%s/backlight.ini", akmenu_dir);
-    struct stat st;
-    if (!set_level_digit(ini, "[brightness]", "brightness", '=', want) && stat(akmenu_dir, &st) == 0
-        && S_ISDIR(st.st_mode))
-    {
-        FILE *f = fopen(ini, "wb");
-        if (f)
-        {
-            fprintf(f, "[brightness]\nbrightness = %c\n", want);
-            fclose(f);
-        }
-    }
+    set_level_digit(ini, "[brightness]", "brightness", '=', want);
     set_level_digit(ple_settings, NULL, "\"backlightLevel\"", ':', want);
 }
 

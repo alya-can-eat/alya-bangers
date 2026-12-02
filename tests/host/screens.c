@@ -1593,12 +1593,8 @@ int main(int argc, char **argv)
         snprintf(want, sizeof(want), "%s", before);
         *strstr(want, "3,") = '0';
         check(n == strlen(before) && strcmp(got, want) == 0, "Pico Launcher Enhanced: backlightLevel 0, the rest as it was");
-        memset(got, 0, sizeof(got));
-        f = fopen(ini, "rb");
-        n = f ? fread(got, 1, sizeof(got) - 1, f) : 0;
-        if (f)
-            fclose(f);
-        check(strcmp(got, "[brightness]\nbrightness = 0\n") == 0, "akmenu-next without its backlight.ini: made, as it makes it");
+        struct stat ist;
+        check(stat(ini, &ist) != 0, "akmenu-next without its backlight.ini: none made (another app's file)");
         static const char ak_before[] = "[other]\nbrightness = 2\n\n[brightness]\nbrightness = 1\n";
         f = fopen(ini, "wb");
         fputs(ak_before, f);
