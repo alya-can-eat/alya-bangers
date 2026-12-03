@@ -166,9 +166,12 @@ static StatRec *get_or_add(const char *rel)
     return &recs[i];
 }
 
+static bool dirs_made;          // its folder made (once, not at every save)
+
 void stats_set_file(const char *path)
 {
     snprintf(file_path, sizeof(file_path), "%s", path);
+    dirs_made = false;
 }
 
 static void new_path(char *out, int size)
@@ -266,7 +269,9 @@ bool stats_save(void)
 {
     char tmp[256];
     new_path(tmp, sizeof(tmp));
-    make_dirs_for(file_path);
+    if (!dirs_made)
+        make_dirs_for(file_path);
+    dirs_made = true;
     StatsHeader h;
     memset(&h, 0, sizeof(h));
     memcpy(h.magic, "ABST", 4);

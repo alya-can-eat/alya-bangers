@@ -54,9 +54,39 @@ typedef struct {
 
 static char file_path[256] = DEFAULT_FILE;
 
+// What the file holds since this run wrote it. A save that changes only the
+// header (the position, the song, a setting) writes just that and the check
+// at the end, in place: no clusters freed and taken again, a few sectors
+// instead of the whole queue. One that changes nothing writes nothing.
+static struct {
+    bool known, dirs;
+    bool in_place;              // the last save (tests, the debug screen)
+    StateHeader h;
+    uint32_t q_count, q_hash, q_crc;
+} saved;
+
 void state_set_file(const char *path)
 {
     snprintf(file_path, sizeof(file_path), "%s", path);
+    saved.known = saved.dirs = false;
+}
+
+bool state_saved_in_place(void)
+{
+    return saved.in_place;
+}
+
+// Tells a changed queue from the same one (FNV-1a over its words): much
+// quicker than its CRC, which is only worked out again when it changed.
+static uint32_t queue_hash(const QueueEntry *e, uint32_t n)
+{
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        h = (h ^ e[i].track) * 16777619u;
+        h = (h ^ e[i].seq) * 16777619u;
+    }
+    return h;
 }
 
 // paths.txt in the folder of the state file
@@ -113,8 +143,10 @@ bool state_load(Settings *s, Theme *t, Resume *r)
 {
     memset(r, 0, sizeof(*r));
     *t = theme_default;
+    saved.known = false;
     FILE *f = fopen(file_path, "rb");
-    if (f == NULL && strcmp(file_path, DEFAULT_FILE) == 0)
+    bool old_name = f == NULL && strcmp(file_path, DEFAULT_FILE) == 0;
+    if (old_name)
         f = fopen(OLD_FILE, "rb");      // saved under the old name: read it, save under the new
     if (f == NULL)
         return false;
@@ -157,20 +189,27 @@ bool state_load(Settings *s, Theme *t, Resume *r)
         e = malloc(h.queue_count * sizeof(QueueEntry));
         ok = e != NULL && fread(e, sizeof(QueueEntry), h.queue_count, f) == h.queue_count;
     }
-    uint32_t crc = 0;
+    uint32_t crc = 0, q_crc = 0;
     if (ok)
     {
         ok = fread(&crc, 1, 4, f) == 4;
-        uint32_t c = crc32(&raw, h.header_size);
-        if (h.queue_count)
-            c ^= crc32(e, h.queue_count * sizeof(QueueEntry));
-        ok = ok && c == crc;
+        q_crc = h.queue_count ? crc32(e, h.queue_count * sizeof(QueueEntry)) : 0;
+        ok = ok && (crc32(&raw, h.header_size) ^ q_crc) == crc;
     }
     fclose(f);
     if (!ok)
     {
         free(e);
         return false;
+    }
+    // today's layout, read from where it's saved: the next save can be in place
+    saved.known = h.version == STATE_VERSION && !old_name;
+    if (saved.known)
+    {
+        saved.h = raw.v3;
+        saved.q_count = h.queue_count;
+        saved.q_hash = h.queue_count ? queue_hash(e, h.queue_count) : 0;
+        saved.q_crc = q_crc;
     }
 
     *s = h.settings;
@@ -218,7 +257,9 @@ bool state_load(Settings *s, Theme *t, Resume *r)
 
 bool state_save(const Settings *s, const Theme *t, const Resume *r)
 {
-    make_dirs_for(file_path);
+    if (!saved.dirs)
+        make_dirs_for(file_path);
+    saved.dirs = true;
 
     StateHeader h;
     memset(&h, 0, sizeof(h));
@@ -238,17 +279,48 @@ bool state_save(const Settings *s, const Theme *t, const Resume *r)
     h.theme[1] = t->text;
     h.theme[2] = t->acc;
 
-    uint32_t crc = crc32(&h, sizeof(h));
-    if (h.queue_count)
-        crc ^= crc32(queue_entries(), h.queue_count * sizeof(QueueEntry));
+    uint32_t qn = h.queue_count;
+    uint32_t q_hash = qn ? queue_hash(queue_entries(), qn) : 0;
+    bool same_queue = saved.known && saved.q_count == qn && saved.q_hash == q_hash;
+    if (same_queue && memcmp(&saved.h, &h, sizeof(h)) == 0)
+    {
+        saved.in_place = true;
+        return true;                // nothing new
+    }
+    uint32_t q_crc = same_queue ? saved.q_crc : (qn ? crc32(queue_entries(), qn * sizeof(QueueEntry)) : 0);
+    uint32_t crc = crc32(&h, sizeof(h)) ^ q_crc;
 
-    FILE *f = fopen(file_path, "wb");
-    if (f == NULL)
-        return false;
-    bool ok = fwrite(&h, 1, sizeof(h), f) == sizeof(h);
-    if (ok && h.queue_count)
-        ok = fwrite(queue_entries(), sizeof(QueueEntry), h.queue_count, f) == h.queue_count;
-    ok = ok && fwrite(&crc, 1, 4, f) == 4;
+    // the same queue: the header and the check at the end, in place
+    FILE *f = same_queue ? fopen(file_path, "r+b") : NULL;
+    saved.in_place = f != NULL;
+    bool ok;
+    if (f)
+    {
+        ok = fwrite(&h, 1, sizeof(h), f) == sizeof(h)
+             && fseek(f, (long)(sizeof(h) + qn * sizeof(QueueEntry)), SEEK_SET) == 0
+             && fwrite(&crc, 1, 4, f) == 4;
+    }
+    else
+    {
+        f = fopen(file_path, "wb");
+        if (f == NULL)
+        {
+            saved.known = false;
+            return false;
+        }
+        ok = fwrite(&h, 1, sizeof(h), f) == sizeof(h);
+        if (ok && qn)
+            ok = fwrite(queue_entries(), sizeof(QueueEntry), qn, f) == qn;
+        ok = ok && fwrite(&crc, 1, 4, f) == 4;
+    }
     ok = (fclose(f) == 0) && ok;
+    saved.known = ok;
+    if (ok)
+    {
+        saved.h = h;
+        saved.q_count = qn;
+        saved.q_hash = q_hash;
+        saved.q_crc = q_crc;
+    }
     return ok;
 }

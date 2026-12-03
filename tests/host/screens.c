@@ -2011,6 +2011,41 @@ int main(int argc, char **argv)
     queue_clear();
     Theme t2;
     check(state_load(&s2, &t2, &r2) && queue_count() == 15 && r2.path[0], "state saved and restored");
+    // Only a setting changed: written in place (the header and the check at
+    // the end), byte for byte what a whole write gives. Nothing changed:
+    // nothing written. Another queue: written whole.
+    {
+        static uint8_t in_place[64 * 1024], whole[64 * 1024];
+        size_t n_in = 0, n_whole = 0;
+        app.set.clock_12h ^= 1;
+        save_now();
+        bool was_in_place = state_saved_in_place();
+        FILE *f = fopen(state, "rb");
+        n_in = f ? fread(in_place, 1, sizeof(in_place), f) : 0;
+        if (f) fclose(f);
+        state_set_file(state);          // (forgets what the file holds)
+        save_now();
+        bool now_whole = !state_saved_in_place();
+        f = fopen(state, "rb");
+        n_whole = f ? fread(whole, 1, sizeof(whole), f) : 0;
+        if (f) fclose(f);
+        check(was_in_place && now_whole && n_in > 600 && n_in == n_whole && memcmp(in_place, whole, n_in) == 0,
+              "a setting changed: saved in place, the same as written whole");
+        save_now();
+        f = fopen(state, "rb");
+        n_in = f ? fread(in_place, 1, sizeof(in_place), f) : 0;
+        if (f) fclose(f);
+        check(state_saved_in_place() && n_in == n_whole && memcmp(in_place, whole, n_in) == 0, "nothing changed: the same");
+        uint32_t one = queue_entries()[0].track;
+        queue_append(&one, 1);
+        save_now();
+        check(!state_saved_in_place() && state_load(&s2, &t2, &r2) && queue_count() == 16, "another queue: written whole");
+        queue_remove(15);
+        app.set.clock_12h ^= 1;
+        save_now();
+        check(state_load(&s2, &t2, &r2) && queue_count() == 15 && s2.clock_12h == app.set.clock_12h,
+              "(and back)");
+    }
 
     // shuffle by album: each album's songs together, in their order; the albums shuffled
     {

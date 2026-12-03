@@ -61,6 +61,8 @@ void state_set_file(const char *path);
 // unchanged, the queue. A file from before themes gives the default theme.
 bool state_load(Settings *s, Theme *t, Resume *r);
 bool state_save(const Settings *s, const Theme *t, const Resume *r);
+// The last save only wrote the header in place (or nothing: nothing new).
+bool state_saved_in_place(void);
 
 // Paths kept next to the state file, in paths.txt (one "key=value" a line):
 // the .nds that Settings › Misc starts, and the music folder ("" for /music).
