@@ -55,6 +55,8 @@ static uint32_t last_vblank;
 static bool redraw = true;
 // Only the bottom screen changed (all of it): the top isn't drawn again for it.
 static bool redraw_b;
+// Only the top screen (the search results on it).
+static bool redraw_t;
 // Only these parts of a screen changed: drawn again cut to them, if nothing
 // else asks for more (up to CHANGED_MAX each; more, and they're joined).
 #define CHANGED_MAX 3
@@ -238,69 +240,162 @@ static bool list_in_view(void)
            && app.tab != TAB_SEARCH && dd_open() == DD_NONE && app.pl_drag_from < 0 && app.debug_at != DEBUG_BOTTOM;
 }
 
-// The list as the bottom screen's pixels have it: scrolled to (app.scroll
-// when drawn), its highlight at (app.sel_vis), both moved along with the
-// rows; and rows moved there that are still to be copied to the screen.
-static int scroll_drawn, hl_drawn;
-static int moved_y0, moved_y1;
+// A list that scrolls, shown and holding still (nothing sliding, nothing
+// over it): the browser's, the search results (under the filters, or on the
+// top screen while typing), the queue. Moving in it draws only the rows
+// that changed; scrolling moves its rows' pixels (the stripes go with them)
+// and draws only the rows that came in (sync_lists).
+typedef enum { LV_NONE, LV_LIST, LV_SEARCH, LV_SHEET, LV_QUEUE } ListId;
+typedef struct {
+    ListId id;
+    Screen s;
+    int y0, y1, rows;           // its rows' band (the sheet's last row cut by the screen's edge)
+    int x1;                     // what moves: 0..x1 - 1; a scroll bar right of it if bar
+    bool bar;
+    int scroll, sel, vis;       // its first row shown, the selection, the highlight (pixels under y0)
+    bool hl;                    // the highlight shown
+} ListView;
 
-// The list scrolled. Its rows are moved as they are (the stripes go with
-// them) and only what that doesn't make right drawn again: the rows that
-// came in, the scroll bar, where the highlight was and is. Unless the bottom
-// screen is drawn whole anyway, or something lies over the rows.
-static void list_scrolled(void)
+static bool list_view(ListView *v)
 {
-    int rows = list_rows(), y0 = list_y(), y1 = y0 + rows * ROW_H;
-    int d = app.scroll - scroll_drawn;
-    if (d == 0)
-        return;
-    if (redraw || redraw_b || d >= rows || -d >= rows || app.frame < app.toast_until || app.tab_anim > 0)
+    *v = (ListView){ LV_NONE };
+    if (app.overlay == OV_QUEUE && app.ov_vis == OV_QUEUE && app.ov_t == OV_TICKS && app.q_drag_from < 0
+        && app.debug_at != DEBUG_BOTTOM)
     {
-        redraw_b = true;
-        return;
+        *v = (ListView){ LV_QUEUE, SCREEN_BOTTOM, 20, 20 + ROWS * ROW_H, ROWS, SCROLL_X, true,
+                         app.q_scroll, app.q_sel, app.q_vis, app.q_sel >= 0 && app.q_sel < queue_count() };
+        return true;
     }
-    scroll_drawn = app.scroll;
-    int dy = -d * ROW_H;
-    gfx_shift(gfx_canvas(SCREEN_BOTTOM), 0, y0, SCROLL_X, y1, dy);
-    ui_shifted(SCREEN_BOTTOM, 0, y0, SCROLL_X, y1, dy);
-    moved_y0 = moved_y1 > moved_y0 ? (moved_y0 < y0 ? moved_y0 : y0) : y0;
-    moved_y1 = moved_y1 > y1 ? moved_y1 : y1;
-    // what was still to be drawn again moved too: there and where it was
-    int n = changed_n[SCREEN_BOTTOM];
-    UiRect was[CHANGED_MAX];
-    memcpy(was, changed[SCREEN_BOTTOM], sizeof(was));
-    changed_n[SCREEN_BOTTOM] = 0;
-    for (int i = 0; i < n; i++)
+    if (list_in_view())
     {
-        UiRect r = was[i];
-        if (r.y1 > y0 && r.y0 < y1)
-        {
-            int a = r.y0 + dy, b = r.y1 + dy;
-            r.y0 = (int16_t)(a < r.y0 ? (a < y0 ? y0 : a) : r.y0);
-            r.y1 = (int16_t)(b > r.y1 ? (b > y1 ? y1 : b) : r.y1);
-        }
-        mark_changed(SCREEN_BOTTOM, r.x0, r.y0, r.x1, r.y1);
+        *v = (ListView){ LV_LIST, SCREEN_BOTTOM, LIST_Y, LIST_Y + ROWS * ROW_H, ROWS, SCROLL_X, true,
+                         app.scroll, app.sel, app.sel_vis, true };
+        return true;
     }
-    if (dy < 0)
-        mark_changed(SCREEN_BOTTOM, 0, y1 + dy, SCROLL_X, y1);
-    else
-        mark_changed(SCREEN_BOTTOM, 0, y0, SCROLL_X, y0 + dy);
-    hl_drawn += dy;
-    mark_changed(SCREEN_BOTTOM, 0, y0 + hl_drawn, SCROLL_X, y0 + hl_drawn + ROW_H);
-    mark_changed(SCREEN_BOTTOM, 0, y0 + app.sel_vis, SCROLL_X, y0 + app.sel_vis + ROW_H);
-    mark_changed(SCREEN_BOTTOM, app.scroll_drag ? LETTER_X : SCROLL_X, y0, SCREEN_W, y1);  // the bar (its letter)
+    if (app.player_mode || app.slide != 0 || app.overlay != OV_NONE || app.ov_vis != OV_NONE || app.tab != TAB_SEARCH
+        || dd_open() != DD_NONE)
+        return false;
+    if (app.kb_t == 0 && !app.kb_up && app.debug_at != DEBUG_BOTTOM)
+        *v = (ListView){ LV_SEARCH, SCREEN_BOTTOM, SEARCH_LIST_Y, SEARCH_LIST_Y + SEARCH_ROWS * ROW_H, SEARCH_ROWS,
+                         SCROLL_X, true, app.scroll, app.sel, app.sel_vis, true };
+    else if (app.kb_t == KB_TICKS && app.kb_up && app.sheet_t == SHEET_TICKS && app.debug_at != DEBUG_TOP)
+        *v = (ListView){ LV_SHEET, SCREEN_TOP, SHEET_Y, SCREEN_H, SHEET_ROWS, SCREEN_W, false,
+                         app.scroll, app.sel, app.sel_vis, app.sel_on };
+    return v->id != LV_NONE;
 }
 
-// Row r of the list (0: the first shown) changed.
-static void list_row_changed(int r)
+// The list as the pixels have it, or will once what's marked changed is
+// drawn again; and, on each screen, rows moved there still to be copied.
+static struct {
+    ListId id;
+    int scroll, sel, vis;
+    bool hl;
+} lv_drawn;
+static UiRect moved[2];
+
+// Marks the rows of a list's band from y (pixels under its top) to y + h.
+static void list_rows_changed(const ListView *v, int y, int h)
 {
-    if (r >= 0 && r < list_rows())
-        mark_changed(SCREEN_BOTTOM, 0, list_y() + r * ROW_H, SCREEN_W, list_y() + (r + 1) * ROW_H);
+    int a = v->y0 + y, b = v->y0 + y + h;
+    mark_changed(v->s, 0, a < v->y0 ? v->y0 : a, v->x1, b > v->y1 ? v->y1 : b);
+}
+
+// The list shown against what its pixels have: scrolled, its rows are moved
+// and only what that doesn't make right is drawn again (the rows that came
+// in, the scroll bar, where the highlight was and is); the selection or the
+// highlight moved, only their rows. Once a frame, before drawing.
+static void sync_lists(void)
+{
+    ListView v;
+    if (!list_view(&v) || v.id != lv_drawn.id)
+    {
+        lv_drawn.id = LV_NONE;      // (a list newly shown is drawn whole: it starts then)
+        return;
+    }
+    int d = v.scroll - lv_drawn.scroll;
+    if (d != 0)
+    {
+        bool whole = v.s == SCREEN_TOP ? redraw || redraw_t
+                                       : redraw || redraw_b || app.frame < app.toast_until || app.tab_anim > 0;
+        if (whole || d >= v.rows || -d >= v.rows)
+        {
+            // far, or drawn whole anyway
+            if (v.s == SCREEN_TOP)
+                redraw_t = true;
+            else
+                redraw_b = true;
+            lv_drawn.id = LV_NONE;
+            return;
+        }
+        int dy = -d * ROW_H;
+        gfx_shift(gfx_canvas(v.s), 0, v.y0, v.x1, v.y1, dy);
+        ui_shifted(v.s, 0, v.y0, v.x1, v.y1, dy);
+        UiRect *m = &moved[v.s];
+        if (m->y1 > m->y0)
+        {
+            m->x0 = 0;
+            m->x1 = (int16_t)(v.x1 > m->x1 ? v.x1 : m->x1);
+            m->y0 = (int16_t)(v.y0 < m->y0 ? v.y0 : m->y0);
+            m->y1 = (int16_t)(v.y1 > m->y1 ? v.y1 : m->y1);
+        }
+        else
+            *m = (UiRect){ 0, (int16_t)v.y0, (int16_t)v.x1, (int16_t)v.y1 };
+        // what was still to be drawn again moved too: there and where it was
+        int n = changed_n[v.s];
+        UiRect was[CHANGED_MAX];
+        memcpy(was, changed[v.s], sizeof(was));
+        changed_n[v.s] = 0;
+        for (int i = 0; i < n; i++)
+        {
+            UiRect r = was[i];
+            if (r.y1 > v.y0 && r.y0 < v.y1)
+            {
+                int a = r.y0 + dy, b = r.y1 + dy;
+                r.y0 = (int16_t)(a < r.y0 ? (a < v.y0 ? v.y0 : a) : r.y0);
+                r.y1 = (int16_t)(b > r.y1 ? (b > v.y1 ? v.y1 : b) : r.y1);
+            }
+            mark_changed(v.s, r.x0, r.y0, r.x1, r.y1);
+        }
+        if (dy < 0)
+            mark_changed(v.s, 0, v.y1 + dy, v.x1, v.y1);
+        else
+            mark_changed(v.s, 0, v.y0, v.x1, v.y0 + dy);
+        if (v.bar)
+            mark_changed(v.s, app.scroll_drag ? LETTER_X : SCROLL_X, v.y0, SCREEN_W, v.y1);   // the bar (its letter)
+        lv_drawn.scroll = v.scroll;
+        lv_drawn.vis += dy;
+        list_rows_changed(&v, lv_drawn.vis, ROW_H);         // where the highlight was
+        list_rows_changed(&v, v.vis, ROW_H);                // and is
+    }
+    if (v.vis != lv_drawn.vis || v.sel != lv_drawn.sel || v.hl != lv_drawn.hl)
+    {
+        // the highlight's way (it glides) and the two rows' texts
+        int a = v.vis < lv_drawn.vis ? v.vis : lv_drawn.vis, b = v.vis < lv_drawn.vis ? lv_drawn.vis : v.vis;
+        list_rows_changed(&v, a, b - a + ROW_H);
+        list_rows_changed(&v, (lv_drawn.sel - v.scroll) * ROW_H, ROW_H);
+        list_rows_changed(&v, (v.sel - v.scroll) * ROW_H, ROW_H);
+        lv_drawn.vis = v.vis;
+        lv_drawn.sel = v.sel;
+        lv_drawn.hl = v.hl;
+    }
+}
+
+// Screen s was drawn whole: a list on it is as it is now.
+static void lists_drawn_whole(Screen s)
+{
+    ListView v;
+    if (list_view(&v) && v.s == s)
+    {
+        lv_drawn.id = v.id;
+        lv_drawn.scroll = v.scroll;
+        lv_drawn.sel = v.sel;
+        lv_drawn.vis = v.vis;
+        lv_drawn.hl = v.hl;
+    }
 }
 
 static void select_index(int i)
 {
-    int old_sel = app.sel, old_scroll = app.scroll;
     if (i >= app.n_items) i = app.n_items - 1;
     if (i < 0) i = 0;
     if (i != app.sel)
@@ -314,16 +409,10 @@ static void select_index(int i)
     int max_scroll = app.n_items > rows ? app.n_items - rows : 0;
     if (app.scroll > max_scroll) app.scroll = max_scroll;
     if (app.scroll < 0) app.scroll = 0;
-    if (!list_in_view())
+    ListView v;
+    if (!list_view(&v) || v.id == LV_QUEUE)
         redraw = true;
-    else if (app.scroll != old_scroll || app.scroll != scroll_drawn)
-        list_scrolled();
-    else if (app.sel != old_sel)
-    {
-        // the two rows' texts (the highlight glides: app_tick)
-        list_row_changed(old_sel - app.scroll);
-        list_row_changed(app.sel - app.scroll);
-    }
+    // (a list shown: sync_lists draws what changed)
 }
 
 uint8_t *app_sort_of(int slot)
@@ -345,6 +434,7 @@ static int cmp_pl_songs(const void *pa, const void *pb)
 
 static void rebuild_list(void)
 {
+    redraw = true;                  // another list (even with the same rows selected and shown)
     app.n_items = 0;
     if (!lib_loaded())
         return;
@@ -2645,13 +2735,9 @@ static void scroll_to_y(int y)
     if (app.sel >= s + rows) app.sel = s + rows - 1;
     app.sel_frame = app.frame;
     app.sel_vis = (app.sel - app.scroll) * ROW_H;
-    if (list_in_view())
-    {
-        if (s != scroll_drawn)
-            list_scrolled();
-        else
-            mark_changed(SCREEN_BOTTOM, SCROLL_X, list_y(), SCREEN_W, list_y() + rows * ROW_H);   // the bar
-    }
+    ListView v;
+    if (list_view(&v) && v.id != LV_QUEUE)
+        ;                           // sync_lists draws what changed
     else if (app.scroll_drag && !app.player_mode && app.tab != TAB_SEARCH)
         redraw_b = true;
     else
@@ -3250,6 +3336,7 @@ static void touch_move(int x, int y)
     int press_id = app.press_id;
     Overlay ov = app.overlay;
     bool still = x == tp.x && y == tp.y;
+    ListView lv;
     bool full = redraw;
     redraw = false;
     touch_move_on(x, y);
@@ -3257,9 +3344,9 @@ static void touch_move(int x, int y)
     redraw = full;
     if (kb_pressing || app.theme_drag != CP_NONE)
         redraw |= any;
-    else if (app.scroll_drag && list_in_view() && tp.held == held && app.press_down == pressed
-             && app.press_id == press_id && app.overlay == ov)
-        ;                           // the list's scroll bar dragged: scroll_to_y says what changed
+    else if (list_view(&lv) && lv.bar && (app.scroll_drag || (lv.id == LV_QUEUE && tp.x0 >= SCROLL_X))
+             && tp.held == held && app.press_down == pressed && app.press_id == press_id && app.overlay == ov)
+        ;                           // a list's scroll bar dragged: sync_lists draws what changed
     else if (any && (tp.moved != moved || tp.held != held || app.press_down != pressed || app.press_id != press_id
                      || app.overlay != ov || (tp.moved && !still)))
         redraw_b = true;
@@ -3591,7 +3678,10 @@ static bool draw_screen(Screen s, int n, const UiRect *part)
 {
     Canvas *c = gfx_canvas(s);
     if (n == 0)
+    {
+        c->rows_only = false;       // (whole: copied whole, whatever was marked before)
         return s == SCREEN_TOP ? ui_draw_top() : ui_draw_bottom();
+    }
     for (int i = 0; i < n; i++)
         gfx_area(c, part[i].x0, part[i].y0, part[i].x1, part[i].y1);
     bool anim = false;
@@ -3615,13 +3705,15 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
     if ((down & KEY_R) && app_can_next()) { next_song(false); flash(app.player_mode ? BTN_PNEXT : BTN_NEXT); }
     start_key(down, held);
     uint32_t keys = down | rep;
+    ListView lv;
     if (keys & ~(KEY_UP | KEY_DOWN))
         redraw = true;
+    else if (keys && list_view(&lv))
+        ;                           // Up / Down in a list: sync_lists draws what changed
     else if (keys && (app.player_mode || app.tab == TAB_SEARCH))
         redraw = true;              // the player, the search (its results can be on top)
-    else if (keys && !list_in_view())
-        redraw_b = true;            // a menu, a page, the queue: the bottom screen
-    // (Up / Down in the browser's list: select_index says which rows changed)
+    else if (keys)
+        redraw_b = true;            // a menu, a page: the bottom screen
 
     if (!(held & (KEY_UP | KEY_DOWN)))
         vert_since = ticks;
@@ -4572,17 +4664,11 @@ static void app_tick_all(void)
     }
     // the highlights in the list, the menus and the queue glide to the selection
     // (the list's: only the rows it passes; the others: the bottom screen alone)
-    int vis_was = app.sel_vis;
-    if (glide(&app.sel_vis, (app.sel - app.scroll) * ROW_H, elapsed, list_rows() * ROW_H))
-    {
-        if (list_in_view())
-        {
-            int a = vis_was < app.sel_vis ? vis_was : app.sel_vis, b = vis_was < app.sel_vis ? app.sel_vis : vis_was;
-            mark_changed(SCREEN_BOTTOM, 0, list_y() + a, SCREEN_W, list_y() + b + ROW_H);
-        }
-        else
-            redraw = true;
-    }
+    ListView lv;
+    bool in_list = list_view(&lv);
+    if (glide(&app.sel_vis, (app.sel - app.scroll) * ROW_H, elapsed, list_rows() * ROW_H)
+        && (!in_list || lv.id == LV_QUEUE))
+        redraw = true;              // (a list shown: sync_lists draws its rows)
     static int menu_was = -1, q_was = -1, page_was = PAGE_TOP;
     static DdKind dd_was = DD_NONE;
     DdKind ddk = dd_open();
@@ -4614,7 +4700,7 @@ static void app_tick_all(void)
     if (app.q_sel < 0 || q_was < 0)
         app.q_vis = q_target;
     else
-        redraw_b |= glide(&app.q_vis, q_target, elapsed, ROWS * ROW_H);
+        redraw_b |= glide(&app.q_vis, q_target, elapsed, ROWS * ROW_H) && !(in_list && lv.id == LV_QUEUE);
     q_was = app.q_sel;
     if (lid_fade_in < LID_IN && !lid_closed)
     {
@@ -4647,18 +4733,31 @@ static void app_tick_all(void)
         mark_changed(SCREEN_TOP, 0, 0, SCREEN_W, 16);
     }
     if (app.tab == TAB_SEARCH && app.kb_up && app.frame / 15 != prev_frame / 15)
-        redraw = true;              // the cursor blinks
+    {
+        // the cursor blinks: the query's box, if nothing slides
+        if (!app.player_mode && app.slide == 0 && app.ov_vis == OV_NONE && app.kb_t == KB_TICKS
+            && app.debug_at != DEBUG_BOTTOM)
+            mark_changed(SCREEN_BOTTOM, 4, FIELD_Y, 252, FIELD_Y + 20);
+        else
+            redraw = true;
+    }
     if (app.frame / 300 != prev_frame / 300)
         redraw = true;
     if (lid_closed)
         return;
     update_thumb();
 
+    sync_lists();
     static bool anim_top = true, anim_bottom = true, dirty_top = true, dirty_bottom = true, top_turn = true;
     if (redraw)
     {
         dirty_top = dirty_bottom = true;
         redraw = false;
+    }
+    if (redraw_t)
+    {
+        dirty_top = true;
+        redraw_t = false;
     }
     if (redraw_b)
     {
@@ -4689,7 +4788,13 @@ static void app_tick_all(void)
     {
         uint32_t t0 = perf_ticks();
         bool part = !dirty_top && !anim_top && app.debug_at != DEBUG_TOP;
+        if (part && moved[SCREEN_TOP].y1 > moved[SCREEN_TOP].y0)
+            gfx_area(gfx_canvas(SCREEN_TOP), moved[SCREEN_TOP].x0, moved[SCREEN_TOP].y0, moved[SCREEN_TOP].x1,
+                     moved[SCREEN_TOP].y1);                     // rows moved (sync_lists)
+        moved[SCREEN_TOP] = (UiRect){ 0, 0, 0, 0 };
         anim_top = draw_screen(SCREEN_TOP, part ? n_parts[SCREEN_TOP] : 0, parts[SCREEN_TOP]);
+        if (!part)
+            lists_drawn_whole(SCREEN_TOP);
         perf_add(PERF_TOP, perf_ticks() - t0);
         if (app.debug_at == DEBUG_TOP)
             debug_drawn = now;
@@ -4702,12 +4807,13 @@ static void app_tick_all(void)
     {
         uint32_t t0 = perf_ticks();
         bool part = !dirty_bottom && !anim_bottom && app.debug_at != DEBUG_BOTTOM;
-        if (part && moved_y1 > moved_y0)
-            gfx_area(gfx_canvas(SCREEN_BOTTOM), 0, moved_y0, SCROLL_X, moved_y1);   // rows moved (list_scrolled)
-        moved_y0 = moved_y1 = 0;
-        scroll_drawn = app.scroll;
-        hl_drawn = app.sel_vis;
+        if (part && moved[SCREEN_BOTTOM].y1 > moved[SCREEN_BOTTOM].y0)
+            gfx_area(gfx_canvas(SCREEN_BOTTOM), moved[SCREEN_BOTTOM].x0, moved[SCREEN_BOTTOM].y0,
+                     moved[SCREEN_BOTTOM].x1, moved[SCREEN_BOTTOM].y1);     // rows moved (sync_lists)
+        moved[SCREEN_BOTTOM] = (UiRect){ 0, 0, 0, 0 };
         anim_bottom = draw_screen(SCREEN_BOTTOM, part ? n_parts[SCREEN_BOTTOM] : 0, parts[SCREEN_BOTTOM]);
+        if (!part)
+            lists_drawn_whole(SCREEN_BOTTOM);
         perf_add(PERF_BOTTOM, perf_ticks() - t0);
         if (app.debug_at == DEBUG_BOTTOM)
             debug_drawn = now;

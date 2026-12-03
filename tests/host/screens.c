@@ -240,10 +240,20 @@ static void set_choose(int row, int option)
 
 // What the app's own frames left on a screen equals a whole drawing of it now
 // (nothing left stale by drawing only parts).
+// Just after the whole drawing every 10 s: a test of what's drawn in parts
+// won't meet it.
+static void after_full_redraw(void)
+{
+    for (int i = 0; i < 700 && app.frame % 300 != 2; i++)
+        run(1);
+    run(12);                            // (both screens drawn by then)
+}
+
 static bool screen_like_whole(Screen s)
 {
     static uint16_t was[SCREEN_W * SCREEN_H];
     memcpy(was, gfx_canvas(s)->px, sizeof(was));
+    gfx_canvas(s)->rows_only = false;   // (drawn whole here: the screen gets all of it)
     redraw = true;
     if (s == SCREEN_TOP)
         ui_draw_top();
@@ -269,6 +279,7 @@ static bool partial_like_whole(Screen s)
 {
     static uint16_t part[SCREEN_W * SCREEN_H];
     bool (*draw)(void) = s == SCREEN_TOP ? ui_draw_top : ui_draw_bottom;
+    gfx_canvas(s)->rows_only = false;   // (drawn whole here: the screen gets all of it)
     redraw = true;
     draw();
     UiRect parts[UI_MOVING_MAX];
@@ -2604,6 +2615,96 @@ int main(int argc, char **argv)
         tap(240, FIELD_Y + 10);
         check(app.query[0] == 0 && app.n_items == 0, "× clears the query");
         run(SHEET_TICKS + 2);
+        // many results: scrolling them, on the top screen while typing, then
+        // under the filters (paused: a play counted draws everything again)
+        bool search_playing = player_state() == PLAYER_PLAYING;
+        if (search_playing)
+            toggle_pause();
+        type_text("e");
+        run(SHEET_TICKS + 2);
+        check(app.sheet_t == SHEET_TICKS && app.n_items > 30, "\"e\": many results");
+        {
+            // Up / Down in the results on the top screen: only their rows drawn
+            // again, scrolled: moved; the bottom only for the cursor's box
+            Canvas *t = gfx_canvas(SCREEN_TOP), *b = gfx_canvas(SCREEN_BOTTOM);
+            press(KEY_DOWN);                // (the highlight comes on)
+            after_full_redraw();
+            int sel0 = app.sel, scroll0 = app.scroll, t_parts = 0, t_wholes = 0, b_wholes = 0;
+            for (int k = 0; k < 14; k++)
+                for (int f = 0; f < 6; f++)
+                {
+                    gfx_present();
+                    if (f == 0)
+                        tick_down(KEY_DOWN);
+                    else
+                        tick(0);
+                    t_parts += t->dirty && t->rows_only;
+                    t_wholes += t->dirty && !t->rows_only;
+                    b_wholes += b->dirty && !b->rows_only;
+                }
+            printf("results on top (%d), down 14x: scrolled %d, top %d in parts, %d whole; bottom %d whole\n",
+                   app.n_items, app.scroll - scroll0, t_parts, t_wholes, b_wholes);
+            check(app.scroll > scroll0 && t_parts > 0 && t_wholes == 0 && b_wholes == 0,
+                  "the results on the top screen: Up / Down draw their rows, scrolling moves them");
+            run(20);
+            check(screen_like_whole(SCREEN_TOP), "(as drawn whole)");
+            after_full_redraw();
+            t_wholes = 0;
+            for (int k = 0; k < 14; k++)
+                for (int f = 0; f < 6; f++)
+                {
+                    gfx_present();
+                    if (f == 0)
+                        tick_down(KEY_UP);
+                    else
+                        tick(0);
+                    t_wholes += t->dirty && !t->rows_only;
+                }
+            run(20);
+            check(t_wholes == 0 && screen_like_whole(SCREEN_TOP), "(and up again)");
+            app.scroll = scroll0;
+            select_index(sel0);
+            redraw = true;
+            run(4);
+        }
+        tap_key(0, K_DONE);
+        run(KB_TICKS + SHEET_TICKS + 4);
+        check(app.kb_t == 0 && app.sheet_t == 0, "(keyboard down)");
+        {
+            // as in the browser's list: rows drawn, moved; the top not at all
+            Canvas *t = gfx_canvas(SCREEN_TOP), *b = gfx_canvas(SCREEN_BOTTOM);
+            after_full_redraw();
+            int sel0 = app.sel, scroll0 = app.scroll, b_parts = 0, b_wholes = 0, t_draws = 0;
+            for (int k = 0; k < 10; k++)
+                for (int f = 0; f < 6; f++)
+                {
+                    gfx_present();
+                    if (f == 0)
+                        tick_down(KEY_DOWN);
+                    else
+                        tick(0);
+                    b_parts += b->dirty && b->rows_only;
+                    b_wholes += b->dirty && !b->rows_only;
+                    t_draws += t->dirty && !t->rows_only;
+                }
+            printf("results below, down 10x: scrolled %d, bottom %d in parts, %d whole; top %d whole\n",
+                   app.scroll - scroll0, b_parts, b_wholes, t_draws);
+            check(app.scroll > scroll0 && b_parts > 0 && b_wholes == 0 && t_draws == 0,
+                  "the results on the bottom screen: Up / Down draw their rows, scrolling moves them");
+            run(20);
+            check(screen_like_whole(SCREEN_BOTTOM), "(as drawn whole)");
+            app.scroll = scroll0;
+            select_index(sel0);
+            redraw = true;
+            run(4);
+        }
+        tap(100, FIELD_Y + 10);
+        run(KB_TICKS + 4);
+        tap(240, FIELD_Y + 10);
+        run(SHEET_TICKS + 2);
+        check(app.kb_up && app.kb_t == KB_TICKS && app.query[0] == 0, "(keyboard up, the query cleared)");
+        if (search_playing)
+            toggle_pause();
 
         // hold o: its other forms, slide onto ö, let go
         type_text("g");
@@ -4069,6 +4170,7 @@ int main(int argc, char **argv)
             redraw = true;
             run(30);
             int scroll0 = app.scroll, n_scroll = app.n_items - ROWS < 6 ? app.n_items - ROWS : 6;
+            after_full_redraw();
             top_draws = parts = wholes = 0;
             uint32_t rows_copied = 0;
             for (int k = 0; k < 6; k++)
@@ -4237,6 +4339,48 @@ int main(int argc, char **argv)
                 run(1);
             shot("07c_queue_numbers_start");
             check(partial_like_whole(SCREEN_BOTTOM), "(as drawn whole)");
+            // Up / Down: only the rows drawn again; past the last one: moved
+            {
+                Canvas *b = gfx_canvas(SCREEN_BOTTOM);
+                press(KEY_DOWN);            // (the first: the song playing selected, the view there)
+                run(10);
+                after_full_redraw();
+                int scroll0 = app.q_scroll, b_parts = 0, b_wholes = 0;
+                for (int k = 0; k < 14; k++)
+                    for (int f = 0; f < 6; f++)
+                    {
+                        gfx_present();
+                        if (f == 0)
+                            tick_down(KEY_DOWN);
+                        else
+                            tick(0);
+                        b_parts += b->dirty && b->rows_only;
+                        b_wholes += b->dirty && !b->rows_only;
+                    }
+                printf("queue, down 14x: scrolled %d, %d in parts, %d whole\n", app.q_scroll - scroll0, b_parts, b_wholes);
+                check(app.q_scroll > scroll0 && b_parts > 0 && b_wholes == 0,
+                      "the queue: Up / Down draw its rows, scrolling moves them");
+                run(20);
+                check(screen_like_whole(SCREEN_BOTTOM), "(as drawn whole)");
+                // its scroll bar dragged
+                hold(SCROLL_X + 6, 20 + 40, 2);
+                b_parts = b_wholes = 0;
+                for (int i = 1; i <= 20; i++)
+                {
+                    gfx_present();
+                    sim_set_touch(SCROLL_X + 6, 20 + 40 + i);
+                    tick(KEY_TOUCH);
+                    b_parts += b->dirty && b->rows_only;
+                    b_wholes += b->dirty && !b->rows_only;
+                }
+                for (int i = 0; i < 4; i++)
+                    tick(KEY_TOUCH);            // (held still: what's left drawn)
+                printf("queue's scroll bar dragged: %d in parts, %d whole\n", b_parts, b_wholes);
+                check(b_parts > 0 && b_wholes == 0 && screen_like_whole(SCREEN_BOTTOM), "its scroll bar dragged: the same");
+                release();
+                run(10);
+                check(screen_like_whole(SCREEN_BOTTOM), "(let go)");
+            }
             queue_set(&long_t, 1, 0);
             app.q_scroll = 0;
             redraw = true;
