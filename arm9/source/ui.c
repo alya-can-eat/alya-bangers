@@ -220,6 +220,7 @@ typedef struct {
     bool hit, kept;             // a drawing cut to a part met it / it was drawn again in it
     UiRect part;                // as moving_put keeps it
     int x, y, w, n, tw, jp;
+    bool bounce;                // back and forth (a number), not round
     uint32_t base;              // its time: app.frame - base
     uint16_t col[4];
     char text[4][160];
@@ -243,7 +244,7 @@ static uint32_t box_sum(const Canvas *c, int x, int y, int w)
 
 // The moving part of a marquee, in place if it can be. -1: the usual way.
 static int mq_add(Screen s, const Canvas *c, int x, int y, int w, const char *const *p, const uint16_t *col,
-                  int n, uint32_t t, int tw, int jp)
+                  int n, uint32_t t, int tw, int jp, bool bounce)
 {
     int h = ROW_H > FONT_HEIGHT ? ROW_H : FONT_HEIGHT;
     if (c->limited)
@@ -280,6 +281,7 @@ static int mq_add(Screen s, const Canvas *c, int x, int y, int w, const char *co
     m->fresh = true;
     m->hit = m->kept = false;
     m->x = x, m->y = y, m->w = w, m->n = n, m->tw = tw, m->jp = jp;
+    m->bounce = bounce;
     m->base = app.frame - t;
     for (int i = 0; i < n; i++)
     {
@@ -295,7 +297,7 @@ static int mq_add(Screen s, const Canvas *c, int x, int y, int w, const char *co
 }
 
 static void marquee_scroll(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col, int n,
-                           uint32_t t, int tw, int jp);
+                           uint32_t t, int tw, int jp, bool bounce);
 
 // A whole drawing begins: the in-place marquees are made anew. One cut to a
 // part: those it meets are noted.
@@ -362,7 +364,7 @@ static bool mq_in_place(Screen s, Canvas *c)
         for (int j = 0; j < ROW_H; j++)
             memcpy(c->px + (m->y + j) * SCREEN_W + m->x, m->under + j * m->w, (size_t)m->w * 2);
         const char *p[4] = { m->text[0], m->text[1], m->text[2], m->text[3] };
-        marquee_scroll(c, m->x, m->y, m->w, p, m->col, m->n, app.frame - m->base, m->tw, m->jp);
+        marquee_scroll(c, m->x, m->y, m->w, p, m->col, m->n, app.frame - m->base, m->tw, m->jp, m->bounce);
         c->dirty = true;
         moving_put(s, m->x, m->y, m->x + m->w, m->part.y1, true);
         return true;
@@ -416,8 +418,8 @@ void ui_shifted(Screen s, int x0, int y0, int x1, int y1, int dy)
 // Scrolling text made of colored pieces. Returns false even when it scrolls:
 // it moves in its own box (ui_moving), the rest of the screen needn't be
 // drawn again for it.
-static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col,
-                    int n, uint32_t t, bool center)
+static bool marquee_ex(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col,
+                       int n, uint32_t t, bool center, bool bounce)
 {
     if (w <= 0 || !gfx_seen(c, x, y, x + w, y + ROW_H))
         return false;
@@ -440,20 +442,41 @@ static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const 
     for (int sc = 0; sc < 2; sc++)
         if (c == gfx_canvas((Screen)sc))
         {
-            k = mq_add((Screen)sc, c, x, y, w, s, col, n, t, tw, jp);
-            marquee_scroll(c, x, y, w, s, col, n, t, tw, jp);
+            k = mq_add((Screen)sc, c, x, y, w, s, col, n, t, tw, jp, bounce);
+            marquee_scroll(c, x, y, w, s, col, n, t, tw, jp, bounce);
             if (k >= 0)
                 mq[sc][k].sum = box_sum(c, x, y, w);
             return false;
         }
-    marquee_scroll(c, x, y, w, s, col, n, t, tw, jp);
+    marquee_scroll(c, x, y, w, s, col, n, t, tw, jp, bounce);
     return false;
 }
 
-// The scrolling itself: where the text is at time t, with soft ends.
-static void marquee_scroll(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col, int n,
-                           uint32_t t, int tw, int jp)
+static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col,
+                    int n, uint32_t t, bool center)
 {
+    return marquee_ex(c, x, y, w, s, col, n, t, center, false);
+}
+
+// The scrolling itself: where the text is at time t, with soft ends. Or
+// bouncing (a number a few pixels too wide): right-aligned, over to its
+// start and back, a pause at each end, cut hard (a soft end would eat a digit).
+static void marquee_scroll(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col, int n,
+                           uint32_t t, int tw, int jp, bool bounce)
+{
+    if (bounce)
+    {
+        int over = tw - w;
+        uint32_t tt = t % (2 * HOLD_FRAMES + 2 * (uint32_t)over);
+        int shift = tt < HOLD_FRAMES ? 0
+                    : tt < HOLD_FRAMES + (uint32_t)over ? (int)(tt - HOLD_FRAMES)
+                    : tt < 2 * HOLD_FRAMES + (uint32_t)over ? over
+                    : over - (int)(tt - 2 * HOLD_FRAMES - over);
+        int pen = x - over + shift;
+        for (int i = 0; i < n; i++)
+            pen += font_draw_ex(c, pen, y, x, x + w, s[i], col[i], jp, 1);
+        return;
+    }
     int period = tw + GAP;
     uint32_t lap = HOLD_FRAMES + period;
     uint32_t tt = t % lap;
@@ -480,6 +503,19 @@ static bool marquee1(Canvas *c, int x, int y, int w, const char *s, uint16_t col
                      bool center)
 {
     return marquee(c, x, y, w, &s, &col, 1, t, center);
+}
+
+// A row's number on the bottom screen, before its text at x 28: right-aligned
+// in its 20 px. More than that (three digits or more), it scrolls there,
+// back and forth, every such number in step.
+static void row_number(int y, int n, uint16_t col)
+{
+    char num[12];
+    snprintf(num, sizeof(num), "%d", n);
+    if (font_text_width(num) <= 20)
+        text_r(B, 20, y, num, col);
+    else
+        marquee_ex(B, 0, y, 20, &(const char *){ num }, &col, 1, app.frame, false, true);
 }
 
 static int smooth256(int p)
@@ -1857,10 +1893,8 @@ static bool draw_list(int oy)
                 text(B, 8, y, "+", C_ACC);
             else if (app.album != LIB_NONE)
             {
-                char num[12];
                 const LibTrack *tr = lib_track(it->id);
-                snprintf(num, sizeof(num), "%d", tr->track ? tr->track : i + 1);
-                text_r(B, 20, y, num, C_DIM);
+                row_number(y, tr->track ? tr->track : i + 1, C_DIM);
             }
             x = 28;
         }
@@ -3367,9 +3401,8 @@ static bool draw_queue(void)
         if (i >= n || !gfx_rows_seen(B, y, y + ROW_H))
             continue;               // (only some rows drawn again: the others stay)
         uint32_t t = queue_track(i);
-        char num[12], title[200], dur[16];
-        snprintf(num, sizeof(num), "%d", slot + 1);
-        text_r(B, 20, y, num, C_DIM);
+        char title[200], dur[16];
+        row_number(y, slot + 1, C_DIM);
         track_title(t, title, sizeof(title));
         mmss(dur, sizeof(dur), lib_track(t)->duration_ms);
         text_r(B, 216, y, dur, cur ? C_ACC : C_DIM);

@@ -4201,6 +4201,49 @@ int main(int argc, char **argv)
         press(KEY_Y);
         run(OV_TICKS + 4);
         check(app.ov_vis == OV_QUEUE && partial_like_whole(SCREEN_BOTTOM), "the queue's row playing: the same");
+        // a long queue: a number of three digits scrolls in its 20 px (all of
+        // them in step), none is cut off at the screen's edge; two digits stay
+        {
+            bool was_playing = player_state() == PLAYER_PLAYING;
+            if (was_playing)
+                toggle_pause();             // (the test's song mustn't end meanwhile)
+            static uint32_t many[150];
+            for (int i = 0; i < 150; i++)
+                many[i] = (uint32_t)i % lib_track_count();
+            queue_set(many, 150, 0);
+            app.q_scroll = 95;              // numbers 96..104: rows 4..8 have three digits
+            redraw = true;
+            run(4);
+            UiRect r[UI_MOVING_MAX];
+            int nm = ui_moving(SCREEN_BOTTOM, r, UI_MOVING_MAX);
+            bool three = false, two = false;
+            for (int k = 0; k < nm; k++)
+            {
+                if (r[k].x0 == 0 && r[k].x1 <= 20 && r[k].y0 <= 20 + 4 * ROW_H && r[k].y1 >= 20 + 9 * ROW_H)
+                    three = true;           // (one part, or in place one by one: see below)
+                if (r[k].x0 < 20 && r[k].y0 < 20 + 4 * ROW_H)
+                    two = true;
+            }
+            int own = 0;
+            for (int k = 0; k < nm; k++)
+                own += r[k].x0 == 0 && r[k].x1 <= 20 && r[k].y0 >= 20 + 4 * ROW_H;
+            printf("queue numbers 96..104: %d moving parts\n", nm);
+            check((three || own >= 5) && !two, "a long queue: three digits scroll in their column, two don't");
+            // (a lap: 1 s right-aligned, 4 px over, 1 s at their start, back)
+            for (int i = 0; i < 300 && app.frame % 68 != 10; i++)
+                run(1);
+            shot("07b_queue_numbers");
+            for (int i = 0; i < 300 && app.frame % 68 != 50; i++)
+                run(1);
+            shot("07c_queue_numbers_start");
+            check(partial_like_whole(SCREEN_BOTTOM), "(as drawn whole)");
+            queue_set(&long_t, 1, 0);
+            app.q_scroll = 0;
+            redraw = true;
+            run(4);
+            if (was_playing)
+                toggle_pause();
+        }
         press(KEY_B);
         run(OV_TICKS + 4);
         // in the app's own frames: the title's rows, nothing else (paused: the

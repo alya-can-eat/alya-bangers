@@ -58,6 +58,7 @@ The cover of the song on a turning record, with a visualizer.
   - Your rating from the DS wins over the one in the file's tags. Plays add up.
   - Saved in `/_nds/alya-bangers/stats.bin`, the plays also per year (for *Most played › 2026* and so on). Plays from before that count for the year a song was last played.
 - Queue (☰): tap a song to jump to it (one before the song playing: the song change runs back; the song playing itself: it just plays on), × removes it, hold and drag to move it. 💾 saves it as a playlist.
+  - A number of three digits or more doesn't fit its column: it slides over to its start and back, a second at each end (the track numbers of an album too).
 - Equalizer (the slider button next to ⓘ, lit while it changes the sound):
   - 3 bands, each −12 to +12 dB: Bass (shelf at 120 Hz), Mid (peak at 1 kHz), Treble (shelf at 5 kHz)
   - Drag a slider or tap where it should go. You hear it within half a second.
