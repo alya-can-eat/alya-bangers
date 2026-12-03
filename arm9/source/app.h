@@ -39,6 +39,7 @@
 #define LIST_Y      20
 #define BAR_Y       164
 #define SCROLL_X    244             // scroll bar column, 12 px wide
+#define LETTER_X    188             // the big letter beside it while it's dragged (48 px wide)
 #define PANEL_DOWN  172             // panel offset in player mode: only the tabs show
 #define SET_Y       24              // settings: first row
 #define SET_H       24              // row pitch
@@ -422,6 +423,9 @@ int ui_moving(Screen s, UiRect *out, int max);
 int ui_moving_own(Screen s);        // of them, drawn their own way (in place: text, the record's marks)
 // Drawing the same frame again for another part: no updates (the visualizer).
 extern bool ui_again;
+// The pixels in x0..x1 - 1, y0..y1 - 1 were moved dy rows (gfx_shift, the
+// list scrolled): what moves there goes along, cut to the box.
+void ui_shifted(Screen s, int x0, int y0, int x1, int y1, int dy);
 
 // Text for list rows and the current song (shared by drawing and input).
 void ui_item_label(const Item *it, char *buf, int size);

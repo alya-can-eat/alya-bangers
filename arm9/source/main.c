@@ -61,6 +61,11 @@ static bool redraw_b;
 static UiRect changed[2][CHANGED_MAX];
 static int changed_n[2];
 
+static int rect_area(int x0, int y0, int x1, int y1)
+{
+    return (x1 - x0) * (y1 - y0);
+}
+
 static void mark_changed(Screen s, int x0, int y0, int x1, int y1)
 {
     x0 = x0 < 0 ? 0 : x0 & ~1;
@@ -69,18 +74,29 @@ static void mark_changed(Screen s, int x0, int y0, int x1, int y1)
     y1 = y1 > SCREEN_H ? SCREEN_H : y1;
     if (x1 <= x0 || y1 <= y0)
         return;
+    // joined with one where that draws nothing more (in it, or a neighbour as
+    // wide or as high); when there's no room left, with the one that adds least
+    int best = -1, best_more = 0;
     for (int i = 0; i < changed_n[s]; i++)
     {
         UiRect *r = &changed[s][i];
-        bool meet = x0 <= r->x1 && r->x0 <= x1 && y0 <= r->y1 && r->y0 <= y1;
-        if (meet || changed_n[s] == CHANGED_MAX)
+        int ux0 = x0 < r->x0 ? x0 : r->x0, uy0 = y0 < r->y0 ? y0 : r->y0;
+        int ux1 = x1 > r->x1 ? x1 : r->x1, uy1 = y1 > r->y1 ? y1 : r->y1;
+        int more = rect_area(ux0, uy0, ux1, uy1) - rect_area(r->x0, r->y0, r->x1, r->y1) - rect_area(x0, y0, x1, y1);
+        if (best < 0 || more < best_more)
         {
-            r->x0 = x0 < r->x0 ? x0 : r->x0;
-            r->y0 = y0 < r->y0 ? y0 : r->y0;
-            r->x1 = x1 > r->x1 ? x1 : r->x1;
-            r->y1 = y1 > r->y1 ? y1 : r->y1;
-            return;
+            best = i;
+            best_more = more;
         }
+    }
+    if (best >= 0 && (best_more <= 0 || changed_n[s] == CHANGED_MAX))
+    {
+        UiRect *r = &changed[s][best];
+        r->x0 = x0 < r->x0 ? x0 : r->x0;
+        r->y0 = y0 < r->y0 ? y0 : r->y0;
+        r->x1 = x1 > r->x1 ? x1 : r->x1;
+        r->y1 = y1 > r->y1 ? y1 : r->y1;
+        return;
     }
     changed[s][changed_n[s]++] = (UiRect){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
 }
@@ -219,7 +235,60 @@ static DdKind dd_open(void);
 static bool list_in_view(void)
 {
     return !app.player_mode && app.slide == 0 && app.overlay == OV_NONE && app.ov_vis == OV_NONE
-           && app.tab != TAB_SEARCH && dd_open() == DD_NONE && app.pl_drag_from < 0;
+           && app.tab != TAB_SEARCH && dd_open() == DD_NONE && app.pl_drag_from < 0 && app.debug_at != DEBUG_BOTTOM;
+}
+
+// The list as the bottom screen's pixels have it: scrolled to (app.scroll
+// when drawn), its highlight at (app.sel_vis), both moved along with the
+// rows; and rows moved there that are still to be copied to the screen.
+static int scroll_drawn, hl_drawn;
+static int moved_y0, moved_y1;
+
+// The list scrolled. Its rows are moved as they are (the stripes go with
+// them) and only what that doesn't make right drawn again: the rows that
+// came in, the scroll bar, where the highlight was and is. Unless the bottom
+// screen is drawn whole anyway, or something lies over the rows.
+static void list_scrolled(void)
+{
+    int rows = list_rows(), y0 = list_y(), y1 = y0 + rows * ROW_H;
+    int d = app.scroll - scroll_drawn;
+    if (d == 0)
+        return;
+    if (redraw || redraw_b || d >= rows || -d >= rows || app.frame < app.toast_until || app.tab_anim > 0)
+    {
+        redraw_b = true;
+        return;
+    }
+    scroll_drawn = app.scroll;
+    int dy = -d * ROW_H;
+    gfx_shift(gfx_canvas(SCREEN_BOTTOM), 0, y0, SCROLL_X, y1, dy);
+    ui_shifted(SCREEN_BOTTOM, 0, y0, SCROLL_X, y1, dy);
+    moved_y0 = moved_y1 > moved_y0 ? (moved_y0 < y0 ? moved_y0 : y0) : y0;
+    moved_y1 = moved_y1 > y1 ? moved_y1 : y1;
+    // what was still to be drawn again moved too: there and where it was
+    int n = changed_n[SCREEN_BOTTOM];
+    UiRect was[CHANGED_MAX];
+    memcpy(was, changed[SCREEN_BOTTOM], sizeof(was));
+    changed_n[SCREEN_BOTTOM] = 0;
+    for (int i = 0; i < n; i++)
+    {
+        UiRect r = was[i];
+        if (r.y1 > y0 && r.y0 < y1)
+        {
+            int a = r.y0 + dy, b = r.y1 + dy;
+            r.y0 = (int16_t)(a < r.y0 ? (a < y0 ? y0 : a) : r.y0);
+            r.y1 = (int16_t)(b > r.y1 ? (b > y1 ? y1 : b) : r.y1);
+        }
+        mark_changed(SCREEN_BOTTOM, r.x0, r.y0, r.x1, r.y1);
+    }
+    if (dy < 0)
+        mark_changed(SCREEN_BOTTOM, 0, y1 + dy, SCROLL_X, y1);
+    else
+        mark_changed(SCREEN_BOTTOM, 0, y0, SCROLL_X, y0 + dy);
+    hl_drawn += dy;
+    mark_changed(SCREEN_BOTTOM, 0, y0 + hl_drawn, SCROLL_X, y0 + hl_drawn + ROW_H);
+    mark_changed(SCREEN_BOTTOM, 0, y0 + app.sel_vis, SCROLL_X, y0 + app.sel_vis + ROW_H);
+    mark_changed(SCREEN_BOTTOM, app.scroll_drag ? LETTER_X : SCROLL_X, y0, SCREEN_W, y1);  // the bar (its letter)
 }
 
 // Row r of the list (0: the first shown) changed.
@@ -247,8 +316,8 @@ static void select_index(int i)
     if (app.scroll < 0) app.scroll = 0;
     if (!list_in_view())
         redraw = true;
-    else if (app.scroll != old_scroll)
-        redraw_b = true;            // all its rows moved
+    else if (app.scroll != old_scroll || app.scroll != scroll_drawn)
+        list_scrolled();
     else if (app.sel != old_sel)
     {
         // the two rows' texts (the highlight glides: app_tick)
@@ -2576,7 +2645,14 @@ static void scroll_to_y(int y)
     if (app.sel >= s + rows) app.sel = s + rows - 1;
     app.sel_frame = app.frame;
     app.sel_vis = (app.sel - app.scroll) * ROW_H;
-    if (list_in_view() || (app.scroll_drag && !app.player_mode && app.tab != TAB_SEARCH))
+    if (list_in_view())
+    {
+        if (s != scroll_drawn)
+            list_scrolled();
+        else
+            mark_changed(SCREEN_BOTTOM, SCROLL_X, list_y(), SCREEN_W, list_y() + rows * ROW_H);   // the bar
+    }
+    else if (app.scroll_drag && !app.player_mode && app.tab != TAB_SEARCH)
         redraw_b = true;
     else
         redraw = true;
@@ -3181,6 +3257,9 @@ static void touch_move(int x, int y)
     redraw = full;
     if (kb_pressing || app.theme_drag != CP_NONE)
         redraw |= any;
+    else if (app.scroll_drag && list_in_view() && tp.held == held && app.press_down == pressed
+             && app.press_id == press_id && app.overlay == ov)
+        ;                           // the list's scroll bar dragged: scroll_to_y says what changed
     else if (any && (tp.moved != moved || tp.held != held || app.press_down != pressed || app.press_id != press_id
                      || app.overlay != ov || (tp.moved && !still)))
         redraw_b = true;
@@ -4623,6 +4702,11 @@ static void app_tick_all(void)
     {
         uint32_t t0 = perf_ticks();
         bool part = !dirty_bottom && !anim_bottom && app.debug_at != DEBUG_BOTTOM;
+        if (part && moved_y1 > moved_y0)
+            gfx_rows(gfx_canvas(SCREEN_BOTTOM), moved_y0, moved_y1);    // rows moved (list_scrolled)
+        moved_y0 = moved_y1 = 0;
+        scroll_drawn = app.scroll;
+        hl_drawn = app.sel_vis;
         anim_bottom = draw_screen(SCREEN_BOTTOM, part ? n_parts[SCREEN_BOTTOM] : 0, parts[SCREEN_BOTTOM]);
         perf_add(PERF_BOTTOM, perf_ticks() - t0);
         if (app.debug_at == DEBUG_BOTTOM)

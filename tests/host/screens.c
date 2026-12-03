@@ -249,11 +249,17 @@ static bool screen_like_whole(Screen s)
         ui_draw_top();
     else
         ui_draw_bottom();
-    int diff = 0;
+    int diff = 0, x0 = SCREEN_W, y0 = SCREEN_H, x1 = -1, y1 = -1;
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
-        diff += was[i] != gfx_canvas(s)->px[i];
+        if (was[i] != gfx_canvas(s)->px[i])
+        {
+            diff++;
+            int x = i % SCREEN_W, y = i / SCREEN_W;
+            x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1;
+            y0 = y < y0 ? y : y0, y1 = y > y1 ? y : y1;
+        }
     if (diff)
-        printf("  (%d pixels differ)\n", diff);
+        printf("  (%d pixels differ, in x %d..%d, y %d..%d)\n", diff, x0, x1, y0, y1);
     return diff == 0;
 }
 
@@ -4014,6 +4020,112 @@ int main(int argc, char **argv)
             press(KEY_DOWN);
         run(20);
         check(app.scroll > 0 && screen_like_whole(SCREEN_BOTTOM), "scrolled down: the same");
+        // Scrolling: the rows are moved as they are, only the one coming in is
+        // drawn (with the scroll bar and the highlight's rows); the top not at all.
+        // In the songs (long titles), each long one's text scrolling.
+        int artist_sel = app.sel, artist_scroll = app.scroll;
+        show_tab(TAB_TITLE);
+        run(TAB_TICKS + 4);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            app.set.scroll_all = pass == 1;
+            select_index(0);
+            select_index(ROWS - 1);
+            redraw = true;
+            run(30);
+            int scroll0 = app.scroll, n_scroll = app.n_items - ROWS < 6 ? app.n_items - ROWS : 6;
+            top_draws = parts = wholes = 0;
+            uint32_t rows_copied = 0;
+            for (int k = 0; k < 6; k++)
+                for (int f = 0; f < 8; f++)
+                {
+                    gfx_present();
+                    if (f == 0)
+                        tick_down(KEY_DOWN);
+                    else
+                        tick(0);
+                    top_draws += t->dirty;
+                    parts += b->dirty && b->rows_only;
+                    wholes += b->dirty && !b->rows_only;
+                    if (b->dirty && b->rows_only && f < 2)
+                        rows_copied += (uint32_t)(b->ry1 - b->ry0);
+                }
+            printf("scrolled down %d rows%s: top drawn %lu times, bottom %lu in parts, %lu whole\n",
+                   app.scroll - scroll0, pass ? " (all long rows scrolling)" : "", (unsigned long)top_draws,
+                   (unsigned long)parts, (unsigned long)wholes);
+            check(n_scroll >= 3 && app.scroll == scroll0 + n_scroll, "Down at the last row: the list scrolls");
+            check(top_draws == 0 && wholes == 0 && rows_copied >= (uint32_t)(n_scroll * ROWS * ROW_H),
+                  "scrolling: rows moved, no whole drawing (all the list's rows copied to the screen)");
+            run(25);
+            check(screen_like_whole(SCREEN_BOTTOM), "scrolled: as drawn whole (the stripes went with the rows)");
+            // up again: the highlight to the top row, then past it
+            redraw = true;
+            run(4);
+            scroll0 = app.scroll;
+            wholes = 0;
+            for (int k = 0; k < ROWS + 2; k++)
+                for (int f = 0; f < 6; f++)
+                {
+                    gfx_present();
+                    if (f == 0)
+                        tick_down(KEY_UP);
+                    else
+                        tick(0);
+                    wholes += b->dirty && !b->rows_only;
+                }
+            run(25);
+            check(app.scroll == scroll0 - 3 && wholes == 0 && screen_like_whole(SCREEN_BOTTOM),
+                  "up past the top row: the same");
+            // held: faster, more rows at a time
+            redraw = true;
+            run(4);
+            scroll0 = app.scroll;
+            wholes = 0;
+            for (int f = 0; f < 100; f++)
+            {
+                gfx_present();
+                if (f % 4 == 0)
+                    tick_down(KEY_DOWN);
+                else
+                    tick(KEY_DOWN);
+                wholes += b->dirty && !b->rows_only;
+            }
+            run(25);
+            printf("Down held: %d rows, %lu whole drawings\n", app.scroll - scroll0, (unsigned long)wholes);
+            check(app.scroll - scroll0 > 15 && screen_like_whole(SCREEN_BOTTOM), "Down held: the same");
+        }
+        app.set.scroll_all = false;
+        // the scroll bar dragged: rows moved too, many at once drawn whole
+        {
+            redraw = true;
+            run(4);
+            int scroll0 = app.scroll;
+            hold(SCROLL_X + 6, list_y() + 40, 2);
+            wholes = parts = 0;
+            for (int i = 1; i <= 30; i++)
+            {
+                gfx_present();
+                sim_set_touch(SCROLL_X + 6, list_y() + 40 + i);
+                tick(KEY_TOUCH);
+                wholes += b->dirty && !b->rows_only;
+                parts += b->dirty && b->rows_only;
+            }
+            printf("scroll bar dragged %d rows: bottom %lu in parts, %lu whole\n", app.scroll - scroll0,
+                   (unsigned long)parts, (unsigned long)wholes);
+            check(app.scroll != scroll0 && parts > 0, "the scroll bar dragged: rows moved");
+            check(screen_like_whole(SCREEN_BOTTOM), "(as drawn whole)");
+            drag_to(SCROLL_X + 6, list_y() + 4, 3);
+            check(screen_like_whole(SCREEN_BOTTOM), "dragged to the top at once: the same");
+            release();
+            run(10);
+            check(screen_like_whole(SCREEN_BOTTOM), "let go: the same");
+        }
+        show_tab(TAB_ARTIST);
+        run(TAB_TICKS + 4);
+        app.scroll = artist_scroll;
+        select_index(artist_sel);
+        redraw = true;
+        run(10);
         // the stylus held still on a row (not long enough for its menu): nothing drawn again
         hold(100, LIST_Y + 2 * ROW_H + 8, 3);
         gfx_present();

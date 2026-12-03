@@ -370,6 +370,49 @@ static bool mq_in_place(Screen s, Canvas *c)
     return false;
 }
 
+void ui_shifted(Screen s, int x0, int y0, int x1, int y1, int dy)
+{
+    // text kept in place: along, if it stays in the box (what's under it moved too)
+    for (int k = 0; k < mq_n[s]; k++)
+    {
+        Mq *m = &mq[s][k];
+        if (m->part.x1 <= x0 || m->part.x0 >= x1 || m->part.y1 <= y0 || m->part.y0 >= y1)
+            continue;
+        if (m->part.x0 >= x0 && m->part.x1 <= x1 && m->part.y0 + dy >= y0 && m->part.y1 + dy <= y1
+            && m->part.y0 >= y0 && m->part.y1 <= y1)
+        {
+            m->y += dy;
+            m->part.y0 += dy;
+            m->part.y1 += dy;
+        }
+        else
+            mq_drop(s, k--);
+    }
+    // the parts in it: along, cut to it (one partly in it stays: drawn again there)
+    for (int i = 0; i < mv_n[s]; i++)
+    {
+        UiRect *r = &mv[s][i];
+        if (r->x0 < x0 || r->x1 > x1 || r->y0 < y0 || r->y1 > y1)
+            continue;
+        int a = r->y0 + dy, b = r->y1 + dy;
+        a = a < y0 ? y0 : a;
+        b = b > y1 ? y1 : b;
+        if (a < b)
+        {
+            r->y0 = (int16_t)a;
+            r->y1 = (int16_t)b;
+            continue;
+        }
+        for (int j = i; j + 1 < mv_n[s]; j++)
+        {
+            mv[s][j] = mv[s][j + 1];
+            mv_alone[s][j] = mv_alone[s][j + 1];
+        }
+        mv_n[s]--;
+        i--;
+    }
+}
+
 // Scrolling text made of colored pieces. Returns false even when it scrolls:
 // it moves in its own box (ui_moving), the rest of the screen needn't be
 // drawn again for it.
@@ -1731,9 +1774,10 @@ static bool draw_list(int oy)
         int y = y0 + r * ROW_H;
         if (r == 0)
         {
-            // all row backgrounds first, then the highlight gliding to the selection
+            // all row backgrounds first (the stripes go with the rows when the
+            // list scrolls), then the highlight gliding to the selection
             for (int k = 0; k < ROWS; k++)
-                gfx_fill(B, 0, y0 + k * ROW_H, SCROLL_X, ROW_H, k % 2 ? C_ZEBRA : C_BG);
+                gfx_fill(B, 0, y0 + k * ROW_H, SCROLL_X, ROW_H, (app.scroll + k) % 2 ? C_ZEBRA : C_BG);
             if (app.sel >= 0 && app.sel < app.n_items && !dragging)
                 highlight(0, y0 + app.sel_vis, SCROLL_X, ROW_H, y0, y0 + ROWS * ROW_H, C_SEL);
         }
@@ -1824,10 +1868,10 @@ static bool draw_list(int oy)
         int by = ty + th / 2 - 20;
         if (by < oy + 22) by = oy + 22;
         if (by > oy + 120) by = oy + 120;
-        gfx_fill(B, 188, by, 48, 40, C_PANEL);
-        gfx_rect(B, 188, by, 48, 40, C_ACC);
+        gfx_fill(B, LETTER_X, by, 48, 40, C_PANEL);
+        gfx_rect(B, LETTER_X, by, 48, 40, C_ACC);
         int lw = font_text_width(first) * 2;
-        font_draw_ex(B, 212 - lw / 2, by + 4, 0, SCREEN_W, first, C_TEXT, -1, 2);
+        font_draw_ex(B, LETTER_X + 24 - lw / 2, by + 4, 0, SCREEN_W, first, C_TEXT, -1, 2);
     }
     return anim;
 }
@@ -2657,7 +2701,7 @@ static bool draw_sheet(Canvas *c, int y, int clip0, int clip1, int right, bool h
     {
         int i = app.scroll + k;
         if (i < app.n_items && app.items[i].kind != ITEM_HEADER)
-            gfx_fill(c, 0, y + k * ROW_H, w, ROW_H, k % 2 ? C_ZEBRA : C_BG);
+            gfx_fill(c, 0, y + k * ROW_H, w, ROW_H, i % 2 ? C_ZEBRA : C_BG);
     }
     if (hl && app.sel >= 0 && app.sel < app.n_items)
         gfx_fill(c, 0, y + app.sel_vis, w, ROW_H, C_SEL);
@@ -3244,7 +3288,7 @@ static bool draw_queue(void)
     bool anim = false;
     bool dragging = app.q_drag_from >= 0;
     for (int r = 0; r < ROWS; r++)
-        gfx_fill(B, 0, 20 + r * ROW_H, SCROLL_X, ROW_H, r % 2 ? C_ZEBRA : C_BG);
+        gfx_fill(B, 0, 20 + r * ROW_H, SCROLL_X, ROW_H, (app.q_scroll + r) % 2 ? C_ZEBRA : C_BG);
     if (!dragging && app.q_sel >= 0 && app.q_sel < n)
         highlight(0, 20 + app.q_vis, SCROLL_X, ROW_H, 20, 20 + ROWS * ROW_H, C_LINE);
     for (int r = 0; r < ROWS; r++)

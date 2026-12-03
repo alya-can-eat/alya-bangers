@@ -113,6 +113,23 @@ void gfx_unlimit(Canvas *c)
     gfx_unclip(c);
 }
 
+void gfx_shift(Canvas *c, int x0, int y0, int x1, int y1, int dy)
+{
+    if (x0 < 0) x0 = 0;
+    if (x1 > SCREEN_W) x1 = SCREEN_W;
+    if (y0 < 0) y0 = 0;
+    if (y1 > SCREEN_H) y1 = SCREEN_H;
+    if (x1 <= x0 || dy == 0 || dy >= y1 - y0 || -dy >= y1 - y0)
+        return;
+    size_t n = (size_t)(x1 - x0) * 2;
+    if (dy < 0)
+        for (int y = y0; y < y1 + dy; y++)
+            memcpy(c->px + y * SCREEN_W + x0, c->px + (y - dy) * SCREEN_W + x0, n);
+    else
+        for (int y = y1 - 1; y >= y0 + dy; y--)
+            memcpy(c->px + y * SCREEN_W + x0, c->px + (y - dy) * SCREEN_W + x0, n);
+}
+
 static inline void span(Canvas *c, int y, int x0, int x1, uint16_t color)
 {
     if (y < c->cy0 || y >= c->cy1)

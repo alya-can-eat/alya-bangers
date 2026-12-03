@@ -45,6 +45,10 @@ void gfx_present(void);
 // Only rows y0..y1 - 1 changed since the last gfx_present (more calls: all of them).
 void gfx_rows(Canvas *c, int y0, int y1);
 
+// Moves the pixels in x0..x1 - 1, y0..y1 - 1 dy rows down (up if negative):
+// what leaves the box is gone, the rows it leaves keep what they had. Not
+// copied to the screen until drawing there (gfx_rows) says so.
+void gfx_shift(Canvas *c, int x0, int y0, int x1, int y1, int dy);
 void gfx_clip(Canvas *c, int x0, int y0, int x1, int y1);
 void gfx_unclip(Canvas *c);
 // A redraw of only a part: the whole screen's drawing, cut to x0..x1 - 1,
