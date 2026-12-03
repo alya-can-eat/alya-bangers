@@ -1435,6 +1435,26 @@ int main(int argc, char **argv)
     shot("13n_pride_dpad");
     press(KEY_A);
     check(app.set.pride == PRIDE_TRANS && !app.pride_open, "A: Trans");
+    {
+        // A again: Trans highlighted; the scroll bar to the end, then Down: on from
+        // what's shown (it jumped back up to Trans's place)
+        press(KEY_A);
+        run(OV_TICKS + 2);
+        check(app.pride_open && app.menu_sel == PRIDE_TRANS, "A: the flags again, Trans highlighted");
+        hold(PRIDE_X1 - 6, PRIDE_Y + 22, 2);
+        drag_to(PRIDE_X1 - 6, THEME_PRIDE_Y - 10, 4);
+        release();
+        run(4);
+        int sc = app.pride_scroll, sel = app.menu_sel;
+        press(KEY_DOWN);
+        printf("the flags' scroll bar, then Down: scroll %d -> %d, sel %d -> %d\n", sc, app.pride_scroll, sel,
+               app.menu_sel);
+        check(sc == PRIDE_COUNT - PRIDE_ROWS, "let go of the flags' scroll bar: they stay there (they went back to Trans)");
+        check(app.pride_scroll == sc && app.menu_sel == sc, "then Down: the first one shown, the view stays");
+        press(KEY_B);
+        run(OV_TICKS + 2);
+        check(!app.pride_open && app.set.pride == PRIDE_TRANS, "B: closed, still Trans");
+    }
     press(KEY_DOWN);
     check(app.theme_sel == THEME_SEL_PRESETS, "Down on Pride: Presets");
     press(KEY_DOWN);
@@ -3737,6 +3757,17 @@ int main(int argc, char **argv)
         shot("13l_settings_scrolled");
         release();
         check(!app.set_bar_drag && app.set_page == PAGE_TOP, "let go: nothing opened");
+        {
+            // then Down: the first row wholly in sight, the page stays (it went
+            // back up to the first row)
+            int sel = app.menu_sel;
+            press(KEY_DOWN);
+            check(sel < 1 && app.set_scroll[0] == SET_H && app.menu_sel == 1,
+                  "the page's scroll bar, then Down: the first row in sight, the page stays");
+            app.menu_sel = sel;         // (as before, for what follows)
+            redraw = true;
+            run(4);
+        }
         check(ui_set_row_at(PAGE_TOP, SET_Y + 6 * SET_H + 4) == 7 && ui_set_row_at(PAGE_TOP, 10) == -1,
               "taps find the scrolled rows, not under the header");
         tap(100, SET_Y + 6 * SET_H + 10);
@@ -3796,6 +3827,15 @@ int main(int argc, char **argv)
         tap(250, SCREEN_H - 4);
         check(app.pick_scroll == ui_pick_max_scroll() && app.picking, "the scroll bar's bottom: to the end");
         shot("13r_picker_scrolled");
+        {
+            int sc = app.pick_scroll, sel = app.menu_sel;
+            press(KEY_DOWN);
+            printf("the picker's scroll bar, then Down: scroll %d -> %d, sel %d -> %d\n", sc, app.pick_scroll, sel,
+                   app.menu_sel);
+            check(app.pick_scroll == sc && app.menu_sel * SET_H >= sc && (app.menu_sel + 1) * SET_H <= sc + SCREEN_H - SET_Y,
+                  "the picker's scroll bar, then Down: in what's shown, the view stays");
+            app.menu_sel = sel;
+        }
         tap(100, SCREEN_H - 10);
         snprintf(chosen, sizeof(chosen), "%s/TestMenu.nds", dir);
         check(!app.picking && strcmp(app.paths.launcher, chosen) == 0, "the last one, tapped");
@@ -4374,6 +4414,17 @@ int main(int argc, char **argv)
                    (unsigned long)parts, (unsigned long)wholes);
             check(app.scroll != scroll0 && parts > 0, "the scroll bar dragged: rows moved");
             check(screen_like_whole(SCREEN_BOTTOM), "(as drawn whole)");
+            {
+                // let go there, then Down: on from what's shown, the view stays
+                release();
+                run(4);
+                int sc = app.scroll, sel = app.sel;
+                press(KEY_DOWN);
+                printf("the list's scroll bar, then Down: scroll %d -> %d, sel %d -> %d\n", sc, app.scroll, sel, app.sel);
+                check(app.scroll >= sc && app.scroll <= sc + 1 && app.sel == sel + 1,
+                      "the list's scroll bar, then Down: on from what's shown");
+                hold(SCROLL_X + 6, list_y() + 70, 2);
+            }
             drag_to(SCROLL_X + 6, list_y() + 4, 3);
             check(screen_like_whole(SCREEN_BOTTOM), "dragged to the top at once: the same");
             release();
@@ -4473,7 +4524,10 @@ int main(int argc, char **argv)
             // Up / Down: only the rows drawn again; past the last one: moved
             {
                 Canvas *b = gfx_canvas(SCREEN_BOTTOM);
-                press(KEY_DOWN);            // (the first: the song playing selected, the view there)
+                app.q_scroll = 0;           // (the song playing in sight: the first Down goes on from it)
+                redraw = true;
+                run(4);
+                press(KEY_DOWN);
                 run(10);
                 after_full_redraw();
                 int scroll0 = app.q_scroll, b_parts = 0, b_wholes = 0;
@@ -4511,6 +4565,36 @@ int main(int argc, char **argv)
                 release();
                 run(10);
                 check(screen_like_whole(SCREEN_BOTTOM), "(let go)");
+                // then the D-pad: on from what's shown, the view stays (it jumped
+                // back to the highlighted song, out of sight above)
+                {
+                    int sc = app.q_scroll, sel = app.q_sel;
+                    press(KEY_DOWN);
+                    printf("queue's scroll bar, then Down: scroll %d -> %d, sel %d -> %d\n", sc, app.q_scroll, sel,
+                           app.q_sel);
+                    check(sel < sc && app.q_scroll == sc && app.q_sel == sc,
+                          "the queue's scroll bar, then Down: the first song shown highlighted, the view stays");
+                    press(KEY_DOWN);
+                    check(app.q_scroll == sc && app.q_sel == sc + 1, "Down again: the next one");
+                    // nothing highlighted yet (the queue opened by touch): the song
+                    // playing, if it's in sight; else the nearest one that is
+                    app.q_sel = -1;
+                    tap(SCROLL_X + 6, 20 + ROWS * ROW_H - 1);
+                    run(4);
+                    sc = app.q_scroll;
+                    press(KEY_UP);
+                    check(queue_pos() < sc && app.q_scroll == sc && app.q_sel == sc,
+                          "the scroll bar, nothing highlighted, then Up: the shown one nearest the song playing");
+                    // a song dragged from above the highlighted one to below it: the same song stays highlighted
+                    press(KEY_DOWN);
+                    press(KEY_DOWN);
+                    uint32_t was = queue_track(app.q_sel);
+                    hold(100, 20 + 8, HOLD_TICKS + 2);
+                    drag_to(100, 20 + 5 * ROW_H + 8, 4);
+                    release();
+                    check(app.q_scroll == sc && app.q_sel == sc + 1 && queue_track(app.q_sel) == was,
+                          "a song dragged past the highlighted one: it stays highlighted");
+                }
             }
             queue_set(&long_t, 1, 0);
             app.q_scroll = 0;

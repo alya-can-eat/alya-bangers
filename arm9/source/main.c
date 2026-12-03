@@ -2070,6 +2070,39 @@ static int pick_cmp(const void *a, const void *b)
     return strcasecmp(app.pick_names + x->name, app.pick_names + y->name);
 }
 
+// Up / Down while the highlighted row isn't in sight (none yet, or the
+// view was moved by touch: a scroll bar, the options dragged): that press
+// highlights the row in sight nearest to it (from none: Down the first one
+// shown, Up the last), and the view stays. Without this the highlight went
+// on from where it was, and the view jumped back there. top..bot: the rows
+// in sight. true: it did.
+static bool sel_into_sight(int *sel, int top, int bot, uint32_t rep)
+{
+    if (!(rep & (KEY_UP | KEY_DOWN)) || top > bot || (*sel >= top && *sel <= bot))
+        return false;
+    *sel = *sel < 0 ? ((rep & KEY_UP) ? bot : top) : (*sel < top ? top : bot);
+    return true;
+}
+
+// The rows of the settings page (or the picker) wholly in sight: top..bot.
+static void set_rows_in_sight(int *top, int *bot)
+{
+    int scroll = app.picking ? app.pick_scroll : app.set_scroll[ui_page_depth(app.set_page)];
+    int n = app.picking ? ui_pick_rows() : ui_set_count(app.set_page), room = SCREEN_H - SET_Y;
+    *top = n;
+    *bot = -1;
+    for (int i = 0; i < n; i++)
+    {
+        int y = app.picking ? i * SET_H : ui_set_row_y(app.set_page, i) - SET_Y;
+        int h = app.picking ? SET_H : ui_set_row_h(app.set_page, i);
+        if (y >= scroll && y + h <= scroll + room)
+        {
+            *top = *top < i ? *top : i;
+            *bot = i;
+        }
+    }
+}
+
 static void keep_in_view(int *scroll, int top, int h, int max)
 {
     int room = SCREEN_H - SET_Y;
@@ -2238,12 +2271,18 @@ static void pick_keys(uint32_t rep, uint32_t down)
         pick_choose(app.menu_sel);
     else if (n > 0)
     {
-        if (rep & KEY_UP) app.menu_sel = app.menu_sel <= 0 ? n - 1 : app.menu_sel - 1;
-        if (rep & KEY_DOWN) app.menu_sel = app.menu_sel + 1 >= n ? 0 : app.menu_sel + 1;
+        int top, bot;
+        set_rows_in_sight(&top, &bot);
+        if (sel_into_sight(&app.menu_sel, top, bot, rep))
+            ;
+        else if (rep & KEY_UP)
+            app.menu_sel = app.menu_sel <= 0 ? n - 1 : app.menu_sel - 1;
+        else if (rep & KEY_DOWN)
+            app.menu_sel = app.menu_sel + 1 >= n ? 0 : app.menu_sel + 1;
         if (down & KEY_A) pick_choose(app.menu_sel);
     }
     if (app.menu_sel != was)
-        pick_keep_sel();                // moved by D-pad: in sight (a dragged list stays)
+        pick_keep_sel();                // moved by D-pad: in sight
 }
 
 static void set_change(int id)
@@ -2540,7 +2579,7 @@ static void dd_choose(DdKind k, int i)
     redraw = true;
 }
 
-// Up / Down (round), A, B; the highlighted one stays in sight.
+// Up / Down (round), A, B; the highlighted one is kept in sight.
 static void dd_keys(DdKind k, uint32_t rep, uint32_t down)
 {
     Dropdown d;
@@ -2551,9 +2590,17 @@ static void dd_keys(DdKind k, uint32_t rep, uint32_t down)
         dd_close(k);
         return;
     }
-    if (rep & KEY_UP) app.menu_sel = app.menu_sel <= 0 ? d.n - 1 : app.menu_sel - 1;
-    if (rep & KEY_DOWN) app.menu_sel = app.menu_sel + 1 >= d.n ? 0 : app.menu_sel + 1;
-    if (d.scroll && app.menu_sel >= 0)
+    int top = d.scroll ? *d.scroll : 0, bot = d.scroll && *d.scroll + d.rows < d.n ? *d.scroll + d.rows - 1 : d.n - 1;
+    int was = app.menu_sel;
+    if (sel_into_sight(&app.menu_sel, top, bot, rep))
+        ;
+    else if (rep & KEY_UP)
+        app.menu_sel = app.menu_sel <= 0 ? d.n - 1 : app.menu_sel - 1;
+    else if (rep & KEY_DOWN)
+        app.menu_sel = app.menu_sel + 1 >= d.n ? 0 : app.menu_sel + 1;
+    // moved by the D-pad: in sight. Only then: every frame, it pulled the
+    // options back to it as soon as the stylus let go of their scroll bar.
+    if (d.scroll && app.menu_sel >= 0 && app.menu_sel != was)
     {
         if (app.menu_sel < *d.scroll)
             *d.scroll = app.menu_sel;
@@ -3093,6 +3140,8 @@ static void tap_player(int x, int y)
             {
                 if (x >= 220 && i != queue_pos())
                 {
+                    if (app.q_sel > i)
+                        app.q_sel--;        // the same song stays highlighted
                     queue_remove(i);
                     app.thumb_track = LIB_NONE;
                     touch_state();
@@ -3495,6 +3544,14 @@ static void touch_up(void)
     }
     else if (app.q_drag_from >= 0)
     {
+        // the highlighted song stays highlighted where it is now
+        int from = app.q_drag_from, to = app.q_drag_to;
+        if (app.q_sel == from)
+            app.q_sel = to;
+        else if (app.q_sel >= 0 && from < app.q_sel && app.q_sel <= to)
+            app.q_sel--;
+        else if (app.q_sel >= 0 && to <= app.q_sel && app.q_sel < from)
+            app.q_sel++;
         queue_move(app.q_drag_from, app.q_drag_to);
         app.q_drag_from = app.q_drag_to = -1;
         app.thumb_track = LIB_NONE;
@@ -3589,9 +3646,13 @@ static void settings_keys(uint32_t down, uint32_t rep)
         set_back();
     else if (ui_set_count(app.set_page) > 0)
     {
+        int top, bot;
+        set_rows_in_sight(&top, &bot);
         if ((down & KEY_RIGHT) && app.menu_sel >= 0
             && ui_set_item(app.set_page, app.menu_sel)->kind == SI_PAGE)
             set_activate(app.menu_sel);
+        else if (sel_into_sight(&app.menu_sel, top, bot, rep))
+            menu_keys(rep & ~(KEY_UP | KEY_DOWN), down, ui_set_count(app.set_page), set_activate);
         else
             menu_keys(rep, down, ui_set_count(app.set_page), set_activate);
     }
@@ -3813,7 +3874,11 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
         int count = fpage_count();
         if ((rep & (KEY_UP | KEY_DOWN)) && count > 0)
         {
-            if (app.menu_sel < 0)
+            int top = app.fpage >= 0 ? *fpage_scroll() : 0;
+            int bot = app.fpage >= 0 && top + FMENU_ROWS < count ? top + FMENU_ROWS - 1 : count - 1;
+            if (sel_into_sight(&app.menu_sel, top, bot, rep))
+                ;
+            else if (app.menu_sel < 0)
                 app.menu_sel = 0;
             else if (rep & KEY_UP)
                 app.menu_sel = app.menu_sel <= 0 ? count - 1 : app.menu_sel - 1;
@@ -3854,12 +3919,17 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
         int n = queue_count();
         if (app.q_sel >= n) app.q_sel = n - 1;      // songs were removed
         // only keys move the selection and the view: the scroll bar's
-        // position stays when it's let go
+        // position stays when it's let go, and Up / Down go on from there
         if ((rep & (KEY_UP | KEY_DOWN)) || (down & (KEY_A | KEY_X)))
         {
             if (app.q_sel < 0) app.q_sel = queue_pos() < 0 ? 0 : queue_pos();
-            if (rep & KEY_UP) app.q_sel -= step;
-            if (rep & KEY_DOWN) app.q_sel += step;
+            int bot = app.q_scroll + ROWS < n ? app.q_scroll + ROWS - 1 : n - 1;
+            if (sel_into_sight(&app.q_sel, app.q_scroll, bot, rep))
+                ;
+            else if (rep & KEY_UP)
+                app.q_sel -= step;
+            else if (rep & KEY_DOWN)
+                app.q_sel += step;
             if (app.q_sel >= n) app.q_sel = n - 1;
             if (app.q_sel < 0) app.q_sel = 0;
             if (rep & (KEY_UP | KEY_DOWN))
