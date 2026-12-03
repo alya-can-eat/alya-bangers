@@ -210,11 +210,14 @@ int ui_moving(Screen s, UiRect *out, int max)
 // Scrolling text drawn again in place: what is under it kept from the last
 // whole drawing, the text drawn over that where it has moved to. Only if
 // nothing was drawn over it after it (checked at the end of the drawing);
-// else its part is drawn again the usual way, cut to it.
+// else its part is drawn again the usual way, cut to it. A drawing cut to a
+// part that meets it takes what it drew under the text anew; one where the
+// text no longer is (its row no longer the selected one) ends it.
 #define MQ_MAX  4
 #define MQ_W    256
 typedef struct {
     bool fresh;                 // made in this drawing: still to be checked
+    bool hit, kept;             // a drawing cut to a part met it / it was drawn again in it
     UiRect part;                // as moving_put keeps it
     int x, y, w, n, tw, jp;
     uint32_t base;              // its time: app.frame - base
@@ -245,13 +248,21 @@ static int mq_add(Screen s, const Canvas *c, int x, int y, int w, const char *co
     int h = ROW_H > FONT_HEIGHT ? ROW_H : FONT_HEIGHT;
     if (c->limited)
     {
-        // drawn again cut to a part: keeps what it had
+        // drawn again cut to a part: keeps what it had, with what's under it
+        // there drawn anew
         for (int k = 0; k < mq_n[s]; k++)
-            if (mq[s][k].x == x && mq[s][k].y == y && mq[s][k].w == w)
-            {
-                moving_put(s, x, y, x + w, y + h, true);
-                return -1;
-            }
+        {
+            Mq *m = &mq[s][k];
+            if (m->x != x || m->y != y || m->w != w)
+                continue;
+            int x0 = x > c->lx0 ? x : c->lx0, x1 = x + w < c->lx1 ? x + w : c->lx1;
+            int y0 = y > c->ly0 ? y : c->ly0, y1 = y + ROW_H < c->ly1 ? y + ROW_H : c->ly1;
+            for (int j = y0; j < y1 && x1 > x0; j++)
+                memcpy(m->under + (j - y) * w + (x0 - x), c->px + j * SCREEN_W + x0, (size_t)(x1 - x0) * 2);
+            m->kept = true;
+            moving_put(s, x, y, x + w, y + h, true);
+            return -1;
+        }
         moving_add(s, x, y, x + w, y + h);
         return -1;
     }
@@ -267,6 +278,7 @@ static int mq_add(Screen s, const Canvas *c, int x, int y, int w, const char *co
     int k = mq_n[s]++;
     Mq *m = &mq[s][k];
     m->fresh = true;
+    m->hit = m->kept = false;
     m->x = x, m->y = y, m->w = w, m->n = n, m->tw = tw, m->jp = jp;
     m->base = app.frame - t;
     for (int i = 0; i < n; i++)
@@ -285,32 +297,54 @@ static int mq_add(Screen s, const Canvas *c, int x, int y, int w, const char *co
 static void marquee_scroll(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col, int n,
                            uint32_t t, int tw, int jp);
 
-// A whole drawing begins: the in-place marquees are made anew.
+// A whole drawing begins: the in-place marquees are made anew. One cut to a
+// part: those it meets are noted.
 static void mq_begin(Screen s, const Canvas *c)
 {
-    if (!c->limited && !ui_again)
-        mq_n[s] = 0;
+    if (!c->limited)
+    {
+        if (!ui_again)
+            mq_n[s] = 0;
+        return;
+    }
+    for (int k = 0; k < mq_n[s]; k++)
+    {
+        Mq *m = &mq[s][k];
+        m->hit = m->x < c->lx1 && m->x + m->w > c->lx0 && m->y < c->ly1 && m->y + ROW_H > c->ly0;
+        m->kept = false;
+    }
+}
+
+// The in-place marquee k ends: its part goes the usual way.
+static void mq_drop(Screen s, int k)
+{
+    Mq *m = &mq[s][k];
+    for (int i = 0; i < mv_n[s]; i++)
+        if (mv_alone[s][i] && mv[s][i].x0 == m->part.x0 && mv[s][i].y0 == m->part.y0
+            && mv[s][i].x1 == m->part.x1 && mv[s][i].y1 == m->part.y1)
+            mv_alone[s][i] = false;
+    *m = mq[s][--mq_n[s]];
 }
 
 // A whole drawing ends: a marquee something was drawn over goes the usual way.
 static void mq_end(Screen s, const Canvas *c)
 {
     if (c->limited)
+    {
+        // cut to a part: one it met but that wasn't drawn again there is gone
+        for (int k = 0; k < mq_n[s]; k++)
+            if (mq[s][k].hit && !mq[s][k].kept)
+                mq_drop(s, k--);
         return;
+    }
     for (int k = 0; k < mq_n[s]; k++)
     {
         Mq *m = &mq[s][k];
         if (!m->fresh)
             continue;
         m->fresh = false;
-        if (box_sum(c, m->x, m->y, m->w) == m->sum)
-            continue;
-        for (int i = 0; i < mv_n[s]; i++)
-            if (mv_alone[s][i] && mv[s][i].x0 == m->part.x0 && mv[s][i].y0 == m->part.y0
-                && mv[s][i].x1 == m->part.x1 && mv[s][i].y1 == m->part.y1)
-                mv_alone[s][i] = false;
-        *m = mq[s][--mq_n[s]];
-        k--;
+        if (box_sum(c, m->x, m->y, m->w) != m->sum)
+            mq_drop(s, k--);
     }
 }
 
@@ -322,6 +356,8 @@ static bool mq_in_place(Screen s, Canvas *c)
         Mq *m = &mq[s][k];
         if (c->lx0 != m->part.x0 || c->ly0 != m->part.y0 || c->lx1 != m->part.x1 || c->ly1 != m->part.y1)
             continue;
+        for (int i = 0; i < mq_n[s]; i++)
+            mq[s][i].hit = false;   // (only this one drawn, in its own box)
         gfx_unclip(c);
         for (int j = 0; j < ROW_H; j++)
             memcpy(c->px + (m->y + j) * SCREEN_W + m->x, m->under + j * m->w, (size_t)m->w * 2);

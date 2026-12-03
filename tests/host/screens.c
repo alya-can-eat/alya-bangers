@@ -4149,6 +4149,18 @@ int main(int argc, char **argv)
         run(20);
         check(lr >= 0 && partial_like_whole(SCREEN_BOTTOM), "a long row in the list: the same");
         check(ui_moving_own(SCREEN_BOTTOM) == 1, "(in place)");
+        // moving off it (after a whole drawing: its text kept in place): its
+        // row no longer scrolls, the screen right
+        redraw = true;
+        run(4);
+        int lr_row = app.sel - app.scroll;
+        tick_down(lr_row > 0 ? KEY_UP : KEY_DOWN);
+        run(12);
+        check(app.sel != lr && screen_like_whole(SCREEN_BOTTOM),
+              "moving off a long row: right at once, not after the next whole drawing");
+        select_index(lr);
+        run(20);
+        partial_like_whole(SCREEN_BOTTOM);
         // a menu open over the list: right all the same (in place only where nothing lies over it)
         open_row_menu(app.sel);
         run(OV_TICKS + 4);
