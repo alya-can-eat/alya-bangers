@@ -4136,7 +4136,13 @@ int main(int argc, char **argv)
             uint32_t logged = perf_logged;
             tick(KEY_SELECT | KEY_A);
             tick(0);
-            run(10);
+            int took = 1;
+            while (debug_saving() && took < 4000)
+            {
+                tick(0);
+                took++;
+            }
+            printf("debug data saved in %d frames\n", took);
             check(player_state() == st0 && app.debug_at == DEBUG_TOP && app.player_mode
                   && strcmp(app.toast, txt(S_DEBUG_SAVED)) == 0, "SELECT + A: saved, nothing else happens");
             shot("13z_debug_saved");
@@ -4173,20 +4179,46 @@ int main(int argc, char **argv)
             printf("debug file: %s, %d frames (%lu)\n", path, rows, (unsigned long)want);
             check(now && frames && header && fields_ok && rows == (int)want,
                   "the file: what's going on, then the last frames one by one");
-            // a few lines a frame: begun, then a line per step when time's up at once
+            // with no time left at all: a line a step, and to the card (opening,
+            // a chunk, closing) after waiting 30 steps for the time each
             int moving[2] = { 0, 0 }, own[2] = { 0, 0 };
             char name[64];
             sleep(1);                           // (another name: the next second)
             bool begun = debug_save_start(name, sizeof(name), moving, own);
             int steps = 0, r = 1;
-            while (r == 1 && steps < 5000)
+            while (r == 1 && steps < 20000)
             {
                 r = debug_save_step(perf_ticks());
                 steps++;
             }
             uint32_t lines = perf_logged < PERF_LOG ? perf_logged : PERF_LOG;
+            snprintf(path, sizeof(path), "%s/%s", dir, name);
+            f = fopen(path, "r");
+            int rows2 = 0;
+            header = false;
+            while (f && fgets(line, sizeof(line), f))
+            {
+                rows2 += header;
+                header |= strncmp(line, "frame,time,", 11) == 0;
+            }
+            if (f)
+                fclose(f);
             printf("saved in %d steps (%lu lines)\n", steps, (unsigned long)lines);
-            check(begun && r == 0 && steps == (int)lines && !debug_saving(), "saving: a line at a time if need be");
+            check(begun && r == 0 && steps >= (int)lines && steps < (int)lines + 2000 && rows2 == (int)lines
+                  && !debug_saving(), "saving: a line a step if need be, all of them");
+            // and with the time: at once
+            sleep(1);
+            begun = debug_save_start(name, sizeof(name), moving, own);
+            steps = 0;
+            r = 1;
+            while (r == 1 && steps < 1000)
+            {
+                r = debug_save_step(perf_ticks() + PERF_HZ);
+                steps++;
+            }
+            printf("with the time: %d steps\n", steps);
+            check(begun && r == 0 && steps <= 3 + (int)(lines * 300 / 4096) && !debug_saving(),
+                  "saving with the time: a chunk a step");
         }
         press(KEY_SELECT);
         run(SLIDE_TICKS + 4);
@@ -4423,13 +4455,20 @@ int main(int argc, char **argv)
             printf("queue numbers 96..104: %d moving parts\n", nm);
             check((three || own >= 5) && !two && ui_moving_own(SCREEN_BOTTOM) >= 5,
                   "a long queue: three digits scroll in their column (in place), two don't");
-            // (a lap: 1 s right-aligned, 4 px over, 1 s at their start, back)
-            for (int i = 0; i < 300 && app.frame % 68 != 10; i++)
+            // (a lap: 1 s resting on the last digits, right-aligned, then moving
+            // right, the first digits coming in from the left, till it's there again)
+            uint32_t lap = 30 + (uint32_t)font_text_width("100") + 32;
+            printf("queue numbers: %d px wide (104: %d), a lap of %u frames\n", font_text_width("100"),
+                   font_text_width("104"), (unsigned)lap);
+            for (int i = 0; i < 300 && app.frame % lap != 10; i++)
                 run(1);
             shot("07b_queue_numbers");
-            for (int i = 0; i < 300 && app.frame % 68 != 50; i++)
+            for (int i = 0; i < 300 && app.frame % lap != 30 + 8; i++)
                 run(1);
-            shot("07c_queue_numbers_start");
+            shot("07c_queue_numbers_moving");
+            for (int i = 0; i < 300 && app.frame % lap != lap - 10; i++)
+                run(1);
+            shot("07d_queue_numbers_coming_back");
             check(partial_like_whole(SCREEN_BOTTOM), "(as drawn whole)");
             // Up / Down: only the rows drawn again; past the last one: moved
             {

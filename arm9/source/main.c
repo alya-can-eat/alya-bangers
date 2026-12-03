@@ -3665,14 +3665,12 @@ static void debug_save_now(void)
     }
 }
 
-// The debug data's lines a few at a time (debug_save_start), then it says so.
-#define DEBUG_SAVE_STEP (PERF_HZ / 1000 * 3)        // 3 ms a frame
+// The debug data, a bit each frame in the time left (debug_save_start), then it says so.
 static void debug_save_tick(void)
 {
     if (!debug_saving())
         return;
-    uint32_t until = perf_ticks() + DEBUG_SAVE_STEP;
-    int r = debug_save_step((int32_t)(frame_deadline - until) < 0 ? frame_deadline : until);
+    int r = debug_save_step(frame_deadline);
     if (r == 1)
         return;
     toast("%s", txt(r == 0 ? S_DEBUG_SAVED : S_DEBUG_NOT_SAVED));
@@ -4905,8 +4903,8 @@ static void app_tick_all(void)
         dirty_bottom = false;
         top_turn = true;
     }
-    debug_save_tick();
     player_service_until(frame_deadline);   // what's left of the frame: reading ahead, the equalizer
+    debug_save_tick();                      // and then of that, saving the debug data
 }
 
 #ifndef DSPLAYER_NO_MAIN

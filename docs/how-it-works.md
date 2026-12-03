@@ -14,7 +14,7 @@ The rest is technical stuff, in case you're curious :-D
 - Playback comes before drawing, but what can wait fills the time a frame has left:
   - A frame has 16.7 ms. After the copy to the screens, the keys and the drawing, reading ahead and the equalizer get what's left of 14 ms (the rest is margin).
   - A block is read in steps of 4 KiB (about 2 ms each on a DSpico, 9 ms for a whole stereo block), planned when the block starts: reads straight into the ring, or into a buffer for parts of blocks, copies, silence.
-  - While 4 or more blocks (0.5 s) are ready ahead, a step runs only if the frame still has the time for it, after what the equalizer is owed in it, so a block is spread over a few frames.
+  - While 4 or more blocks (0.5 s) are ready ahead, a step runs only if the frame still has the time for it, after what the equalizer is owed in it, so a block is spread over a few frames. How long a step takes is an average of the last ones, a slow one (the card still busy after a write, 8 ms and more) counting as twice the usual at most. With only the last one, a single slow step kept any step from fitting into a frame until the ring was down to 4 and had to be read at once.
   - When fewer are ready, it reads everything that's missing at once, however long drawing has to wait.
 - Drawing: both screens are drawn into buffers in RAM, and what changed is copied to the screens at the next vblank.
   - A whole screen takes about 14 to 22 ms on a DS Lite (debug screen), more than a frame. So it's drawn again whole only when something on it changed or an animation runs.

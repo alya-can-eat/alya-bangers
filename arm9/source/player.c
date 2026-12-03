@@ -220,7 +220,7 @@ static int op_n, op_i;              // planned, the next to run
 static bool op_busy;                // ring block `loaded` is being loaded
 static bool op_mono;                // it is mono (or silence)
 static uint32_t op_ticks;           // time it took so far
-static uint32_t step_ticks;         // the last read step's time: what the next will take
+static uint32_t step_ticks;         // a read step's time, smoothed: what the next will take
 static int step_limit;              // tests: optional steps per call (0: as time allows)
 
 static void op_add(int kind, Song *s, long at, void *dst, const void *src, uint32_t bytes)
@@ -336,7 +336,19 @@ static bool op_step(void)
             o->done += n;
         if (o->done >= o->bytes)
             op_i++;
-        step_ticks = perf_ticks() - t0;
+        // Mostly like the last ones. A slow one (the card still busy
+        // writing, a seek) counts as twice the usual at most: alone, it
+        // would keep reading ahead from fitting into any frame until the
+        // ring ran low (half a second) and had to be read all at once.
+        uint32_t t = perf_ticks() - t0;
+        if (step_ticks == 0)
+            step_ticks = t;
+        else
+        {
+            if (t > 2 * step_ticks)
+                t = 2 * step_ticks;
+            step_ticks = (3 * step_ticks + t) / 4;
+        }
     }
     else
     {
@@ -401,6 +413,7 @@ static void eq_part(uint32_t rel, uint32_t off, int n)
     DC_FlushRange(r, n * 2);
     uint32_t t = perf_ticks() - t0;
     perf_add(PERF_EQ, t);
+    perf_eq_frames(n);
     if (n >= 256)
         eq_cost = t / (uint32_t)n + 1;
 }
@@ -669,7 +682,7 @@ void player_service_until(uint32_t until)
     limited = false;
 }
 
-// A read step, as long as the last one took and a bit (2.5 ms before the first).
+// A read step, as long as they take and a bit (2.5 ms before the first).
 static int32_t step_cost(void)
 {
     return step_ticks ? (int32_t)(step_ticks + step_ticks / 4) : (int32_t)(PERF_HZ / 400);

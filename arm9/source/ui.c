@@ -258,7 +258,7 @@ static uint16_t *mq_slot_px(Screen s, int i)
     return i < MQ_WIDE ? mq_wide[s][i] : mq_narrow[s][i - MQ_WIDE];
 }
 
-// Where scrolling text is at time t (pixels it has moved left).
+// Where scrolling text is at time t (pixels it has moved, left: a row's number right).
 static int marquee_off(uint32_t t, int tw)
 {
     uint32_t tt = t % (HOLD_FRAMES + (uint32_t)(tw + GAP));
@@ -510,8 +510,10 @@ static bool marquee(Canvas *c, int x, int y, int w, const char *const *s, const 
     return marquee_ex(c, x, y, w, s, col, n, t, center, false);
 }
 
-// The scrolling itself: where the text is at time t, with soft ends (hard:
-// cut, a soft end would eat a digit of a row's number in its 20 px).
+// The scrolling itself: where the text is at time t, with soft ends. Hard
+// (a row's number): cut, a soft end would eat a digit in its 20 px; and the
+// other way round, resting right-aligned on its last digits (they're what
+// tells numbers apart) and moving right, the first ones coming in from the left.
 static void marquee_scroll(Canvas *c, int x, int y, int w, const char *const *s, const uint16_t *col, int n,
                            uint32_t t, int tw, int jp, bool hard)
 {
@@ -521,7 +523,7 @@ static void marquee_scroll(Canvas *c, int x, int y, int w, const char *const *s,
     {
         for (int k = 0; k < 2; k++)
         {
-            int pen = x - off + k * period;
+            int pen = x + w - tw + off - k * period;
             for (int i = 0; i < n; i++)
                 pen += font_draw_ex(c, pen, y, x, x + w, s[i], col[i], jp, 1);
         }
@@ -552,8 +554,9 @@ static bool marquee1(Canvas *c, int x, int y, int w, const char *s, uint16_t col
 }
 
 // A row's number on the bottom screen, before its text at x 28: right-aligned
-// in its 20 px. More than that (three digits or more), it scrolls there like
-// all scrolling text (the same wait and speed), every such number in step.
+// in its 20 px. More than that (three digits or more), it scrolls there with
+// the same wait and speed as all scrolling text, but resting on its last
+// digits and moving right (marquee_scroll), every such number in step.
 static void row_number(int y, int n, uint16_t col)
 {
     char num[12];

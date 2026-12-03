@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include <nds.h>     // (the keys' names)
 #ifdef __NDS__
@@ -456,234 +458,384 @@ static const char *const tab_names[] = { "artists", "albums", "songs", "folders"
 static const char *const list_names[] = { "-", "list", "results", "results on top", "queue", "?", "?", "?" };
 static const char *const at_names[] = { "off", "top", "bottom", "?" };
 
-// What was shown, in words (DEBUG_VIEW).
-static void view_words(uint16_t v, char *out, size_t size)
+// The lines are put together by hand, not with printf: that took about
+// 1 ms a line on a DS Lite, 2 s for them all.
+static char *put_s(char *o, const char *s)
+{
+    while (*s)
+        *o++ = *s++;
+    return o;
+}
+
+static char *put_u(char *o, uint32_t v)
+{
+    char t[10];
+    int n = 0;
+    do
+        t[n++] = (char)('0' + v % 10);
+    while ((v /= 10) != 0);
+    while (n)
+        *o++ = t[--n];
+    return o;
+}
+
+static char *put_d(char *o, int v)
+{
+    if (v < 0)
+        *o++ = '-';
+    return put_u(o, v < 0 ? (uint32_t)-(int64_t)v : (uint32_t)v);
+}
+
+// u in hundredths (10 us units as ms): two decimals.
+static char *put_ms2(char *o, uint32_t u)
+{
+    o = put_u(o, u / 100);
+    *o++ = '.';
+    *o++ = (char)('0' + u / 10 % 10);
+    *o++ = (char)('0' + u % 10);
+    return o;
+}
+
+// What was shown, in words (DEBUG_VIEW), at most about 100 characters.
+static char *put_view(char *o, uint16_t v)
 {
     int ov = v >> 11 & 15;
-    snprintf(out, size, "%s%s%s%s%s%s%s%s%s", v >> 15 ? "player" : "browse ", v >> 15 ? "" : tab_names[v >> 8 & 7],
-             ov ? " +" : "", ov ? (ov < (int)(sizeof(ov_names) / sizeof(ov_names[0])) ? ov_names[ov] : "?") : "",
-             (v >> 5 & 7) ? " list:" : "", (v >> 5 & 7) ? list_names[v >> 5 & 7] : "",
-             v & 4 ? " sliding" : "", v & 2 ? " lid closed" : "", v & 1 ? " toast" : "");
+    o = put_s(o, v >> 15 ? "player" : "browse ");
+    if (!(v >> 15))
+        o = put_s(o, tab_names[v >> 8 & 7]);
+    if (ov)
+        o = put_s(put_s(o, " +"), ov < (int)(sizeof(ov_names) / sizeof(ov_names[0])) ? ov_names[ov] : "?");
+    if (v >> 5 & 7)
+        o = put_s(put_s(o, " list:"), list_names[v >> 5 & 7]);
+    if (v & 4)
+        o = put_s(o, " sliding");
+    if (v & 2)
+        o = put_s(o, " lid closed");
+    if (v & 1)
+        o = put_s(o, " toast");
     if (v >> 3 & 3)
-        snprintf(out + strlen(out), size - strlen(out), " debug:%s", at_names[v >> 3 & 3]);
+        o = put_s(put_s(o, " debug:"), at_names[v >> 3 & 3]);
+    return o;
 }
 
 // Keys pressed, one letter each.
-static void key_letters(uint16_t k, char *out)
+static char *put_keys(char *o, uint16_t k)
 {
     static const struct { uint16_t key; char c; } keys[] = {
         { KEY_A, 'A' }, { KEY_B, 'B' }, { KEY_X, 'X' }, { KEY_Y, 'Y' }, { KEY_L, 'L' }, { KEY_R, 'R' },
         { KEY_SELECT, 's' }, { KEY_START, 'S' }, { KEY_UP, '^' }, { KEY_DOWN, 'v' }, { KEY_LEFT, '<' },
         { KEY_RIGHT, '>' }, { KEY_TOUCH, 'T' }, { KEY_LID, 'h' },
     };
-    int n = 0;
+    char *o0 = o;
     for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
         if (k & keys[i].key)
-            out[n++] = keys[i].c;
-    if (n == 0)
-        out[n++] = '-';
-    out[n] = 0;
-}
-
-// 10 us units as ms with two decimals.
-static const char *ms2(uint32_t u)
-{
-    char *o = buf();
-    snprintf(o, 16, "%lu.%02lu", (unsigned long)(u / 100), (unsigned long)(u % 100));
+            *o++ = keys[i].c;
+    if (o == o0)
+        *o++ = '-';
     return o;
 }
 
-static void draw_word(char *out, uint8_t draw, uint8_t why)
+static char *put_draw(char *o, uint8_t draw, uint8_t why)
 {
     if (draw == 0)
-        strcpy(out, "-");
+        *o++ = '-';
     else if (draw < 255)
-        sprintf(out, "p%u", draw);
+    {
+        *o++ = 'p';
+        o = put_u(o, draw);
+    }
     else
-        sprintf(out, "W%s%s%s%s", why & PERF_WHY_ASKED ? "a" : "", why & PERF_WHY_ANIM ? "n" : "",
-                why & PERF_WHY_10S ? "t" : "", why & PERF_WHY_DEBUG ? "d" : "");
+    {
+        *o++ = 'W';
+        if (why & PERF_WHY_ASKED)
+            *o++ = 'a';
+        if (why & PERF_WHY_ANIM)
+            *o++ = 'n';
+        if (why & PERF_WHY_10S)
+            *o++ = 't';
+        if (why & PERF_WHY_DEBUG)
+            *o++ = 'd';
+    }
+    return o;
 }
 
-// Saving takes a while (1'800 lines to write, about 170 kB: 2 s on a DS
-// Lite), so it's spread over the frames, a few milliseconds each, and the
-// music goes on. What's written is how things stood when it began.
-static struct {
-    FILE *f;
-    PerfLog *log;       // the frames when it began (a copy)
-    uint32_t n, i, first;
-} sv;
-static char sv_buf[1024];       // the file's buffer: a few sectors written at a time
-
-bool debug_saving(void)
+static char *put_events(char *o, uint8_t e)
 {
-    return sv.f != NULL;
-}
-
-// One frame's line.
-static void save_frame(FILE *f, uint32_t k, const PerfLog *l)
-{
-    char words[160];
-    uint32_t all = 0;
-    for (int p = 0; p < PERF_PARTS; p++)
-        all += l->part[p];
-    uint32_t ms = (uint32_t)((uint64_t)l->vblank * 1000000 / 59826);    // 1 / 59.8261 s
-    char td[8], bd[8], keys[16], ev[8];
-    draw_word(td, l->draw[0], l->why[0]);
-    draw_word(bd, l->draw[1], l->why[1]);
-    key_letters(l->keys, keys);
-    int e = 0;
     static const struct { uint8_t bit; char c; } evs[] = {
         { PERF_EV_SONG, 'S' }, { PERF_EV_OPEN, 'O' }, { PERF_EV_BLOCK, 'K' },
         { PERF_EV_SAVE, 'W' }, { PERF_EV_PLAY, 'P' }, { PERF_EV_SHIFT, 'M' },
     };
+    char *o0 = o;
     for (unsigned j = 0; j < sizeof(evs) / sizeof(evs[0]); j++)
-        if (l->events & evs[j].bit)
-            ev[e++] = evs[j].c;
-    if (e == 0)
-        ev[e++] = '-';
-    ev[e] = 0;
-    view_words(l->view, words, sizeof(words));
-    pool_i = 0;
-    fprintf(f, "%lu,%lu.%03lu,%u,%s,%s,%s,%s,%s,%s,%s,%s,%s,%lu,%d,%u,%u,%s,%s,%s\n", (unsigned long)k,
-            (unsigned long)(ms / 1000), (unsigned long)(ms % 1000), l->vblanks, ms2(l->part[PERF_SD]),
-            ms2(l->part[PERF_EQ]), ms2(l->part[PERF_TOP]), ms2(l->part[PERF_BOTTOM]), ms2(l->part[PERF_COPY]),
-            ms2(l->part[PERF_REST]), ms2(all), td, bd, (unsigned long)l->copied, l->ring, l->sd_kib,
-            l->eq_frames, keys, ev, words);
+        if (e & evs[j].bit)
+            *o++ = evs[j].c;
+    if (o == o0)
+        *o++ = '-';
+    return o;
+}
+
+// The longest a frame's line can be: 7 times "42949672.95", 3 times 10
+// digits, the view's words, the letters and commas.
+#define SV_LINE 320
+
+// One frame's line; its length.
+static int frame_line(char *out, uint32_t k, const PerfLog *l)
+{
+    uint32_t all = 0;
+    for (int p = 0; p < PERF_PARTS; p++)
+        all += l->part[p];
+    uint32_t ms = (uint32_t)((uint64_t)l->vblank * 1000000 / 59826);    // 1 / 59.8261 s
+    char *o = put_u(out, k);
+    *o++ = ',';
+    o = put_u(o, ms / 1000);
+    *o++ = '.';
+    *o++ = (char)('0' + ms / 100 % 10);
+    *o++ = (char)('0' + ms / 10 % 10);
+    *o++ = (char)('0' + ms % 10);
+    *o++ = ',';
+    o = put_u(o, l->vblanks);
+    static const int parts[] = { PERF_SD, PERF_EQ, PERF_TOP, PERF_BOTTOM, PERF_COPY, PERF_REST };
+    for (unsigned p = 0; p < sizeof(parts) / sizeof(parts[0]); p++)
+    {
+        *o++ = ',';
+        o = put_ms2(o, l->part[parts[p]]);
+    }
+    *o++ = ',';
+    o = put_ms2(o, all);
+    *o++ = ',';
+    o = put_draw(o, l->draw[0], l->why[0]);
+    *o++ = ',';
+    o = put_draw(o, l->draw[1], l->why[1]);
+    *o++ = ',';
+    o = put_u(o, l->copied);
+    *o++ = ',';
+    o = put_d(o, l->ring);
+    *o++ = ',';
+    o = put_u(o, l->sd_kib);
+    *o++ = ',';
+    o = put_u(o, l->eq_frames);
+    *o++ = ',';
+    o = put_keys(o, l->keys);
+    *o++ = ',';
+    o = put_events(o, l->events);
+    *o++ = ',';
+    o = put_view(o, l->view);
+    *o++ = '\n';
+    return (int)(o - out);
+}
+
+// Saving goes on over the frames (1'800 lines, about 170 kB) in the time
+// they have left after reading ahead and the equalizer (main.c), the music
+// first. The lines are put together in memory, quickly, and written to the
+// card SV_CHUNK bytes at a time: a write makes the card busy for a while
+// whatever its size (5 to 8 ms for 1 KiB, measured), so fewer bigger ones
+// are best, each in a frame with the time for it. What's written is how
+// things stood when it began.
+#define SV_SIZE  16384      // put together, not yet written
+#define SV_CHUNK 4096       // written at once (whole sectors)
+#define SV_WAIT  30         // frames a write waits for a frame with the time at most (then it's done anyway)
+static struct {
+    int fd;             // -1: not yet open
+    char path[300];
+    PerfLog *log;       // the frames when it began (a copy)
+    uint32_t n, i, first;
+    char *text;         // SV_SIZE
+    int len;
+    uint32_t write_ticks;   // a write's time (opening, closing too), smoothed
+    int waited;
+    bool failed;
+} sv = { .fd = -1 };
+
+bool debug_saving(void)
+{
+    return sv.text != NULL;
+}
+
+static void out(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int k = vsnprintf(sv.text + sv.len, (size_t)(SV_SIZE - sv.len), fmt, ap);
+    va_end(ap);
+    if (k > 0)
+        sv.len = sv.len + k < SV_SIZE ? sv.len + k : SV_SIZE - 1;
+}
+
+// A slow card operation, if the frame has the time for one (or it has waited long enough).
+static bool sv_may_write(uint32_t until)
+{
+    if ((int32_t)(until - perf_ticks()) >= (int32_t)sv.write_ticks || ++sv.waited >= SV_WAIT)
+    {
+        sv.waited = 0;
+        return true;
+    }
+    return false;
+}
+
+static void sv_wrote(uint32_t t0)
+{
+    uint32_t t = perf_ticks() - t0;
+    if (t > 2 * sv.write_ticks)
+        t = 2 * sv.write_ticks;     // a slow one (a new cluster, the card busy) counts less
+    sv.write_ticks = (3 * sv.write_ticks + t) / 4;
+}
+
+static void sv_end(void)
+{
+    free(sv.log);
+    free(sv.text);
+    sv.log = NULL;
+    sv.text = NULL;
+    sv.fd = -1;
 }
 
 int debug_save_step(uint32_t until)
 {
-    if (sv.f == NULL)
+    if (sv.text == NULL)
         return 0;
-    // at least a line, then as long as there's time
-    while (sv.i < sv.n)
+    // lines: a little at least, more while there's time and room
+    bool one = false;
+    while (sv.i < sv.n && sv.len + SV_LINE <= SV_SIZE && (!one || (int32_t)(until - perf_ticks()) > 0))
     {
-        save_frame(sv.f, sv.first + sv.i, &sv.log[sv.i]);
+        sv.len += frame_line(sv.text + sv.len, sv.first + sv.i, &sv.log[sv.i]);
         sv.i++;
-        if ((int32_t)(until - perf_ticks()) <= 0)
-            break;
+        one = true;
     }
-    if (sv.i < sv.n && !ferror(sv.f))
+    // then to the card: opening, a chunk, or the rest and closing
+    bool last = sv.i == sv.n;
+    if (!(sv.len >= SV_CHUNK || last) || !sv_may_write(until))
         return 1;
-    bool ok = !ferror(sv.f);
-    ok = fclose(sv.f) == 0 && ok;
-    sv.f = NULL;
-    free(sv.log);
-    sv.log = NULL;
+    uint32_t t0 = perf_ticks();
+    if (sv.fd < 0)
+    {
+        make_dirs_for(sv.path);
+        sv.fd = open(sv.path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        sv_wrote(t0);
+        if (sv.fd < 0)
+        {
+            sv_end();
+            return -1;
+        }
+        return 1;
+    }
+    if (sv.len > 0)
+    {
+        int k = sv.len >= SV_CHUNK ? SV_CHUNK : sv.len;
+        sv.failed |= write(sv.fd, sv.text, (size_t)k) != k;
+        memmove(sv.text, sv.text + k, (size_t)(sv.len - k));
+        sv.len -= k;
+        sv_wrote(t0);
+        if (!sv.failed)
+            return 1;
+    }
+    bool ok = close(sv.fd) == 0 && !sv.failed;
+    sv_end();
     return ok ? 0 : -1;
 }
 
 bool debug_save_start(char *name, int size, const int moving[2], const int own[2])
 {
-    if (sv.f != NULL)
+    if (sv.text != NULL)
         return false;
     time_t now = time(NULL);
     struct tm *tm = localtime(&now);
-    char path[300];
     snprintf(name, (size_t)size, "%04d-%02d-%02d_%02d-%02d-%02d.txt", tm->tm_year + 1900, tm->tm_mon + 1,
-             tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec);
-    snprintf(path, sizeof(path), "%s/%s", save_dir, name);
-    make_dirs_for(path);
+        tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec);
     uint32_t n0 = perf_logged < PERF_LOG ? perf_logged : PERF_LOG;
     PerfLog *log = malloc(n0 ? n0 * sizeof(PerfLog) : 1);
-    FILE *f = log ? fopen(path, "w") : NULL;
-    if (f == NULL)
+    char *text = malloc(SV_SIZE);
+    if (log == NULL || text == NULL)
     {
         free(log);
+        free(text);
         return false;
     }
-    setvbuf(f, sv_buf, _IOFBF, sizeof(sv_buf));
+    // the file is opened later, in a frame with the time (debug_save_step)
+    sv = (typeof(sv)){ .fd = -1, .log = log, .n = n0, .first = perf_logged - n0, .text = text,
+                       .write_ticks = PERF_HZ / 1000 * 8 };
+    snprintf(sv.path, sizeof(sv.path), "%s/%s", save_dir, name);
     uint32_t up = (uint32_t)((uint64_t)perf.vblanks_total * 10000 / 598261);
     uint32_t n = n0;
-    fprintf(f, "alya-bangers %s debug data (built %s %s)\n", APP_VERSION, __DATE__, __TIME__);
-    fprintf(f, "saved %04d-%02d-%02d %02d:%02d:%02d, running %lu:%02lu:%02lu, %lu frames so far (the last %lu below)\n",
-            tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec,
-            (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60),
-            (unsigned long)perf_logged, (unsigned long)n);
+    out("alya-bangers %s debug data (built %s %s)\n", APP_VERSION, __DATE__, __TIME__);
+    out("saved %04d-%02d-%02d %02d:%02d:%02d, running %lu:%02lu:%02lu, %lu frames so far (the last %lu below)\n",
+        tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec,
+        (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60),
+        (unsigned long)perf_logged, (unsigned long)n);
 
     // what the app is doing
     char words[160];
-    fprintf(f, "\n== now\n");
-    view_words(n ? perf_log[(perf_logged - 1) % PERF_LOG].view : 0, words, sizeof(words));
-    fprintf(f, "shown: %s\n", words);
-    fprintf(f, "moving parts: top %d (%d in place), bottom %d (%d in place)\n", moving[0], own[0], moving[1], own[1]);
+    *put_view(words, n ? perf_log[(perf_logged - 1) % PERF_LOG].view : 0) = 0;
+    out("\n== now\n");
+    out("shown: %s\n", words);
+    out("moving parts: top %d (%d in place), bottom %d (%d in place)\n", moving[0], own[0], moving[1], own[1]);
     const DsaHeader *h = player_header();
     static const char *const states[] = { "idle", "playing", "paused", "ended" };
     PlayerState st = player_state();
-    fprintf(f, "song: %s, %s", player_path() ? player_path() : "-", (unsigned)st < 4 ? states[st] : "?");
+    out("song: %s, %s", player_path() ? player_path() : "-", (unsigned)st < 4 ? states[st] : "?");
     if (h && st != PLAYER_IDLE && h->timer_divider)
-        fprintf(f, " %s/%s, %s kHz %s", mmss(player_position_ms()), mmss(player_duration_ms()),
-                dec1((h->sound_clock_hz / h->timer_divider + 50) / 100), h->channels == 2 ? "stereo" : "mono");
+        out(" %s/%s, %s kHz %s", mmss(player_position_ms()), mmss(player_duration_ms()),
+            dec1((h->sound_clock_hz / h->timer_divider + 50) / 100), h->channels == 2 ? "stereo" : "mono");
     static const char *const nexts[] = { "none", "opened", "in the ring" };
     int ns = player_next_state();
-    fprintf(f, "; next: %s\n", nexts[ns < 0 || ns > 2 ? 0 : ns]);
+    out("; next: %s\n", nexts[ns < 0 || ns > 2 ? 0 : ns]);
     static const char *const shuffles[] = { "off", "songs", "albums" };
     static const char *const repeats[] = { "off", "all", "one" };
     int sh = queue_shuffle_mode(), rp = queue_repeat();
-    fprintf(f, "queue: %d/%d, shuffle %s, repeat %s\n", queue_pos() + 1, queue_count(),
-            shuffles[sh >= 0 && sh < 3 ? sh : 0], repeats[rp >= 0 && rp < 3 ? rp : 0]);
+    out("queue: %d/%d, shuffle %s, repeat %s\n", queue_pos() + 1, queue_count(),
+        shuffles[sh >= 0 && sh < 3 ? sh : 0], repeats[rp >= 0 && rp < 3 ? rp : 0]);
     const Settings *se = &app.set;
-    fprintf(f, "equalizer: %s, profile %d, bass %+d mid %+d treble %+d dB, high cut %d, dither %s\n",
-            eq_active() ? "on" : "off (flat)", se->eq_profile, se->eq_gain[0], se->eq_gain[1], se->eq_gain[2],
-            se->highcut, se->dither ? "on" : "off");
-    fprintf(f, "settings: scroll_all %d, cover_bg %d, show_remaining %d, replaygain %d, case_sensitive %d, "
-               "shuffle_weighted %d, play_at_start %d, pause_on_lid %d, lr_skip_lid %d, lang %d, keyboard %d, "
-               "clock_12h %d, date_fmt %d, pl_sort %d, pride %d, brightness %d\n",
-            se->scroll_all, !se->plain_bg, se->show_remaining, se->rg_mode, se->case_sensitive, se->shuffle_weighted,
-            se->play_at_start, se->pause_on_lid, se->lr_skip_lid, se->lang, se->keyboard, se->clock_12h, se->date_fmt,
-            se->pl_sort, se->pride, se->brightness);
-    fprintf(f, "library: %lu songs, %lu albums\n", (unsigned long)lib_track_count(), (unsigned long)lib_album_count());
+    out("equalizer: %s, profile %d, bass %+d mid %+d treble %+d dB, high cut %d, dither %s\n",
+        eq_active() ? "on" : "off (flat)", se->eq_profile, se->eq_gain[0], se->eq_gain[1], se->eq_gain[2],
+        se->highcut, se->dither ? "on" : "off");
+    out("settings: scroll_all %d, cover_bg %d, show_remaining %d, replaygain %d, case_sensitive %d, "
+        "shuffle_weighted %d, play_at_start %d, pause_on_lid %d, lr_skip_lid %d, lang %d, keyboard %d, "
+        "clock_12h %d, date_fmt %d, pl_sort %d, pride %d, brightness %d\n",
+        se->scroll_all, !se->plain_bg, se->show_remaining, se->rg_mode, se->case_sensitive, se->shuffle_weighted,
+        se->play_at_start, se->pause_on_lid, se->lr_skip_lid, se->lang, se->keyboard, se->clock_12h, se->date_fmt,
+        se->pl_sort, se->pride, se->brightness);
+    out("library: %lu songs, %lu albums\n", (unsigned long)lib_track_count(), (unsigned long)lib_album_count());
 #ifdef __NDS__
     struct mallinfo mi = mallinfo();
     uint32_t free_kb = (uint32_t)((mi.fordblks + (size_t)(getHeapLimit() - getHeapEnd())) / 1000);
-    fprintf(f, "heap: %lu kB used, %lu kB free\n", (unsigned long)(mi.uordblks / 1000), (unsigned long)free_kb);
-    fprintf(f, "card: %s\n", io_dldi_data ? io_dldi_data->friendlyName : "?");
+    out("heap: %lu kB used, %lu kB free\n", (unsigned long)(mi.uordblks / 1000), (unsigned long)free_kb);
+    out("card: %s\n", io_dldi_data ? io_dldi_data->friendlyName : "?");
 #endif
-    fprintf(f, "power: battery %d%s\n", app.batt_level & 15, app.batt_level & 0x80 ? " charging" : "");
+    out("power: battery %d%s\n", app.batt_level & 15, app.batt_level & 0x80 ? " charging" : "");
 
     // the last whole second and since the start, as the debug screen has them
     uint32_t frames = perf.frames ? perf.frames : 1;
     uint32_t cpu = perf.vblanks ? (uint32_t)((uint64_t)perf.work * 100 / ((uint64_t)perf.vblanks * PERF_VBLANK)) : 0;
-    fprintf(f, "\n== the last second\n");
-    fprintf(f, "frames %lu, vblanks %lu, missed %lu; frame %s ms on average, the longest %s ms; CPU %lu %%\n",
-            (unsigned long)perf.frames, (unsigned long)perf.vblanks, (unsigned long)perf.missed,
-            ms1(perf.work / frames), ms1(perf.work_max), (unsigned long)cpu);
-    fprintf(f, "a frame on average (ms):");
+    out("\n== the last second\n");
+    out("frames %lu, vblanks %lu, missed %lu; frame %s ms on average, the longest %s ms; CPU %lu %%\n",
+        (unsigned long)perf.frames, (unsigned long)perf.vblanks, (unsigned long)perf.missed,
+        ms1(perf.work / frames), ms1(perf.work_max), (unsigned long)cpu);
+    out("a frame on average (ms):");
     for (int p = 0; p < PERF_PARTS; p++)
-        fprintf(f, " %s %s", part_name[p], ms1(perf.part[p] / frames));
-    fprintf(f, "\ndrawn: top %lu, bottom %lu times\n", (unsigned long)perf.draws[0], (unsigned long)perf.draws[1]);
+        out(" %s %s", part_name[p], ms1(perf.part[p] / frames));
+    out("\ndrawn: top %lu, bottom %lu times\n", (unsigned long)perf.draws[0], (unsigned long)perf.draws[1]);
     uint32_t mbs = perf.sd_ticks ? (uint32_t)((uint64_t)perf.sd_bytes * PERF_HZ / perf.sd_ticks / 10000) : 0;
-    fprintf(f, "card: %lu.%02lu MB/s while reading, %lu bytes, %lu reads\n", (unsigned long)(mbs / 100),
-            (unsigned long)(mbs % 100), (unsigned long)perf.sd_bytes, (unsigned long)perf.sd_reads);
-    fprintf(f, "ring: %d ready now, lowest %d\n", perf.ring_now, perf.ring_min);
-    fprintf(f, "\n== since the start\n");
-    fprintf(f, "missed %lu vblanks of %lu; dropouts %lu\n", (unsigned long)perf.missed_total,
-            (unsigned long)perf.vblanks_total, (unsigned long)perf.dropouts);
-    fprintf(f, "a block (125 ms of music) read in %s ms, at most %s; a song opened in %s ms, at most %s\n",
-            ms1(perf.block_last), ms1(perf.block_max), ms1(perf.open_last), ms1(perf.open_max));
-    fprintf(f, "saving (state, plays): %s ms, at most %s\n", ms1(perf.save_last), ms1(perf.save_max));
-    fprintf(f, "card: %lu bytes in %lu reads, %lu seeks, %lu errors\n", (unsigned long)perf.sd_bytes_total,
-            (unsigned long)perf.sd_reads_total, (unsigned long)perf.seeks, (unsigned long)perf.sd_errors);
+    out("card: %lu.%02lu MB/s while reading, %lu bytes, %lu reads\n", (unsigned long)(mbs / 100),
+        (unsigned long)(mbs % 100), (unsigned long)perf.sd_bytes, (unsigned long)perf.sd_reads);
+    out("ring: %d ready now, lowest %d\n", perf.ring_now, perf.ring_min);
+    out("\n== since the start\n");
+    out("missed %lu vblanks of %lu; dropouts %lu\n", (unsigned long)perf.missed_total,
+        (unsigned long)perf.vblanks_total, (unsigned long)perf.dropouts);
+    out("a block (125 ms of music) read in %s ms, at most %s; a song opened in %s ms, at most %s\n",
+        ms1(perf.block_last), ms1(perf.block_max), ms1(perf.open_last), ms1(perf.open_max));
+    out("saving (state, plays): %s ms, at most %s\n", ms1(perf.save_last), ms1(perf.save_max));
+    out("card: %lu bytes in %lu reads, %lu seeks, %lu errors\n", (unsigned long)perf.sd_bytes_total,
+        (unsigned long)perf.sd_reads_total, (unsigned long)perf.seeks, (unsigned long)perf.sd_errors);
 
     // frame by frame
-    fprintf(f, "\n== the frames, oldest first\n");
-    fprintf(f, "# time: seconds running at its end; vbl: vblanks since the one before (2 and more: missed)\n"
-               "# sd..rest: its parts in ms (copy: to the screens, at its start), all: their sum\n"
-               "# top, bottom: - not drawn, pN in N parts, W whole (a: asked for, n: animating, t: every 10 s, d: the debug screen)\n"
-               "# copied: pixels copied to the screens; ring: blocks of music ready (-1 not playing)\n"
-               "# sd_kib: read from the card; eq: samples equalized; keys: A B X Y L R s(elect) S(tart) ^ v < > T(ouch) h(inge)\n"
-               "# events: S another song, O a song opened, K a block read, W saved, P a play counted, M a list's rows moved\n");
-    fprintf(f, "frame,time,vbl,sd,eq,top,bottom,copy,rest,all,top,bottom,copied,ring,sd_kib,eq,keys,events,shown\n");
+    out("\n== the frames, oldest first\n");
+    out("# time: seconds running at its end; vbl: vblanks since the one before (2 and more: missed)\n"
+        "# sd..rest: its parts in ms (copy: to the screens, at its start), all: their sum\n"
+        "# top, bottom: - not drawn, pN in N parts, W whole (a: asked for, n: animating, t: every 10 s, d: the debug screen)\n"
+        "# copied: pixels copied to the screens; ring: blocks of music ready (-1 not playing)\n"
+        "# sd_kib: read from the card; eq: samples equalized; keys: A B X Y L R s(elect) S(tart) ^ v < > T(ouch) h(inge)\n"
+        "# events: S another song, O a song opened, K a block read, W saved, P a play counted, M a list's rows moved\n");
+    out("frame,time,vbl,sd,eq,top,bottom,copy,rest,all,top,bottom,copied,ring,sd_kib,eq,keys,events,shown\n");
     for (uint32_t i = 0; i < n0; i++)
         log[i] = perf_log[(perf_logged - n0 + i) % PERF_LOG];
-    sv = (typeof(sv)){ f, log, n0, 0, perf_logged - n0 };
-    if (ferror(f))
-    {
-        fclose(f);
-        free(log);
-        sv.f = NULL;
-        sv.log = NULL;
-        return false;
-    }
     return true;
 }

@@ -33,9 +33,10 @@ void debug_invalidate(void);
 // app is doing, as a text file in /_nds/alya-bangers/debug/ (named by the
 // date and time). Its name goes into name; false: it couldn't be begun.
 // moving: the moving parts of the screens (main.c knows them), in place.
-// The frames' lines are written by debug_save_step, a few milliseconds
-// each frame (till perf_ticks() reaches until): 1 still going, 0 saved,
-// -1 not saved.
+// The file is opened and written by debug_save_step, a bit each frame
+// (till perf_ticks() reaches until; a line at least, a write to the card
+// when there's the time for it or it has waited 30 frames): 1 still going,
+// 0 saved, -1 not saved.
 bool debug_save_start(char *name, int size, const int moving[2], const int own[2]);
 int debug_save_step(uint32_t until);
 bool debug_saving(void);
