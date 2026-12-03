@@ -342,8 +342,151 @@ static void test_dither(void)
     eq_set_output(0, false);
 }
 
+// ---- the plain way: the same arithmetic written straight, as eq.c had it
+// before it was made quicker. eq_run must give exactly these samples.
+
+static void plain_biquad(const int32_t *c, EqBiquad *s, int32_t *x, int n)
+{
+    const int32_t b0 = c[0], b1 = c[1], b2 = c[2], a1 = c[3], a2 = c[4];
+    int32_t x1 = s->x1, x2 = s->x2, y1 = s->y1, y2 = s->y2;
+    for (int i = 0; i < n; i++)
+    {
+        int32_t x0 = x[i];
+        int64_t acc = (int64_t)b0 * x0 + (int64_t)b1 * x1 + (int64_t)b2 * x2
+                      - (int64_t)a1 * y1 - (int64_t)a2 * y2 + (1 << (EQ_Q - 1));
+        int32_t y0 = (int32_t)(acc >> EQ_Q);
+        x2 = x1;
+        x1 = x0;
+        y2 = y1;
+        y1 = y0;
+        x[i] = y0;
+    }
+    s->x1 = x1;
+    s->x2 = x2;
+    s->y1 = y1;
+    s->y2 = y2;
+}
+
+#define STEP (64 << 12)
+
+static void plain_to_10bit(EqState *st, int ch, const int32_t *x, int16_t *out, int n)
+{
+    int32_t e1 = st->ns[ch][0], e2 = st->ns[ch][1], e3 = st->ns[ch][2];
+    uint32_t r = st->rng[ch];
+    for (int i = 0; i < n; i++)
+    {
+        int32_t v = x[i] - (int32_t)(((int64_t)EQ_NS_C1 * e1 + (int64_t)EQ_NS_C2 * e2
+                                      + (int64_t)EQ_NS_C3 * e3) >> 12);
+        r ^= r << 13;
+        r ^= r >> 17;
+        r ^= r << 5;
+        int32_t d = (int32_t)(((r & 0xFFFF) + (r >> 16)) << 2) - STEP;
+        int32_t q = (v + d + STEP / 2) & ~(STEP - 1);
+        if (q > 511 * STEP)
+            q = 511 * STEP;
+        else if (q < -512 * STEP)
+            q = -512 * STEP;
+        int32_t e = q - v;
+        e = e > 2 * STEP ? 2 * STEP : (e < -2 * STEP ? -2 * STEP : e);
+        e3 = e2;
+        e2 = e1;
+        e1 = e;
+        out[i] = (int16_t)(q >> 12);
+    }
+    st->ns[ch][0] = e1;
+    st->ns[ch][1] = e2;
+    st->ns[ch][2] = e3;
+    st->rng[ch] = r;
+}
+
+// eq_run the plain way, with the gains, the high cut step and dither given.
+static void plain_run(EqState *st, int16_t *buf, int n, int ch, const int8_t *g, int hc, bool dith)
+{
+    static int32_t work[512];
+    const int32_t pg = eq_pregain();
+    while (n > 0)
+    {
+        int m = n < 512 ? n : 512;
+        for (int i = 0; i < m; i++)
+            work[i] = (buf[i] * pg) >> 3;
+        for (int b = 0; b < EQ_BANDS; b++)
+            if (g[b])
+                plain_biquad(eq_coef[b][g[b] - EQ_MIN], &st->b[ch][b], work, m);
+        if (hc)
+        {
+            plain_biquad(eq_highcut[hc - 1][0], &st->hc[ch][0], work, m);
+            plain_biquad(eq_highcut[hc - 1][1], &st->hc[ch][1], work, m);
+        }
+        if (dith)
+            plain_to_10bit(st, ch, work, buf, m);
+        else
+            for (int i = 0; i < m; i++)
+            {
+                int32_t v = (work[i] + 2048) >> 12;
+                buf[i] = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
+            }
+        buf += m;
+        n -= m;
+    }
+}
+
+// The quick eq_run gives exactly what the plain way does: every band's every
+// gain, gains mixed, every high cut step, with and without dither, quiet to
+// clipping input, in pieces of any length (odd ones too).
+static void test_same_as_plain(void)
+{
+    static int16_t a[N], b[N];
+    unsigned seed = 1;
+    int configs = 0, differ = 0, first = -1;
+    for (int k = 0; k < 220; k++)
+    {
+        int8_t g[3] = { 0, 0, 0 };
+        if (k < 75)
+            g[k / 25] = (int8_t)(k % 25 + EQ_MIN);         // each band alone
+        else
+            for (int j = 0; j < 3; j++)
+            {
+                seed = seed * 1103515245u + 12345u;
+                g[j] = (int8_t)((int)(seed >> 16) % 25 + EQ_MIN);
+            }
+        int hc = k % (EQ_HIGHCUT_STEPS + 1);
+        bool dith = (k / 3) % 2;
+        eq_set(g);
+        eq_set_output(hc, dith);
+        if (!eq_active())
+            continue;
+        int n = 6000 + k * 37;
+        double amp = k % 4 == 0 ? 60000 : (k % 4 == 1 ? 32000 : (k % 4 == 2 ? 8000 : 300));
+        signal(a, n, amp / 2, (unsigned)k);         // (60000 / 2 x the peaks: clipped at the ends)
+        memcpy(b, a, (size_t)n * 2);
+        EqState sa, sb;
+        eq_state_reset(&sa);
+        eq_state_reset(&sb);
+        for (int at = 0, piece = 1; at < n; piece = piece * 7 % 1013 + 1)
+        {
+            int m = piece < n - at ? piece : n - at;
+            int ch = (at / 512) & 1;
+            eq_run(&sa, a + at, m, ch);
+            plain_run(&sb, b + at, m, ch, g, hc, dith);
+            at += m;
+        }
+        configs++;
+        if (memcmp(a, b, (size_t)n * 2) != 0)
+        {
+            differ++;
+            if (first < 0)
+                first = k;
+        }
+    }
+    eq_set((int8_t[3]){ 0, 0, 0 });
+    eq_set_output(0, false);
+    printf("  the same as the plain way: %d of %d settings differ\n", differ, configs);
+    CHECK(differ == 0 && configs > 200, "eq_run: sample for sample the plain way (first differing: %d)", first);
+}
+
 int main(void)
 {
+    test_same_as_plain();
     test_flat();
     test_reference();
     test_response();

@@ -5,6 +5,12 @@
 // the bass shelf's rounding grows to more than 1 at the lowest frequencies.) The inner loop
 // runs from ITCM in ARM mode (the multiply-accumulate instructions), on a
 // buffer in DTCM.
+//
+// Written for the ARM9's speed, with exactly the same results as the plain
+// way (tests/host/test_eq.c has that and checks it sample for sample): the
+// feedback terms added with negated coefficients, so each term is one
+// multiply-accumulate; two samples a turn; the dither's error feedback in 32
+// bits, which it fits in, by multiplies (not shifts and adds).
 
 #include <string.h>
 
@@ -147,10 +153,12 @@ ARM_CODE ITCM_CODE static void to_10bit(EqState *st, int ch, const int32_t *x, i
 {
     int32_t e1 = st->ns[ch][0], e2 = st->ns[ch][1], e3 = st->ns[ch][2];
     uint32_t r = st->rng[ch];
+    int32_t c1 = EQ_NS_C1, c2 = EQ_NS_C2, c3 = EQ_NS_C3;
+    __asm__("" : "+r"(c1), "+r"(c2), "+r"(c3));     // kept in registers: MUL and MLA, not shifts and adds
     for (int i = 0; i < n; i++)
     {
-        int32_t v = x[i] - (int32_t)(((int64_t)EQ_NS_C1 * e1 + (int64_t)EQ_NS_C2 * e2
-                                      + (int64_t)EQ_NS_C3 * e3) >> 12);
+        // |e| <= 2 STEP = 2^19, so the sum stays under (2030 + 686 + 1204) * 2^19 < 2^31
+        int32_t v = x[i] - ((c1 * e1 + c2 * e2 + c3 * e3) >> 12);
         r ^= r << 13;
         r ^= r >> 17;
         r ^= r << 5;
@@ -173,22 +181,58 @@ ARM_CODE ITCM_CODE static void to_10bit(EqState *st, int ch, const int32_t *x, i
     st->rng[ch] = r;
 }
 
+// One output: b0 x0 + b1 x1 + b2 x2 - a1 y1 - a2 y2, rounded (na = -a). The
+// sum kept as two words (low, high) and each product added to it: GCC makes
+// one SMLAL of each, not much more (an int64_t sum here costs a third more).
+#define MAC(lo, hi, a, b)                                                                  \
+    do {                                                                                   \
+        uint64_t s_ = ((uint64_t)(uint32_t)(hi) << 32 | (lo)) + (uint64_t)((int64_t)(a) * (b)); \
+        lo = (uint32_t)s_;                                                                 \
+        hi = (int32_t)(s_ >> 32);                                                          \
+    } while (0)
+// (the sum >> 28: the low word's top 4 bits and the high word's low 28)
+#define BIQUAD_OUT(y0, x0, x1, x2, y1, y2)                                                 \
+    do {                                                                                   \
+        uint32_t lo_ = 1u << (EQ_Q - 1);                                                   \
+        int32_t hi_ = 0;                                                                   \
+        MAC(lo_, hi_, b0, x0);                                                             \
+        MAC(lo_, hi_, b1, x1);                                                             \
+        MAC(lo_, hi_, b2, x2);                                                             \
+        MAC(lo_, hi_, na1, y1);                                                            \
+        MAC(lo_, hi_, na2, y2);                                                            \
+        y0 = (int32_t)(lo_ >> EQ_Q | (uint32_t)hi_ << (32 - EQ_Q));                        \
+    } while (0)
+
 // One band over the work buffer.
 ARM_CODE ITCM_CODE static void biquad(const int32_t *c, EqBiquad *s, int32_t *x, int n)
 {
-    const int32_t b0 = c[0], b1 = c[1], b2 = c[2], a1 = c[3], a2 = c[4];
+    const int32_t b0 = c[0], b1 = c[1], b2 = c[2], na1 = -c[3], na2 = -c[4];
     int32_t x1 = s->x1, x2 = s->x2, y1 = s->y1, y2 = s->y2;
-    for (int i = 0; i < n; i++)
+    int32_t *end = x + (n & ~1);
+    while (x < end)
     {
-        int32_t x0 = x[i];
-        int64_t acc = (int64_t)b0 * x0 + (int64_t)b1 * x1 + (int64_t)b2 * x2
-                      - (int64_t)a1 * y1 - (int64_t)a2 * y2 + (1 << (EQ_Q - 1));
-        int32_t y0 = (int32_t)(acc >> EQ_Q);
+        // two samples: the second's delays are the first's
+        int32_t xa = x[0], ya, xb, yb;
+        BIQUAD_OUT(ya, xa, x1, x2, y1, y2);
+        x[0] = ya;
+        xb = x[1];
+        BIQUAD_OUT(yb, xb, xa, x1, ya, y1);
+        x[1] = yb;
+        x2 = xa;
+        x1 = xb;
+        y2 = ya;
+        y1 = yb;
+        x += 2;
+    }
+    if (n & 1)
+    {
+        int32_t x0 = x[0], y0;
+        BIQUAD_OUT(y0, x0, x1, x2, y1, y2);
+        x[0] = y0;
         x2 = x1;
         x1 = x0;
         y2 = y1;
         y1 = y0;
-        x[i] = y0;
     }
     s->x1 = x1;
     s->x2 = x2;
