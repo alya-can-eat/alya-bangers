@@ -39,6 +39,20 @@ static void tick(uint32_t held)
     }
 }
 
+// One vblank with a key going down (pressed in this frame).
+static void tick_down(uint32_t key)
+{
+    vblank_count++;
+    sim_set_keys(key, key);
+    app_tick();
+    play_clock += 2;
+    if (play_clock >= 15)
+    {
+        play_clock -= 15;
+        sim_play_block(blk_l, blk_r);
+    }
+}
+
 static void run(int n)
 {
     for (int i = 0; i < n; i++)
@@ -222,6 +236,25 @@ static void set_choose(int row, int option)
     }
     tap((d.x0 + d.x1) / 2, d.y0 + 20 + option * DD_ROW + 8);
     run(OV_TICKS);
+}
+
+// What the app's own frames left on a screen equals a whole drawing of it now
+// (nothing left stale by drawing only parts).
+static bool screen_like_whole(Screen s)
+{
+    static uint16_t was[SCREEN_W * SCREEN_H];
+    memcpy(was, gfx_canvas(s)->px, sizeof(was));
+    redraw = true;
+    if (s == SCREEN_TOP)
+        ui_draw_top();
+    else
+        ui_draw_bottom();
+    int diff = 0;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        diff += was[i] != gfx_canvas(s)->px[i];
+    if (diff)
+        printf("  (%d pixels differ)\n", diff);
+    return diff == 0;
 }
 
 // A redraw of only the rows where text scrolls equals a whole one, a moment
@@ -3944,6 +3977,56 @@ int main(int argc, char **argv)
         press(KEY_SELECT);
         run(SLIDE_TICKS + 4);
         player_stop();
+    }
+
+    // Moving in the list redraws only the bottom screen, only the rows that
+    // changed; scrolling it the bottom screen alone. What's left equals a whole
+    // drawing.
+    {
+        player_stop();
+        show_tab(TAB_ARTIST);
+        run(TAB_TICKS + 4);
+        select_index(0);
+        app.sel_on = true;
+        run(30);
+        Canvas *t = gfx_canvas(SCREEN_TOP), *b = gfx_canvas(SCREEN_BOTTOM);
+        uint32_t top_draws = 0, parts = 0, wholes = 0;
+        for (int k = 0; k < 4; k++)
+        {
+            for (int f = 0; f < 12; f++)
+            {
+                gfx_present();
+                if (f == 0)
+                    tick_down(KEY_DOWN);
+                else
+                    tick(0);
+                top_draws += t->dirty;
+                parts += b->dirty && b->rows_only;
+                wholes += b->dirty && !b->rows_only;
+            }
+        }
+        printf("down 4x: top drawn %lu times, bottom %lu in parts, %lu whole\n", (unsigned long)top_draws,
+               (unsigned long)parts, (unsigned long)wholes);
+        check(top_draws == 0, "moving down the list: the top screen isn't drawn again");
+        check(parts > 4 && wholes == 0, "only the rows that changed (the highlight gliding)");
+        check(screen_like_whole(SCREEN_BOTTOM), "what's left equals a whole drawing");
+        for (int k = 0; k < ROWS + 2; k++)
+            press(KEY_DOWN);
+        run(20);
+        check(app.scroll > 0 && screen_like_whole(SCREEN_BOTTOM), "scrolled down: the same");
+        // the stylus held still on a row (not long enough for its menu): nothing drawn again
+        hold(100, LIST_Y + 2 * ROW_H + 8, 3);
+        gfx_present();
+        int drawn = 0;
+        for (int f = 0; f < 10; f++)
+        {
+            tick(KEY_TOUCH);
+            drawn += b->dirty || t->dirty;
+            gfx_present();
+        }
+        run(10);
+        check(drawn <= 1, "the stylus held still: nothing drawn again");
+        check(screen_like_whole(SCREEN_BOTTOM), "(the list as drawn whole)");
     }
 
     // Only scrolling text moving: just its rows are drawn again, they come out

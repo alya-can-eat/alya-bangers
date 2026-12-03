@@ -53,6 +53,37 @@ volatile uint32_t vblank_count;    // counted in the vblank interrupt: real time
 static uint32_t ticks;              // vblanks (60 per second) at the start of this loop
 static uint32_t last_vblank;
 static bool redraw = true;
+// Only the bottom screen changed (all of it): the top isn't drawn again for it.
+static bool redraw_b;
+// Only these parts of a screen changed: drawn again cut to them, if nothing
+// else asks for more (up to CHANGED_MAX each; more, and they're joined).
+#define CHANGED_MAX 3
+static UiRect changed[2][CHANGED_MAX];
+static int changed_n[2];
+
+static void mark_changed(Screen s, int x0, int y0, int x1, int y1)
+{
+    x0 = x0 < 0 ? 0 : x0 & ~1;
+    x1 = x1 > SCREEN_W ? SCREEN_W : (x1 + 1) & ~1;
+    y0 = y0 < 0 ? 0 : y0;
+    y1 = y1 > SCREEN_H ? SCREEN_H : y1;
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    for (int i = 0; i < changed_n[s]; i++)
+    {
+        UiRect *r = &changed[s][i];
+        bool meet = x0 <= r->x1 && r->x0 <= x1 && y0 <= r->y1 && r->y0 <= y1;
+        if (meet || changed_n[s] == CHANGED_MAX)
+        {
+            r->x0 = x0 < r->x0 ? x0 : r->x0;
+            r->y0 = y0 < r->y0 ? y0 : r->y0;
+            r->x1 = x1 > r->x1 ? x1 : r->x1;
+            r->y1 = y1 > r->y1 ? y1 : r->y1;
+            return;
+        }
+    }
+    changed[s][changed_n[s]++] = (UiRect){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
+}
 static uint32_t save_at, last_save;
 static uint32_t stats_save_at;
 static uint32_t song_starts;        // songs opened or restarted: each is a new listen
@@ -181,8 +212,26 @@ static void full_path(char *out, int size, uint32_t track)
     snprintf(out, size, "%s/%s", music_root, lib_path(track));
 }
 
+static DdKind dd_open(void);
+
+// The list fills the bottom screen and nothing lies over it (the top screen
+// doesn't show it: no search sheet). Then a change to it is the bottom's alone.
+static bool list_in_view(void)
+{
+    return !app.player_mode && app.slide == 0 && app.overlay == OV_NONE && app.ov_vis == OV_NONE
+           && app.tab != TAB_SEARCH && dd_open() == DD_NONE && app.pl_drag_from < 0;
+}
+
+// Row r of the list (0: the first shown) changed.
+static void list_row_changed(int r)
+{
+    if (r >= 0 && r < list_rows())
+        mark_changed(SCREEN_BOTTOM, 0, list_y() + r * ROW_H, SCREEN_W, list_y() + (r + 1) * ROW_H);
+}
+
 static void select_index(int i)
 {
+    int old_sel = app.sel, old_scroll = app.scroll;
     if (i >= app.n_items) i = app.n_items - 1;
     if (i < 0) i = 0;
     if (i != app.sel)
@@ -196,7 +245,16 @@ static void select_index(int i)
     int max_scroll = app.n_items > rows ? app.n_items - rows : 0;
     if (app.scroll > max_scroll) app.scroll = max_scroll;
     if (app.scroll < 0) app.scroll = 0;
-    redraw = true;
+    if (!list_in_view())
+        redraw = true;
+    else if (app.scroll != old_scroll)
+        redraw_b = true;            // all its rows moved
+    else if (app.sel != old_sel)
+    {
+        // the two rows' texts (the highlight glides: app_tick)
+        list_row_changed(old_sel - app.scroll);
+        list_row_changed(app.sel - app.scroll);
+    }
 }
 
 uint8_t *app_sort_of(int slot)
@@ -2518,7 +2576,10 @@ static void scroll_to_y(int y)
     if (app.sel >= s + rows) app.sel = s + rows - 1;
     app.sel_frame = app.frame;
     app.sel_vis = (app.sel - app.scroll) * ROW_H;
-    redraw = true;
+    if (list_in_view() || (app.scroll_drag && !app.player_mode && app.tab != TAB_SEARCH))
+        redraw_b = true;
+    else
+        redraw = true;
 }
 
 static uint32_t seek_ms_at(int x)
@@ -3102,7 +3163,30 @@ static void touch_down(int x, int y)
     redraw = true;
 }
 
+static void touch_move_on(int x, int y);
+
+// The stylus held: drawn again only for what it changed. Held still, or
+// moving without dragging anything: nothing. Everything it does is on the
+// bottom screen, except the keyboard (the search on top) and the colors.
 static void touch_move(int x, int y)
+{
+    bool moved = tp.moved, held = tp.held, pressed = app.press_down;
+    int press_id = app.press_id;
+    Overlay ov = app.overlay;
+    bool still = x == tp.x && y == tp.y;
+    bool full = redraw;
+    redraw = false;
+    touch_move_on(x, y);
+    bool any = redraw;
+    redraw = full;
+    if (kb_pressing || app.theme_drag != CP_NONE)
+        redraw |= any;
+    else if (any && (tp.moved != moved || tp.held != held || app.press_down != pressed || app.press_id != press_id
+                     || app.overlay != ov || (tp.moved && !still)))
+        redraw_b = true;
+}
+
+static void touch_move_on(int x, int y)
 {
     tp.x = x;
     tp.y = y;
@@ -3451,8 +3535,14 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
     if ((down & KEY_L) && app_can_prev()) { previous_song(); if (app.player_mode) flash(BTN_PREV); }
     if ((down & KEY_R) && app_can_next()) { next_song(false); flash(app.player_mode ? BTN_PNEXT : BTN_NEXT); }
     start_key(down, held);
-    if (down | rep)
+    uint32_t keys = down | rep;
+    if (keys & ~(KEY_UP | KEY_DOWN))
         redraw = true;
+    else if (keys && (app.player_mode || app.tab == TAB_SEARCH))
+        redraw = true;              // the player, the search (its results can be on top)
+    else if (keys && !list_in_view())
+        redraw_b = true;            // a menu, a page, the queue: the bottom screen
+    // (Up / Down in the browser's list: select_index says which rows changed)
 
     if (!(held & (KEY_UP | KEY_DOWN)))
         vert_since = ticks;
@@ -4402,7 +4492,18 @@ static void app_tick_all(void)
         redraw = true;
     }
     // the highlights in the list, the menus and the queue glide to the selection
-    redraw |= glide(&app.sel_vis, (app.sel - app.scroll) * ROW_H, elapsed, list_rows() * ROW_H);
+    // (the list's: only the rows it passes; the others: the bottom screen alone)
+    int vis_was = app.sel_vis;
+    if (glide(&app.sel_vis, (app.sel - app.scroll) * ROW_H, elapsed, list_rows() * ROW_H))
+    {
+        if (list_in_view())
+        {
+            int a = vis_was < app.sel_vis ? vis_was : app.sel_vis, b = vis_was < app.sel_vis ? app.sel_vis : vis_was;
+            mark_changed(SCREEN_BOTTOM, 0, list_y() + a, SCREEN_W, list_y() + b + ROW_H);
+        }
+        else
+            redraw = true;
+    }
     static int menu_was = -1, q_was = -1, page_was = PAGE_TOP;
     static DdKind dd_was = DD_NONE;
     DdKind ddk = dd_open();
@@ -4428,13 +4529,13 @@ static void app_tick_all(void)
     if (menu_opened || page_changed || app.menu_sel < 0 || menu_was < 0)
         app.menu_vis = menu_target;         // nothing to glide from
     else
-        redraw |= glide(&app.menu_vis, menu_target, elapsed, 1000);
+        redraw_b |= glide(&app.menu_vis, menu_target, elapsed, 1000);   // menus: the bottom screen
     menu_was = app.menu_sel;
     int q_target = (app.q_sel - app.q_scroll) * ROW_H;
     if (app.q_sel < 0 || q_was < 0)
         app.q_vis = q_target;
     else
-        redraw |= glide(&app.q_vis, q_target, elapsed, ROWS * ROW_H);
+        redraw_b |= glide(&app.q_vis, q_target, elapsed, ROWS * ROW_H);
     q_was = app.q_sel;
     if (lid_fade_in < LID_IN && !lid_closed)
     {
@@ -4449,37 +4550,22 @@ static void app_tick_all(void)
     // minute); the search cursor; all of it every 10 s, in case.
     static int last_px = -1;
     static uint32_t last_sec, last_min = UINT32_MAX;
-    static UiRect changed[2];
-    static bool changed_on[2];
     uint32_t pos = player_position_smooth_ms(), dur = player_duration_ms();
     int px = dur ? (int)((uint64_t)240 * pos / dur) : 0;
-    UiRect ch = { 0, 0, 0, 0 };
-    int ch_on = -1;
     if (px != last_px || pos / 1000 != last_sec)
     {
         last_px = px;
         last_sec = pos / 1000;
-        ch_on = app.player_mode ? SCREEN_BOTTOM : SCREEN_TOP;
-        ch = app.player_mode ? (UiRect){ 0, 32, SCREEN_W, 68 } : (UiRect){ 0, 156, SCREEN_W, SCREEN_H };
+        if (app.player_mode)
+            mark_changed(SCREEN_BOTTOM, 0, 32, SCREEN_W, 68);
+        else
+            mark_changed(SCREEN_TOP, 0, 156, SCREEN_W, SCREEN_H);
     }
     uint32_t minute = (uint32_t)(time(NULL) / 60);
-    for (int k = 0; k < 2; k++)
+    if (minute != last_min)
     {
-        UiRect c = k == ch_on ? ch : (UiRect){ 0, 0, 0, 0 };
-        if (k == SCREEN_TOP && minute != last_min)
-        {
-            last_min = minute;
-            c = c.y1 ? (UiRect){ 0, 0, SCREEN_W, SCREEN_H } : (UiRect){ 0, 0, SCREEN_W, 16 };
-        }
-        if (!c.y1)
-            continue;
-        if (changed_on[k])
-        {
-            c.y0 = c.y0 < changed[k].y0 ? c.y0 : changed[k].y0;
-            c.y1 = c.y1 > changed[k].y1 ? c.y1 : changed[k].y1;
-        }
-        changed[k] = c;
-        changed_on[k] = true;
+        last_min = minute;
+        mark_changed(SCREEN_TOP, 0, 0, SCREEN_W, 16);
     }
     if (app.tab == TAB_SEARCH && app.kb_up && app.frame / 15 != prev_frame / 15)
         redraw = true;              // the cursor blinks
@@ -4495,21 +4581,26 @@ static void app_tick_all(void)
         dirty_top = dirty_bottom = true;
         redraw = false;
     }
+    if (redraw_b)
+    {
+        dirty_bottom = true;
+        redraw_b = false;
+    }
     // Only scrolling text, the record or the visualizer moving: just their
     // parts, and only when they have moved on; with what changed by itself.
     static uint32_t frame_drawn[2];
-    UiRect parts[2][UI_MOVING_MAX + 1];
+    UiRect parts[2][UI_MOVING_MAX + CHANGED_MAX];
     int n_parts[2];
     bool moving[2];
     for (int k = 0; k < 2; k++)
     {
         n_parts[k] = ui_moving((Screen)k, parts[k], UI_MOVING_MAX);
         moving[k] = n_parts[k] > 0 && app.frame != frame_drawn[k];
-        if (changed_on[k])
-            parts[k][n_parts[k]++] = changed[k];
+        for (int i = 0; i < changed_n[k]; i++)
+            parts[k][n_parts[k]++] = changed[k][i];
     }
-    bool need_top = dirty_top || anim_top || moving[SCREEN_TOP] || changed_on[SCREEN_TOP];
-    bool need_bottom = dirty_bottom || anim_bottom || moving[SCREEN_BOTTOM] || changed_on[SCREEN_BOTTOM];
+    bool need_top = dirty_top || anim_top || moving[SCREEN_TOP] || changed_n[SCREEN_TOP];
+    bool need_bottom = dirty_bottom || anim_bottom || moving[SCREEN_BOTTOM] || changed_n[SCREEN_BOTTOM];
     static uint32_t debug_drawn;
     if (app.debug_at == DEBUG_TOP)
         need_top = now - debug_drawn >= DEBUG_EVERY;    // it changes little from frame to frame
@@ -4524,7 +4615,7 @@ static void app_tick_all(void)
         if (app.debug_at == DEBUG_TOP)
             debug_drawn = now;
         frame_drawn[SCREEN_TOP] = app.frame;
-        changed_on[SCREEN_TOP] = false;
+        changed_n[SCREEN_TOP] = 0;
         dirty_top = false;
         top_turn = false;
     }
@@ -4537,7 +4628,7 @@ static void app_tick_all(void)
         if (app.debug_at == DEBUG_BOTTOM)
             debug_drawn = now;
         frame_drawn[SCREEN_BOTTOM] = app.frame;
-        changed_on[SCREEN_BOTTOM] = false;
+        changed_n[SCREEN_BOTTOM] = 0;
         dirty_bottom = false;
         top_turn = true;
     }
