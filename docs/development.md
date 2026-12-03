@@ -40,7 +40,7 @@ cd tests/host
 make test_player && ./test_player "/tmp/testcard/card/music/CD/Track 01.dsa"   # checks the audio sample by sample
 ./test_player --gapless /tmp/testcard/gapless/a.dsa /tmp/testcard/gapless/b.dsa /tmp/testcard/gapless/c.dsa   # one song into the next, sample by sample
 # (both run everything twice: whole blocks at once, then in steps with blocks half loaded between calls)
-make test_eq && ./test_eq   # the equalizer, high cut and dither against exact references, curves, no clipping
+make test_eq && ./test_eq   # the equalizer, high cut and dither: sample for sample the plain way, against exact references, curves, no clipping
 make screens-run CARD=/tmp/testcard/card/music   # clicks through the UI, checks it, screenshots in shots/
 ```
 
@@ -49,6 +49,7 @@ make screens-run CARD=/tmp/testcard/card/music   # clicks through the UI, checks
 - The converter's own tests: `cd alya-bangers-dsconv && nix develop -c pytest` (the window's tests run offscreen).
 - The tests need a gcc that can build 32-bit programs (`-m32`), e.g. `nix-shell -p gcc_multi`.
 - The screen test also draws screens in German, French and Swiss German and checks that every text exists in every language and fits its place, and that German and French as in Germany and France write ß, „…“, « … » and " ?" where the Swiss write ss, «…» and "?" (what doesn't fit is named with its line in `screens.c`). All texts of the interface are in `arm9/source/i18n.c`, one table per language.
+- Drawing only parts of a screen (the moving parts, what changed, the list's rows moved when it scrolls) is checked against drawing it whole: the screen test compares them pixel for pixel. Whatever draws mark first where (`gfx_area`), or the canvas is copied whole; something new over the list or the player has to say so where the list's and the player's parts are worked out (`list_in_view`, `list_scrolled`, `draw_top`), or it's only right again after the next whole drawing (every 10 s).
 - The debug screen (`debug.c`, numbers from `perf.c`) runs in the screen test too, with the PC's times; `13z_debug_lagometer` shows the lagometer with made-up DS-like times. The real numbers only come from the DS.
 - Toasts (the short messages at the bottom) have to be readable at once: without a name in them they must fit their box (212 px), and one that would scroll even with a short name filled in ("Night bus") prints a warning. Only "Can't play …" may scroll, with the file's name and why.
 

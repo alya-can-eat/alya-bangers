@@ -18,9 +18,10 @@ The rest is technical stuff, in case you're curious :-D
   - When fewer are ready, it reads everything that's missing at once, however long drawing has to wait.
 - Drawing: both screens are drawn into buffers in RAM, and what changed is copied to the screens at the next vblank.
   - A whole screen takes about 14 to 22 ms on a DS Lite (debug screen), more than a frame. So it's drawn again whole only when something on it changed or an animation runs.
-  - What moves by itself has its own part of the screen: scrolling text (a long title, the highlighted row), the record and the visualizer. If nothing else changed, only those parts are drawn again (the screen's drawing, cut to each; whatever lies outside is skipped before any work) and only their rows are copied to the screen.
+  - What moves by itself has its own part of the screen: scrolling text (a long title, the highlighted row), the record and the visualizer. If nothing else changed, only those parts are drawn again (the screen's drawing, cut to each; whatever lies outside is skipped before any work) and only they are copied to the screen (a narrow one a row piece at a time: in the player about a quarter of its rows).
   - Scrolling text moves in place: a whole drawing keeps what's under it, then only that comes back and the text is drawn over it where it has moved to. Only if nothing was drawn over the text after it (checked at the end of the drawing, a menu open over it, say); else its part is drawn the usual way, cut to it.
-  - The record turning: only its five light marks move, so only the pixels on their radii are drawn again, in place (about 1'300 around the whole record, the part left of the cover a few hundred). The visualizer measures its 20 bands 15 times a second.
+  - The record turning: only its five light marks move, so only the pixels on their radii are drawn again, in place (about 1'300 around the whole record, the part left of the cover a few hundred). The visualizer measures its 20 bands 15 times a second; its part is just the background under the bars and the bars, drawn only when measured again.
+  - The list: moving the highlight draws only the rows it passes. Scrolling moves the rows' pixels and draws only the rows that came in, the scroll bar and the highlight's rows (the stripes belong to the rows and move with them). A jump of a page or more, a toast or a tab sliding: the bottom screen whole.
   - The same for what changes by itself: the progress bar and the time (on the screen that shows them), the clock (each minute). Everything is drawn whole again every 10 s, in case.
   - The ARM7 (and with it the sound hardware) has priority on main RAM, so copying whole screens can't make the sound wait.
 - Seek restarts the stream at a block boundary (0.125 s steps).
@@ -35,7 +36,7 @@ The rest is technical stuff, in case you're curious :-D
 - Equalizer:
   - Runs on the samples in the ring, in place, at most 4 blocks (0.5 s) ahead of the one playing. The reading stays up to 8 blocks ahead, so a change is heard within half a second without reading anything again.
   - Biquads (RBJ Audio EQ Cookbook) with 32-bit coefficients from `arm9/source/eq_tables.h`, samples carried with 12 extra bits, 64-bit sums.
-  - The inner loop runs from ITCM in ARM mode, on a buffer in DTCM. Bands at 0 dB are skipped, so Flat costs nothing. Measured on a DS Lite (debug screen): 2 bands, the high cut and dither take about 200 ms a second, 20 % of the ARM9.
+  - The inner loop runs from ITCM in ARM mode, on a buffer in DTCM: one multiply-accumulate (SMLAL) per term, two samples a turn. `test_eq` checks it sample for sample against the same arithmetic written plainly. Bands at 0 dB are skipped, so Flat costs nothing. Measured on a DS Lite (debug screen): 2 bands, the high cut and dither took about 200 ms a second, 20 % of the ARM9, before the loop was made about a quarter quicker.
   - The work is spread: at least 640 frames a vblank (playback needs 548, about 4 ms), more in the time a frame has left after drawing, never a whole block (25 ms) at once. Only if fewer than 2 blocks are equalized does it do all that's missing at once.
   - The loudest point of the curve (+0.25 dB) is worked out when a slider moves, and the input is turned down by that much.
 
@@ -51,6 +52,11 @@ The rest is technical stuff, in case you're curious :-D
   - They run in the same pass as the equalizer. High cut about 7 %, dither about 2 % of the ARM9 (counted, not measured on the DS yet). Off costs nothing.
 
 <br clear="right">
+
+### state.bin:
+
+- The settings, the theme, the song and position, the queue, then a check value (CRC-32).
+- Saved 2 s after a change and every 30 s while playing. When the queue is the same as in the file, only the header and the check value at the end are written, in place (a few sectors instead of the whole queue, no clusters freed and taken again); when nothing changed, nothing is written.
 
 ### stats.bin:
 
