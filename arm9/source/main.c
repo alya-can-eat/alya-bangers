@@ -57,6 +57,9 @@ static bool redraw = true;
 static bool redraw_b;
 // Only the top screen (the search results on it).
 static bool redraw_t;
+// The frame's end for what can wait (reading ahead, the equalizer, saving
+// the debug data): app_tick.
+static uint32_t frame_deadline;
 // Only these parts of a screen changed: drawn again cut to them, if nothing
 // else asks for more (up to CHANGED_MAX each; more, and they're joined).
 #define CHANGED_MAX 3
@@ -3651,9 +3654,29 @@ static void debug_save_now(void)
         own[s] = ui_moving_own((Screen)s);
     }
     char name[64];
-    bool ok = debug_save(name, sizeof(name), moving, own);
-    toast("%s", txt(ok ? S_DEBUG_SAVED : S_DEBUG_NOT_SAVED));
-    debug_note(ok ? "saved" : "not saved", perf.vblanks_total + 180);     // 3 s
+    if (debug_saving())
+        return;                     // (one at a time)
+    if (debug_save_start(name, sizeof(name), moving, own))
+        debug_note("saving", UINT32_MAX);
+    else
+    {
+        toast("%s", txt(S_DEBUG_NOT_SAVED));
+        debug_note("not saved", perf.vblanks_total + 180);     // 3 s
+    }
+}
+
+// The debug data's lines a few at a time (debug_save_start), then it says so.
+#define DEBUG_SAVE_STEP (PERF_HZ / 1000 * 3)        // 3 ms a frame
+static void debug_save_tick(void)
+{
+    if (!debug_saving())
+        return;
+    uint32_t until = perf_ticks() + DEBUG_SAVE_STEP;
+    int r = debug_save_step((int32_t)(frame_deadline - until) < 0 ? frame_deadline : until);
+    if (r == 1)
+        return;
+    toast("%s", txt(r == 0 ? S_DEBUG_SAVED : S_DEBUG_NOT_SAVED));
+    debug_note(r == 0 ? "saved" : "not saved", perf.vblanks_total + 180);     // 3 s
 }
 
 static uint32_t select_key(uint32_t down, uint32_t held)
@@ -3731,7 +3754,7 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
     if ((down & KEY_L) && app_can_prev()) { previous_song(); if (app.player_mode) flash(BTN_PREV); }
     if ((down & KEY_R) && app_can_next()) { next_song(false); flash(app.player_mode ? BTN_PNEXT : BTN_NEXT); }
     start_key(down, held);
-    uint32_t keys = down | rep;
+    uint32_t keys = down | (rep & ~(KEY_SELECT | KEY_START));     // (held SELECT, START repeat: nothing to draw)
     ListView lv;
     if (keys & ~(KEY_UP | KEY_DOWN))
         redraw = true;
@@ -4394,7 +4417,6 @@ static void app_tick_all(void);
 // Reading ahead and the equalizer beyond what's needed get what's left of a
 // frame: until this tick (perf_ticks), with the copy to the screens before.
 #define FRAME_BUDGET    (PERF_HZ / 1000 * 14)       // of a frame's 16.7 ms
-static uint32_t frame_deadline;
 
 // A frame's work, measured for the debug screen.
 static void app_tick(void)
@@ -4883,6 +4905,7 @@ static void app_tick_all(void)
         dirty_bottom = false;
         top_turn = true;
     }
+    debug_save_tick();
     player_service_until(frame_deadline);   // what's left of the frame: reading ahead, the equalizer
 }
 

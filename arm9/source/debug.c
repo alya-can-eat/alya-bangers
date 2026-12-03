@@ -504,8 +504,79 @@ static void draw_word(char *out, uint8_t draw, uint8_t why)
                 why & PERF_WHY_10S ? "t" : "", why & PERF_WHY_DEBUG ? "d" : "");
 }
 
-bool debug_save(char *name, int size, const int moving[2], const int own[2])
+// Saving takes a while (1'800 lines to write, about 170 kB: 2 s on a DS
+// Lite), so it's spread over the frames, a few milliseconds each, and the
+// music goes on. What's written is how things stood when it began.
+static struct {
+    FILE *f;
+    PerfLog *log;       // the frames when it began (a copy)
+    uint32_t n, i, first;
+} sv;
+static char sv_buf[1024];       // the file's buffer: a few sectors written at a time
+
+bool debug_saving(void)
 {
+    return sv.f != NULL;
+}
+
+// One frame's line.
+static void save_frame(FILE *f, uint32_t k, const PerfLog *l)
+{
+    char words[160];
+    uint32_t all = 0;
+    for (int p = 0; p < PERF_PARTS; p++)
+        all += l->part[p];
+    uint32_t ms = (uint32_t)((uint64_t)l->vblank * 1000000 / 59826);    // 1 / 59.8261 s
+    char td[8], bd[8], keys[16], ev[8];
+    draw_word(td, l->draw[0], l->why[0]);
+    draw_word(bd, l->draw[1], l->why[1]);
+    key_letters(l->keys, keys);
+    int e = 0;
+    static const struct { uint8_t bit; char c; } evs[] = {
+        { PERF_EV_SONG, 'S' }, { PERF_EV_OPEN, 'O' }, { PERF_EV_BLOCK, 'K' },
+        { PERF_EV_SAVE, 'W' }, { PERF_EV_PLAY, 'P' }, { PERF_EV_SHIFT, 'M' },
+    };
+    for (unsigned j = 0; j < sizeof(evs) / sizeof(evs[0]); j++)
+        if (l->events & evs[j].bit)
+            ev[e++] = evs[j].c;
+    if (e == 0)
+        ev[e++] = '-';
+    ev[e] = 0;
+    view_words(l->view, words, sizeof(words));
+    pool_i = 0;
+    fprintf(f, "%lu,%lu.%03lu,%u,%s,%s,%s,%s,%s,%s,%s,%s,%s,%lu,%d,%u,%u,%s,%s,%s\n", (unsigned long)k,
+            (unsigned long)(ms / 1000), (unsigned long)(ms % 1000), l->vblanks, ms2(l->part[PERF_SD]),
+            ms2(l->part[PERF_EQ]), ms2(l->part[PERF_TOP]), ms2(l->part[PERF_BOTTOM]), ms2(l->part[PERF_COPY]),
+            ms2(l->part[PERF_REST]), ms2(all), td, bd, (unsigned long)l->copied, l->ring, l->sd_kib,
+            l->eq_frames, keys, ev, words);
+}
+
+int debug_save_step(uint32_t until)
+{
+    if (sv.f == NULL)
+        return 0;
+    // at least a line, then as long as there's time
+    while (sv.i < sv.n)
+    {
+        save_frame(sv.f, sv.first + sv.i, &sv.log[sv.i]);
+        sv.i++;
+        if ((int32_t)(until - perf_ticks()) <= 0)
+            break;
+    }
+    if (sv.i < sv.n && !ferror(sv.f))
+        return 1;
+    bool ok = !ferror(sv.f);
+    ok = fclose(sv.f) == 0 && ok;
+    sv.f = NULL;
+    free(sv.log);
+    sv.log = NULL;
+    return ok ? 0 : -1;
+}
+
+bool debug_save_start(char *name, int size, const int moving[2], const int own[2])
+{
+    if (sv.f != NULL)
+        return false;
     time_t now = time(NULL);
     struct tm *tm = localtime(&now);
     char path[300];
@@ -513,13 +584,17 @@ bool debug_save(char *name, int size, const int moving[2], const int own[2])
              tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec);
     snprintf(path, sizeof(path), "%s/%s", save_dir, name);
     make_dirs_for(path);
-    FILE *f = fopen(path, "w");
+    uint32_t n0 = perf_logged < PERF_LOG ? perf_logged : PERF_LOG;
+    PerfLog *log = malloc(n0 ? n0 * sizeof(PerfLog) : 1);
+    FILE *f = log ? fopen(path, "w") : NULL;
     if (f == NULL)
+    {
+        free(log);
         return false;
-    static char fbuf[16 * 1024];
-    setvbuf(f, fbuf, _IOFBF, sizeof(fbuf));
+    }
+    setvbuf(f, sv_buf, _IOFBF, sizeof(sv_buf));
     uint32_t up = (uint32_t)((uint64_t)perf.vblanks_total * 10000 / 598261);
-    uint32_t n = perf_logged < PERF_LOG ? perf_logged : PERF_LOG;
+    uint32_t n = n0;
     fprintf(f, "alya-bangers %s debug data (built %s %s)\n", APP_VERSION, __DATE__, __TIME__);
     fprintf(f, "saved %04d-%02d-%02d %02d:%02d:%02d, running %lu:%02lu:%02lu, %lu frames so far (the last %lu below)\n",
             tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec,
@@ -599,38 +674,16 @@ bool debug_save(char *name, int size, const int moving[2], const int own[2])
                "# sd_kib: read from the card; eq: samples equalized; keys: A B X Y L R s(elect) S(tart) ^ v < > T(ouch) h(inge)\n"
                "# events: S another song, O a song opened, K a block read, W saved, P a play counted, M a list's rows moved\n");
     fprintf(f, "frame,time,vbl,sd,eq,top,bottom,copy,rest,all,top,bottom,copied,ring,sd_kib,eq,keys,events,shown\n");
-    for (uint32_t i = 0; i < n; i++)
+    for (uint32_t i = 0; i < n0; i++)
+        log[i] = perf_log[(perf_logged - n0 + i) % PERF_LOG];
+    sv = (typeof(sv)){ f, log, n0, 0, perf_logged - n0 };
+    if (ferror(f))
     {
-        uint32_t k = perf_logged - n + i;
-        const PerfLog *l = &perf_log[k % PERF_LOG];
-        uint32_t all = 0;
-        for (int p = 0; p < PERF_PARTS; p++)
-            all += l->part[p];
-        uint32_t ms = (uint32_t)((uint64_t)l->vblank * 1000000 / 59826);    // 1 / 59.8261 s
-        char td[8], bd[8], keys[16], ev[8];
-        draw_word(td, l->draw[0], l->why[0]);
-        draw_word(bd, l->draw[1], l->why[1]);
-        key_letters(l->keys, keys);
-        int e = 0;
-        static const struct { uint8_t bit; char c; } evs[] = {
-            { PERF_EV_SONG, 'S' }, { PERF_EV_OPEN, 'O' }, { PERF_EV_BLOCK, 'K' },
-            { PERF_EV_SAVE, 'W' }, { PERF_EV_PLAY, 'P' }, { PERF_EV_SHIFT, 'M' },
-        };
-        for (unsigned j = 0; j < sizeof(evs) / sizeof(evs[0]); j++)
-            if (l->events & evs[j].bit)
-                ev[e++] = evs[j].c;
-        if (e == 0)
-            ev[e++] = '-';
-        ev[e] = 0;
-        view_words(l->view, words, sizeof(words));
-        pool_i = 0;
-        fprintf(f, "%lu,%lu.%03lu,%u,%s,%s,%s,%s,%s,%s,%s,%s,%s,%lu,%d,%u,%u,%s,%s,%s\n", (unsigned long)k,
-                (unsigned long)(ms / 1000), (unsigned long)(ms % 1000), l->vblanks, ms2(l->part[PERF_SD]),
-                ms2(l->part[PERF_EQ]), ms2(l->part[PERF_TOP]), ms2(l->part[PERF_BOTTOM]), ms2(l->part[PERF_COPY]),
-                ms2(l->part[PERF_REST]), ms2(all), td, bd, (unsigned long)l->copied, l->ring, l->sd_kib,
-                l->eq_frames, keys, ev, words);
+        fclose(f);
+        free(log);
+        sv.f = NULL;
+        sv.log = NULL;
+        return false;
     }
-    bool ok = !ferror(f);
-    ok = fclose(f) == 0 && ok;
-    return ok;
+    return true;
 }

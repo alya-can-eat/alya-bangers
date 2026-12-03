@@ -147,8 +147,7 @@ void perf_frame(uint32_t vblank, uint32_t work, int ring_ready)
     {
         h[i] = tenths(frame_part[i]);
         sec.part[i] += frame_part[i];
-        uint32_t u = frame_part[i] / (PERF_HZ / 100000);      // 10 us
-        cur.part[i] = u > 65535 ? 65535 : (uint16_t)u;
+        cur.part[i] = frame_part[i] / (PERF_HZ / 100000);      // 10 us
     }
     cur.vblank = vblank;
     cur.vblanks = vblanks > 255 ? 255 : (uint8_t)vblanks;

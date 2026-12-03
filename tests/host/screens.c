@@ -4142,9 +4142,11 @@ int main(int argc, char **argv)
             shot("13z_debug_saved");
             DIR *d = opendir(dir);
             struct dirent *e;
+            char newest[256] = "";
             while (d && (e = readdir(d)) != NULL)
-                if (strstr(e->d_name, ".txt"))
-                    snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+                if (strstr(e->d_name, ".txt") && strcmp(e->d_name, newest) > 0)
+                    snprintf(newest, sizeof(newest), "%s", e->d_name);       // (named by the time)
+            snprintf(path, sizeof(path), "%s/%s", dir, newest);
             if (d)
                 closedir(d);
             FILE *f = path[0] ? fopen(path, "r") : NULL;
@@ -4171,6 +4173,20 @@ int main(int argc, char **argv)
             printf("debug file: %s, %d frames (%lu)\n", path, rows, (unsigned long)want);
             check(now && frames && header && fields_ok && rows == (int)want,
                   "the file: what's going on, then the last frames one by one");
+            // a few lines a frame: begun, then a line per step when time's up at once
+            int moving[2] = { 0, 0 }, own[2] = { 0, 0 };
+            char name[64];
+            sleep(1);                           // (another name: the next second)
+            bool begun = debug_save_start(name, sizeof(name), moving, own);
+            int steps = 0, r = 1;
+            while (r == 1 && steps < 5000)
+            {
+                r = debug_save_step(perf_ticks());
+                steps++;
+            }
+            uint32_t lines = perf_logged < PERF_LOG ? perf_logged : PERF_LOG;
+            printf("saved in %d steps (%lu lines)\n", steps, (unsigned long)lines);
+            check(begun && r == 0 && steps == (int)lines && !debug_saving(), "saving: a line at a time if need be");
         }
         press(KEY_SELECT);
         run(SLIDE_TICKS + 4);
@@ -4405,7 +4421,8 @@ int main(int argc, char **argv)
             for (int k = 0; k < nm; k++)
                 own += r[k].x0 == 0 && r[k].x1 <= 20 && r[k].y0 >= 20 + 4 * ROW_H;
             printf("queue numbers 96..104: %d moving parts\n", nm);
-            check((three || own >= 5) && !two, "a long queue: three digits scroll in their column, two don't");
+            check((three || own >= 5) && !two && ui_moving_own(SCREEN_BOTTOM) >= 5,
+                  "a long queue: three digits scroll in their column (in place), two don't");
             // (a lap: 1 s right-aligned, 4 px over, 1 s at their start, back)
             for (int i = 0; i < 300 && app.frame % 68 != 10; i++)
                 run(1);

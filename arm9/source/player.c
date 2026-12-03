@@ -675,6 +675,18 @@ static int32_t step_cost(void)
     return step_ticks ? (int32_t)(step_ticks + step_ticks / 4) : (int32_t)(PERF_HZ / 400);
 }
 
+// The equalizer's share of this frame that it gets whatever the time (its
+// credit, as far as there's music to equalize): reading ahead leaves it that.
+static int32_t eq_owed(void)
+{
+    if (!eq_active() || !eq_was_on)
+        return 0;
+    uint32_t target = played + 1 + EQ_LEAD < loaded ? played + 1 + EQ_LEAD : loaded;
+    uint32_t left = eq_blk < target ? (target - eq_blk) * BLOCK_FRAMES - eq_off : 0;
+    uint32_t n = eq_credit < left ? eq_credit : left;
+    return (int32_t)(n * eq_cost);
+}
+
 void player_limit_steps(int n)
 {
     step_limit = n;
@@ -723,7 +735,7 @@ void player_service(void)
         {
             if (loaded_needed)
                 break;
-            if (limited ? time_left() < step_cost() || (step_limit && optional_steps >= step_limit)
+            if (limited ? time_left() - eq_owed() < step_cost() || (step_limit && optional_steps >= step_limit)
                         : optional_blocks > 0)
                 break;
             optional_steps++;

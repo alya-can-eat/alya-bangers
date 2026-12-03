@@ -61,7 +61,7 @@ enum {
 typedef struct {
     uint32_t vblank;                // the vblank count at its end
     uint32_t copied;                // pixels copied to the screens at its start
-    uint16_t part[PERF_PARTS];      // in 10 us
+    uint32_t part[PERF_PARTS];      // in 10 us
     uint16_t keys;                  // keys pressed in it (KEY_TOUCH: touching)
     uint16_t view;                  // what was shown (debug.c: view_code)
     uint16_t eq_frames;             // samples equalized (each channel)
