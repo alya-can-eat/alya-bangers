@@ -4732,13 +4732,16 @@ static void app_tick_all(void)
         last_min = minute;
         mark_changed(SCREEN_TOP, 0, 0, SCREEN_W, 16);
     }
-    if (app.tab == TAB_SEARCH && app.kb_up && app.frame / 15 != prev_frame / 15)
+    if (app.frame / 15 != prev_frame / 15)
     {
-        // the cursor blinks: the query's box, if nothing slides
-        if (!app.player_mode && app.slide == 0 && app.ov_vis == OV_NONE && app.kb_t == KB_TICKS
-            && app.debug_at != DEBUG_BOTTOM)
+        // the cursor blinks (the search's query, a name being typed): only
+        // its box, if nothing slides
+        bool naming = app.overlay == OV_EQ_NAME && app.ov_vis == OV_EQ_NAME && app.ov_t == OV_TICKS;
+        bool typing = app.tab == TAB_SEARCH && app.kb_up && !app.player_mode && app.slide == 0
+                      && app.ov_vis == OV_NONE && app.kb_t == KB_TICKS;
+        if (naming || typing)
             mark_changed(SCREEN_BOTTOM, 4, FIELD_Y, 252, FIELD_Y + 20);
-        else
+        else if (app.ov_vis == OV_EQ_NAME || (app.tab == TAB_SEARCH && app.kb_up))
             redraw = true;
     }
     if (app.frame / 300 != prev_frame / 300)

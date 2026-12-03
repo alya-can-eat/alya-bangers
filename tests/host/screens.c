@@ -3064,6 +3064,28 @@ int main(int argc, char **argv)
         run(OV_TICKS + 2);
         type_text("all");
         shot("52a_pl_queue_name");
+        {
+            // the name's cursor blinking: only its box drawn again (paused: the
+            // test's short songs move the progress bar under it all the time)
+            bool was_playing = player_state() == PLAYER_PLAYING;
+            if (was_playing)
+                toggle_pause();
+            after_full_redraw();
+            Canvas *b = gfx_canvas(SCREEN_BOTTOM);
+            int parts = 0, wholes = 0;
+            for (int i = 0; i < 130; i++)       // (65 frames: the cursor blinks every 15)
+            {
+                gfx_present();
+                tick(0);
+                parts += b->dirty && b->rows_only;
+                wholes += b->dirty && !b->rows_only;
+            }
+            printf("naming, 65 frames: bottom %d in parts, %d whole\n", parts, wholes);
+            check(parts >= 3 && parts <= 6 && wholes == 0 && screen_like_whole(SCREEN_BOTTOM),
+                  "typing a name: the cursor's blink draws only its box");
+            if (was_playing)
+                toggle_pause();
+        }
         tap_key(0, K_DONE);
         int all = pl_find("all");
         check(app.overlay == OV_QUEUE && pl_count() == 2 && all == 0 && pl_size(all) == queue_count(),

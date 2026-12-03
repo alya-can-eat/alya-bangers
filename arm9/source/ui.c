@@ -3627,8 +3627,7 @@ static bool draw_eq_name(void)
         ui_item_label(&app.pl_item, sum, sizeof(sum));
     }
     font_draw(B, eq || app.name_for == NAME_PL_QUEUE ? 8 : 26, CHIPS_Y + 1, 230, sum, C_DIM);
-    draw_keys(KB_Y, true);
-    return true;    // the cursor blinks
+    return draw_keys(KB_Y, true);   // (the cursor's blink: only its box, app_tick)
 }
 
 static void toggle(int x, int y, bool on)
