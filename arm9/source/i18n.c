@@ -236,6 +236,8 @@ static const char *const en[S_COUNT] = {
     [S_SLEEP_OFF] = "Sleep timer off",
     [S_DEBUG_SCREEN] = "Debug screen",
     [S_DEBUG_HINT] = "Hold SELECT: debug screen",
+    [S_DEBUG_SAVED] = "Debug data saved",
+    [S_DEBUG_NOT_SAVED] = "Debug data not saved",
     [S_LAUNCHER_NDS] = ".nds file",
 };
 
@@ -464,6 +466,8 @@ static const char *const de[S_COUNT] = {
     [S_SLEEP_OFF] = "Schlaftimer aus",
     [S_DEBUG_SCREEN] = "Debug-Ansicht",
     [S_DEBUG_HINT] = "SELECT halten: Debug-Ansicht",
+    [S_DEBUG_SAVED] = "Debug-Daten gespeichert",
+    [S_DEBUG_NOT_SAVED] = "Nicht gespeichert",
     [S_LAUNCHER_NDS] = ".nds-Datei",
 };
 
@@ -693,6 +697,8 @@ static const char *const fr[S_COUNT] = {
     [S_SLEEP_OFF] = "Minuterie arrêtée",
     [S_DEBUG_SCREEN] = "Écran de débogage",
     [S_DEBUG_HINT] = "Maintenir SELECT : débogage",
+    [S_DEBUG_SAVED] = "Débogage enregistré",
+    [S_DEBUG_NOT_SAVED] = "Débogage non enregistré",
     [S_LAUNCHER_NDS] = "Fichier .nds",
 };
 
@@ -926,6 +932,8 @@ static const char *const gsw[S_COUNT] = {
     [S_SLEEP_OFF] = "Schloftimer us",
     [S_DEBUG_SCREEN] = "Debug-Aasicht",
     [S_DEBUG_HINT] = "SELECT hebbe: Debug-Aasicht",
+    [S_DEBUG_SAVED] = "Debug-Date gspeicheret",
+    [S_DEBUG_NOT_SAVED] = "Ned gspeicheret",
     [S_LAUNCHER_NDS] = ".nds-Datei",
 };
 

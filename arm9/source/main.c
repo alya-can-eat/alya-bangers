@@ -222,6 +222,7 @@ static void count_plays(uint32_t elapsed)
         counted = true;
         stats_count_play(lib_path(t), (uint32_t)time(NULL));
         touch_stats();
+        perf_event(PERF_EV_PLAY);
     }
 }
 
@@ -329,6 +330,7 @@ static void sync_lists(void)
         }
         int dy = -d * ROW_H;
         gfx_shift(gfx_canvas(v.s), 0, v.y0, v.x1, v.y1, dy);
+        perf_event(PERF_EV_SHIFT);
         ui_shifted(v.s, 0, v.y0, v.x1, v.y1, dy);
         UiRect *m = &moved[v.s];
         if (m->y1 > m->y0)
@@ -3637,6 +3639,23 @@ static void start_key(uint32_t down, uint32_t held)
 // screen, held for 3/4 s it puts the debug screen on the top screen, then on
 // the bottom one, then away: a short press then acts when it's let go.
 // Returns `down` with SELECT where it acts.
+// The measurements and what the app is doing to a file (debug.h), said in
+// a toast and in the debug screen's title.
+static void debug_save_now(void)
+{
+    int moving[2], own[2];
+    UiRect r[UI_MOVING_MAX];
+    for (int s = 0; s < 2; s++)
+    {
+        moving[s] = ui_moving((Screen)s, r, UI_MOVING_MAX);
+        own[s] = ui_moving_own((Screen)s);
+    }
+    char name[64];
+    bool ok = debug_save(name, sizeof(name), moving, own);
+    toast("%s", txt(ok ? S_DEBUG_SAVED : S_DEBUG_NOT_SAVED));
+    debug_note(ok ? "saved" : "not saved", perf.vblanks_total + 180);     // 3 s
+}
+
 static uint32_t select_key(uint32_t down, uint32_t held)
 {
     static bool pressed, used;
@@ -3655,6 +3674,14 @@ static uint32_t select_key(uint32_t down, uint32_t held)
     down &= ~KEY_SELECT;
     if (!pressed)
         return down;
+    if ((down & KEY_A) && !used)
+    {
+        // SELECT + A: the measurements to a file (SELECT then does nothing else)
+        used = true;
+        down &= ~KEY_A;
+        debug_save_now();
+        return down;
+    }
     if (!(held & KEY_SELECT))
     {
         pressed = false;
@@ -4388,6 +4415,14 @@ static void app_tick_all(void)
     battery_look();
     scanKeys();
     uint32_t down = keysDown(), rep = keysDownRepeat(), held = keysHeld();
+    perf_keys((uint16_t)(down | (held & KEY_TOUCH)));
+    static int song_was = -2;
+    if (queue_pos() != song_was)
+    {
+        if (song_was != -2)
+            perf_event(PERF_EV_SONG);
+        song_was = queue_pos();
+    }
 
     handle_lid(held, down);
     launch_tick(elapsed);
@@ -4744,8 +4779,21 @@ static void app_tick_all(void)
         else if (app.ov_vis == OV_EQ_NAME || (app.tab == TAB_SEARCH && app.kb_up))
             redraw = true;
     }
+    static bool every_10s[2];
     if (app.frame / 300 != prev_frame / 300)
+    {
         redraw = true;
+        every_10s[0] = every_10s[1] = true;
+    }
+    {
+        // what's shown, for the measurements
+        ListView v;
+        int list = list_view(&v) ? (int)v.id : 0;
+        bool sliding = (app.slide > 0 && app.slide < SLIDE_TICKS) || app.tab_anim > 0
+                       || (app.ov_t > 0 && app.ov_t < OV_TICKS) || (app.kb_t > 0 && app.kb_t < KB_TICKS);
+        perf_view(DEBUG_VIEW(app.player_mode ? 1 : 0, app.ov_vis, app.tab, list, app.debug_at, sliding ? 1 : 0,
+                             lid_closed ? 1 : 0, app.frame < app.toast_until ? 1 : 0));
+    }
     if (lid_closed)
         return;
     update_thumb();
@@ -4791,6 +4839,11 @@ static void app_tick_all(void)
     {
         uint32_t t0 = perf_ticks();
         bool part = !dirty_top && !anim_top && app.debug_at != DEBUG_TOP;
+        perf_draw(SCREEN_TOP, part ? n_parts[SCREEN_TOP] : 0,
+                  (dirty_top ? PERF_WHY_ASKED : 0) | (anim_top ? PERF_WHY_ANIM : 0)
+                      | (every_10s[0] ? PERF_WHY_10S : 0) | (app.debug_at == DEBUG_TOP ? PERF_WHY_DEBUG : 0));
+        if (!part)
+            every_10s[0] = false;
         if (part && moved[SCREEN_TOP].y1 > moved[SCREEN_TOP].y0)
             gfx_area(gfx_canvas(SCREEN_TOP), moved[SCREEN_TOP].x0, moved[SCREEN_TOP].y0, moved[SCREEN_TOP].x1,
                      moved[SCREEN_TOP].y1);                     // rows moved (sync_lists)
@@ -4810,6 +4863,11 @@ static void app_tick_all(void)
     {
         uint32_t t0 = perf_ticks();
         bool part = !dirty_bottom && !anim_bottom && app.debug_at != DEBUG_BOTTOM;
+        perf_draw(SCREEN_BOTTOM, part ? n_parts[SCREEN_BOTTOM] : 0,
+                  (dirty_bottom ? PERF_WHY_ASKED : 0) | (anim_bottom ? PERF_WHY_ANIM : 0)
+                      | (every_10s[1] ? PERF_WHY_10S : 0) | (app.debug_at == DEBUG_BOTTOM ? PERF_WHY_DEBUG : 0));
+        if (!part)
+            every_10s[1] = false;
         if (part && moved[SCREEN_BOTTOM].y1 > moved[SCREEN_BOTTOM].y0)
             gfx_area(gfx_canvas(SCREEN_BOTTOM), moved[SCREEN_BOTTOM].x0, moved[SCREEN_BOTTOM].y0,
                      moved[SCREEN_BOTTOM].x1, moved[SCREEN_BOTTOM].y1);     // rows moved (sync_lists)
@@ -4861,7 +4919,7 @@ int main(int argc, char **argv)
         if (!lid_closed)
         {
             uint32_t t0 = perf_ticks();
-            gfx_present();
+            perf_copied(gfx_present());
             perf_add(PERF_COPY, perf_ticks() - t0);
         }
         app_tick();

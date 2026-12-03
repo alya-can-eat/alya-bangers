@@ -20,4 +20,23 @@ void debug_draw(Canvas *c);
 // The top screen had something else on it: all of it again next time.
 void debug_invalidate(void);
 
+// What was shown in a frame (perf_view), in 16 bits: the player (15), the
+// overlay shown (11..14, Overlay), the browser's tab (8..10), the list
+// holding still (5..7: 0 none, 1 the browser's, 2 the search results under
+// the filters, 3 on the top screen, 4 the queue), the debug screen (3..4),
+// something sliding (2), the lid closed (1), a toast (0).
+#define DEBUG_VIEW(player, ov, tab, list, debug_at, sliding, lid, toast)                                    \
+    (uint16_t)((player) << 15 | ((ov) & 15) << 11 | ((tab) & 7) << 8 | ((list) & 7) << 5 | ((debug_at) & 3) << 3 \
+               | (sliding) << 2 | (lid) << 1 | (toast))
+
+// SELECT + A: the measurements (the last 30 s frame by frame) and what the
+// app is doing, as a text file in /_nds/alya-bangers/debug/ (named by the
+// date and time). Its name goes into name; false: it couldn't be written.
+// moving: the moving parts of the screens (main.c knows them), in place.
+bool debug_save(char *name, int size, const int moving[2], const int own[2]);
+// Where the files go (the tests: elsewhere).
+void debug_set_dir(const char *dir);
+// The title's note after saving ("saved", "not saved") until perf.vblanks_total is this.
+void debug_note(const char *note, uint32_t until);
+
 #endif

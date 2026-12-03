@@ -44,6 +44,46 @@ typedef struct {
 
 extern Perf perf;
 
+// The last frames one by one, for saving them (debug_save): what each took,
+// what it drew and copied to the screens, what was shown and what happened.
+#define PERF_LOG 1800               // 30 s
+// Why a screen was drawn whole (PerfLog.why).
+enum { PERF_WHY_ASKED = 1, PERF_WHY_ANIM = 2, PERF_WHY_10S = 4, PERF_WHY_DEBUG = 8 };
+// What happened in a frame (PerfLog.events).
+enum {
+    PERF_EV_SONG = 1,       // another song (the queue's position)
+    PERF_EV_SAVE = 2,       // state.bin or stats.bin written
+    PERF_EV_PLAY = 4,       // a play counted
+    PERF_EV_SHIFT = 8,      // a list's rows moved (scrolled)
+    PERF_EV_OPEN = 16,      // a song opened
+    PERF_EV_BLOCK = 32,     // a block of music read whole
+};
+typedef struct {
+    uint32_t vblank;                // the vblank count at its end
+    uint32_t copied;                // pixels copied to the screens at its start
+    uint16_t part[PERF_PARTS];      // in 10 us
+    uint16_t keys;                  // keys pressed in it (KEY_TOUCH: touching)
+    uint16_t view;                  // what was shown (debug.c: view_code)
+    uint16_t eq_frames;             // samples equalized (each channel)
+    uint16_t sd_kib;                // read from the card (KiB, rounded up)
+    uint8_t vblanks;                // since the one before (2 and more: missed)
+    uint8_t draw[2];                // top, bottom: 0 not drawn, 1..254 parts, 255 whole
+    uint8_t why[2];                 // drawn whole: PERF_WHY_...
+    int8_t ring;                    // blocks of music ready (-1: not playing)
+    uint8_t events;                 // PERF_EV_...
+} PerfLog;
+extern PerfLog perf_log[PERF_LOG];
+extern uint32_t perf_logged;        // frames logged so far: the newest is (perf_logged - 1) % PERF_LOG
+
+// For the frame going on: a screen drawn (parts 0: whole, why), pixels copied,
+// keys, what's shown, something that happened, samples equalized.
+void perf_draw(int screen, int parts, uint8_t why);
+void perf_copied(uint32_t pixels);
+void perf_keys(uint16_t keys);
+void perf_view(uint16_t view);
+void perf_event(uint8_t ev);
+void perf_eq_frames(int n);
+
 uint32_t perf_ticks(void);
 static inline uint32_t perf_us(uint32_t ticks) { return (uint32_t)((uint64_t)ticks * 1000000u / PERF_HZ); }
 

@@ -46,7 +46,8 @@ typedef struct {
 void gfx_init(void);
 Canvas *gfx_canvas(Screen s);
 // Copies what changed to the screens (all of a canvas, or its rows from gfx_rows).
-void gfx_present(void);
+// Returns the pixels copied (both screens).
+uint32_t gfx_present(void);
 // Only x0..x1 - 1, y0..y1 - 1 changed since the last gfx_present (more
 // calls: all of them). Call before drawing there: drawing on a canvas that
 // isn't marked so is copied whole.

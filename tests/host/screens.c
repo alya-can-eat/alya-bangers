@@ -4119,6 +4119,59 @@ int main(int argc, char **argv)
             tick(KEY_SELECT);
         tick(0);
         check(app.debug_at == DEBUG_TOP, "and back on top");
+        {
+            // SELECT + A: the measurements and what's going on, to a file; SELECT
+            // and A do nothing else
+            char dir[600], path[900] = "";
+            snprintf(dir, sizeof(dir), "%s/debug", out_dir);
+            debug_set_dir(dir);
+            PlayerState st0 = player_state();
+            sim_set_keys(KEY_SELECT, KEY_SELECT);
+            vblank_count++;
+            app_tick();
+            tick(KEY_SELECT);
+            sim_set_keys(KEY_A, KEY_SELECT | KEY_A);
+            vblank_count++;
+            app_tick();
+            uint32_t logged = perf_logged;
+            tick(KEY_SELECT | KEY_A);
+            tick(0);
+            run(10);
+            check(player_state() == st0 && app.debug_at == DEBUG_TOP && app.player_mode
+                  && strcmp(app.toast, txt(S_DEBUG_SAVED)) == 0, "SELECT + A: saved, nothing else happens");
+            shot("13z_debug_saved");
+            DIR *d = opendir(dir);
+            struct dirent *e;
+            while (d && (e = readdir(d)) != NULL)
+                if (strstr(e->d_name, ".txt"))
+                    snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+            if (d)
+                closedir(d);
+            FILE *f = path[0] ? fopen(path, "r") : NULL;
+            char line[600];
+            bool now = false, frames = false, header = false, fields_ok = true;
+            int rows = 0;
+            while (f && fgets(line, sizeof(line), f))
+            {
+                now |= strncmp(line, "== now", 6) == 0;
+                frames |= strncmp(line, "== the frames", 13) == 0;
+                if (header)
+                {
+                    int commas = 0;
+                    for (char *c = line; *c; c++)
+                        commas += *c == ',';
+                    fields_ok &= commas == 18;
+                    rows++;
+                }
+                header |= strncmp(line, "frame,time,", 11) == 0;
+            }
+            if (f)
+                fclose(f);
+            uint32_t want = logged - 1 < PERF_LOG ? logged - 1 : PERF_LOG;
+            printf("debug file: %s, %d frames (%lu)\n", path, rows, (unsigned long)want);
+            check(now && frames && header && fields_ok && rows == (int)want,
+                  "the file: what's going on, then the last frames one by one");
+        }
         press(KEY_SELECT);
         run(SLIDE_TICKS + 4);
         check(!app.player_mode && app.debug_at == DEBUG_TOP, "a short press: to the list, the debug screen stays");

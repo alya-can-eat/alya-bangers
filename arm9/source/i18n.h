@@ -74,6 +74,8 @@ typedef enum {
     S_SLEEP, S_SLEEP_SONG, S_MINUTES, S_SLEEP_IN, S_SLEEP_AFTER, S_SLEEP_OFF,
     // Settings › Misc: the debug screen, the toast when it's turned on
     S_DEBUG_SCREEN, S_DEBUG_HINT,
+    // SELECT + A: the measurements saved to a file, or not
+    S_DEBUG_SAVED, S_DEBUG_NOT_SAVED,
     // Settings › Misc › Launcher: the row with the .nds
     S_LAUNCHER_NDS,
     S_COUNT

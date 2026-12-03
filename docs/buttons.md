@@ -14,6 +14,7 @@ Everything works by touch. The buttons do the same:
 | Y | row menu | queue |
 | SELECT | player | back to browsing |
 | SELECT held | the debug screen, if on in Settings › Misc: on the top screen, on the bottom one, away (a short press then acts when let go) | same |
+| SELECT + A | the debug screen on in Settings › Misc: its measurements saved to a file (`/_nds/alya-bangers/debug/`) | same |
 | START | play / pause | play / pause |
 | L / R | previous / next song (L restarts the song after 3 s; nothing before the first or after the last song, unless repeating) | same |
 

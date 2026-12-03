@@ -11,6 +11,10 @@
 #endif
 
 Perf perf;
+PerfLog perf_log[PERF_LOG];
+uint32_t perf_logged;
+static PerfLog cur;                 // the frame going on
+static uint32_t cur_sd_bytes;
 
 // this second so far
 static struct {
@@ -50,9 +54,42 @@ uint32_t perf_spent(void)
     return frame_part[PERF_COPY];
 }
 
+void perf_draw(int screen, int parts, uint8_t why)
+{
+    cur.draw[screen & 1] = parts <= 0 ? 255 : (parts > 254 ? 254 : (uint8_t)parts);
+    cur.why[screen & 1] = parts <= 0 ? why : 0;
+}
+
+void perf_copied(uint32_t pixels)
+{
+    cur.copied += pixels;
+}
+
+void perf_keys(uint16_t keys)
+{
+    cur.keys |= keys;
+}
+
+void perf_view(uint16_t view)
+{
+    cur.view = view;
+}
+
+void perf_event(uint8_t ev)
+{
+    cur.events |= ev;
+}
+
+void perf_eq_frames(int n)
+{
+    uint32_t f = cur.eq_frames + (uint32_t)n;
+    cur.eq_frames = f > 65535 ? 65535 : (uint16_t)f;
+}
+
 void perf_read(uint32_t asked, uint32_t got, uint32_t ticks, bool seeked)
 {
     frame_part[PERF_SD] += ticks;
+    cur_sd_bytes += got;
     sec.sd_bytes += got;
     sec.sd_ticks += ticks;
     sec.sd_reads++;
@@ -66,6 +103,7 @@ void perf_read(uint32_t asked, uint32_t got, uint32_t ticks, bool seeked)
 
 void perf_block(uint32_t ticks)
 {
+    cur.events |= PERF_EV_BLOCK;
     perf.block_last = ticks;
     if (ticks > perf.block_max)
         perf.block_max = ticks;
@@ -73,6 +111,7 @@ void perf_block(uint32_t ticks)
 
 void perf_open(uint32_t ticks)
 {
+    cur.events |= PERF_EV_OPEN;
     perf.open_last = ticks;
     if (ticks > perf.open_max)
         perf.open_max = ticks;
@@ -80,6 +119,7 @@ void perf_open(uint32_t ticks)
 
 void perf_save(uint32_t ticks)
 {
+    cur.events |= PERF_EV_SAVE;
     perf.save_last = ticks;
     if (ticks > perf.save_max)
         perf.save_max = ticks;
@@ -107,7 +147,18 @@ void perf_frame(uint32_t vblank, uint32_t work, int ring_ready)
     {
         h[i] = tenths(frame_part[i]);
         sec.part[i] += frame_part[i];
+        uint32_t u = frame_part[i] / (PERF_HZ / 100000);      // 10 us
+        cur.part[i] = u > 65535 ? 65535 : (uint16_t)u;
     }
+    cur.vblank = vblank;
+    cur.vblanks = vblanks > 255 ? 255 : (uint8_t)vblanks;
+    cur.ring = (int8_t)(ring_ready < -1 ? -1 : (ring_ready > 127 ? 127 : ring_ready));
+    uint32_t kib = (cur_sd_bytes + 1023) / 1024;
+    cur.sd_kib = kib > 65535 ? 65535 : (uint16_t)kib;
+    perf_log[perf_logged % PERF_LOG] = cur;
+    perf_logged++;
+    memset(&cur, 0, sizeof(cur));
+    cur_sd_bytes = 0;
     perf.hist_missed[perf.hist_head] = vblanks > 1;
     perf.hist_head = (perf.hist_head + 1) % PERF_HIST;
     perf.frames_total++;

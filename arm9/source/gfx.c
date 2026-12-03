@@ -53,22 +53,30 @@ static void copy_area(Canvas *c, uint16_t *to, int x0, int y0, int x1, int y1)
     }
 }
 
-void gfx_present(void)
+uint32_t gfx_present(void)
 {
+    uint32_t pixels = 0;
     for (int i = 0; i < 2; i++)
     {
         Canvas *c = &canvases[i];
         if (!c->dirty)
             continue;
         if (!c->rows_only)
+        {
             copy_area(c, vram[i], 0, 0, SCREEN_W, SCREEN_H);
+            pixels += SCREEN_W * SCREEN_H;
+        }
         else
             for (int k = 0; k < c->n_areas; k++)
+            {
                 copy_area(c, vram[i], c->areas[k].x0, c->areas[k].y0, c->areas[k].x1, c->areas[k].y1);
+                pixels += (uint32_t)((c->areas[k].x1 - c->areas[k].x0) * (c->areas[k].y1 - c->areas[k].y0));
+            }
         c->dirty = false;
         c->rows_only = false;
         c->n_areas = 0;
     }
+    return pixels;
 }
 
 static int area_of(int x0, int y0, int x1, int y1)
