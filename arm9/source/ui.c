@@ -1024,15 +1024,60 @@ static void record_part(void)
     rec_part = (UiRect){ (int16_t)x0, (int16_t)(rec_cy - VR), (int16_t)x1, (int16_t)(rec_cy + VR + 1) };
 }
 
+// The visualizer's bars, left of the record. They are measured every other
+// 1/30 s (15 times a second is enough for bars), falling when quiet.
+#define VIZ_X1 24
+#define VIZ_Y  28
+static bool viz_falling;
+static uint32_t viz_frame;
+static uint32_t viz_drawn = UINT32_MAX;     // the measuring the bars on screen show
+// Their part in the settled player (only they move there): drawn its own way.
+static UiRect viz_part;
+
+static bool draw_background(int p2);
+
+static void viz_tick(bool playing, int p2)
+{
+    if ((SA_PLAYER(app.sa_kind) || p2 > 0) && app.frame / 2 != viz_frame / 2)
+    {
+        int steps = app.frame - viz_frame > 30 ? 30 : (int)(app.frame - viz_frame);
+        viz_falling = viz_update(playing, steps);
+        viz_frame = app.frame;
+    }
+}
+
 static void draw_viz(int p2)
 {
     for (int i = 0; i < VIZ_BANDS; i++)
     {
         int v = viz_level(i);
-        int len = 24 * v / 256 * p2 / 256;
-        int y = 28 + i * 6;
+        int len = VIZ_X1 * v / 256 * p2 / 256;
+        int y = VIZ_Y + i * 6;
         gfx_fill(T, 0, y, len, 4, gfx_mix(C_ACC, C_BG, 115 + 102 * v / 256));
     }
+    // all of them drawn (not just some, cut to a part): they show this measuring
+    bool all = T->cx0 <= 0 && T->cx1 >= VIZ_X1 && T->cy0 <= VIZ_Y && T->cy1 >= VIZ_Y + VIZ_BANDS * 6;
+    viz_drawn = p2 >= 256 && all ? viz_frame : UINT32_MAX;
+}
+
+// Only the bars moved in their part: the background under them and them,
+// only when they were measured again (nothing else is drawn there).
+static void viz_in_place(void)
+{
+    bool playing = player_state() == PLAYER_PLAYING;
+    viz_tick(playing, 256);
+    if (viz_drawn != viz_frame)
+    {
+        gfx_unclip(T);
+        draw_background(256);
+        draw_viz(256);
+    }
+    if (playing || viz_falling)
+    {
+        moving_put(SCREEN_TOP, viz_part.x0, viz_part.y0, viz_part.x1, viz_part.y1, true);
+    }
+    else
+        viz_part = (UiRect){ 0, 0, 0, 0 };
 }
 
 static bool top_next_column(int x, uint32_t t)
@@ -1537,8 +1582,18 @@ static bool draw_top(void)
             record_part();
         return false;
     }
+    if (T->limited && viz_part.x1 > viz_part.x0 && T->lx0 == viz_part.x0 && T->ly0 == viz_part.y0
+        && T->lx1 == viz_part.x1 && T->ly1 == viz_part.y1)
+    {
+        viz_in_place();
+        return false;
+    }
     if (!T->limited)
-        rec_part = (UiRect){ 0, 0, 0, 0 };     // drawn whole: it says again if the record turns
+    {
+        // drawn whole: they say again if the record turns, the bars move
+        rec_part = (UiRect){ 0, 0, 0, 0 };
+        viz_part = (UiRect){ 0, 0, 0, 0 };
+    }
     gfx_unclip(T);
     int sy;
     bool sheet = sheet_on_top(&sy);
@@ -1572,15 +1627,7 @@ static bool ui_draw_top_screen(void)
     int cover_x = 8 + 56 * p1 / 256;
     int text_alpha = 256;
 
-    // the visualizer measures every other 1/30 s (15 times a second is enough for bars)
-    static bool falling;
-    static uint32_t viz_frame;
-    if ((SA_PLAYER(app.sa_kind) || p2 > 0) && app.frame / 2 != viz_frame / 2)
-    {
-        int steps = app.frame - viz_frame > 30 ? 30 : (int)(app.frame - viz_frame);
-        falling = viz_update(playing, steps);
-        viz_frame = app.frame;
-    }
+    viz_tick(playing, p2);
     if (SA_PLAYER(app.sa_kind) && p2 >= 256)
     {
         draw_viz(256);
@@ -1595,13 +1642,20 @@ static bool ui_draw_top_screen(void)
         int travel = 40 * (256 - p2) / 256;
         int vcx = cover_x + 24 + travel;
         draw_vinyl(vcx, 88, cover_x, app.vinyl_rot / 3 + travel * 955 / 1000);
-        if (p2 < 256 && (playing || app.vinyl_speed > 0 || falling))
+        if (p2 < 256 && (playing || app.vinyl_speed > 0 || viz_falling))
             anim = true;
         else if (p2 >= 256)
         {
-            // only they move: the bars their part; the record turning, its marks in place
-            if (playing || falling)
-                moving_add(SCREEN_TOP, 0, 28, 24, 28 + VIZ_BANDS * 6);
+            // only they move: the bars their part, in place; the record turning, its marks in place
+            if (playing || viz_falling)
+            {
+                if (!T->limited)
+                    viz_part = (UiRect){ 0, VIZ_Y, VIZ_X1, VIZ_Y + VIZ_BANDS * 6 };
+                if (viz_part.x1 > viz_part.x0)
+                    moving_put(SCREEN_TOP, viz_part.x0, viz_part.y0, viz_part.x1, viz_part.y1, true);
+                else
+                    moving_add(SCREEN_TOP, 0, VIZ_Y, VIZ_X1, VIZ_Y + VIZ_BANDS * 6);
+            }
             rec_cx = vcx;
             rec_cy = 88;
             rec_clip_x1 = cover_x;

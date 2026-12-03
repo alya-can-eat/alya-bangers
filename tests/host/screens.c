@@ -4248,6 +4248,10 @@ int main(int argc, char **argv)
             }
             printf("top while playing: %d in parts, %d whole\n", parts_seen, wholes);
             check(parts_seen > 10 && wholes <= 6, "the player's top screen while playing: in parts");
+            // the bars in place, like the record: parts of their own, as drawn whole
+            check(partial_like_whole(SCREEN_TOP), "playing: the record and the bars in their parts, as drawn whole");
+            printf("top while playing: %d parts drawn their own way\n", ui_moving_own(SCREEN_TOP));
+            check(ui_moving_own(SCREEN_TOP) >= 2, "(both drawn their own way)");
         }
         toggle_pause();
         run(90);                    // the bars have fallen
