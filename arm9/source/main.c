@@ -3593,7 +3593,7 @@ static bool draw_screen(Screen s, int n, const UiRect *part)
     if (n == 0)
         return s == SCREEN_TOP ? ui_draw_top() : ui_draw_bottom();
     for (int i = 0; i < n; i++)
-        gfx_rows(c, part[i].y0, part[i].y1);
+        gfx_area(c, part[i].x0, part[i].y0, part[i].x1, part[i].y1);
     bool anim = false;
     for (int i = 0; i < n; i++)
     {
@@ -4703,7 +4703,7 @@ static void app_tick_all(void)
         uint32_t t0 = perf_ticks();
         bool part = !dirty_bottom && !anim_bottom && app.debug_at != DEBUG_BOTTOM;
         if (part && moved_y1 > moved_y0)
-            gfx_rows(gfx_canvas(SCREEN_BOTTOM), moved_y0, moved_y1);    // rows moved (list_scrolled)
+            gfx_area(gfx_canvas(SCREEN_BOTTOM), 0, moved_y0, SCROLL_X, moved_y1);   // rows moved (list_scrolled)
         moved_y0 = moved_y1 = 0;
         scroll_drawn = app.scroll;
         hl_drawn = app.sel_vis;

@@ -4236,18 +4236,31 @@ int main(int argc, char **argv)
             // playing: the top screen is drawn again in parts only (the record,
             // the bars; a full one each second for the clock and the time)
             Canvas *t = gfx_canvas(SCREEN_TOP);
-            int parts_seen = 0, wholes = 0;
+            int parts_seen = 0, wholes = 0, unlike = 0;
+            long copied = 0, rows_px = 0;
             for (int i = 0; i < 40; i++)
             {
                 gfx_present();
+                unlike += memcmp(bgGetGfxPtr(0), t->px, SCREEN_W * SCREEN_H * 2) != 0;
                 tick(0);
                 if (t->dirty && t->rows_only)
+                {
                     parts_seen++;
+                    for (int k = 0; k < t->n_areas; k++)
+                        copied += (t->areas[k].x1 - t->areas[k].x0) * (t->areas[k].y1 - t->areas[k].y0);
+                    rows_px += (t->ry1 - t->ry0) * SCREEN_W;
+                }
                 else if (t->dirty)
                     wholes++;
             }
-            printf("top while playing: %d in parts, %d whole\n", parts_seen, wholes);
+            gfx_present();
+            unlike += memcmp(bgGetGfxPtr(0), t->px, SCREEN_W * SCREEN_H * 2) != 0;
+            printf("top while playing: %d in parts, %d whole; copied %ld pixels of their %ld rows' %ld\n", parts_seen,
+                   wholes, copied / (parts_seen ? parts_seen : 1), rows_px / (parts_seen ? parts_seen : 1),
+                   rows_px / (parts_seen ? parts_seen : 1));
             check(parts_seen > 10 && wholes <= 6, "the player's top screen while playing: in parts");
+            check(unlike == 0, "the screen always as drawn (only what changed copied)");
+            check(copied * 2 < rows_px, "copied: under half of the rows the parts are in");
             // the bars in place, like the record: parts of their own, as drawn whole
             check(partial_like_whole(SCREEN_TOP), "playing: the record and the bars in their parts, as drawn whole");
             printf("top while playing: %d parts drawn their own way\n", ui_moving_own(SCREEN_TOP));

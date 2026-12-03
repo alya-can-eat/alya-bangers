@@ -33,6 +33,26 @@ Canvas *gfx_canvas(Screen s)
     return &canvases[s];
 }
 
+// Rows y0..y1 - 1, x0..x1 - 1 to the screen. A bitmap row is 256 pixels
+// both in RAM and in VRAM: whole rows are one contiguous copy; a narrow area
+// (the record, the bars: a few dozen pixels wide) a short copy per row, much
+// less to move than its whole rows.
+static void copy_area(Canvas *c, uint16_t *to, int x0, int y0, int x1, int y1)
+{
+    if (x1 - x0 >= SCREEN_W * 3 / 4)
+    {
+        DC_FlushRange(c->px + y0 * SCREEN_W, (y1 - y0) * SCREEN_W * 2);
+        dmaCopy(c->px + y0 * SCREEN_W, to + y0 * SCREEN_W, (y1 - y0) * SCREEN_W * 2);
+        return;
+    }
+    for (int y = y0; y < y1; y++)
+    {
+        const uint16_t *from = c->px + y * SCREEN_W + x0;
+        DC_FlushRange(from, (x1 - x0) * 2);
+        dmaCopy(from, to + y * SCREEN_W + x0, (x1 - x0) * 2);
+    }
+}
+
 void gfx_present(void)
 {
     for (int i = 0; i < 2; i++)
@@ -40,39 +60,76 @@ void gfx_present(void)
         Canvas *c = &canvases[i];
         if (!c->dirty)
             continue;
-        // A bitmap row is 256 pixels both in RAM and in VRAM, so rows are one
-        // contiguous copy.
-        int y0 = c->rows_only ? c->ry0 : 0, y1 = c->rows_only ? c->ry1 : SCREEN_H;
-        if (y1 > y0)
-        {
-            DC_FlushRange(c->px + y0 * SCREEN_W, (y1 - y0) * SCREEN_W * 2);
-            dmaCopy(c->px + y0 * SCREEN_W, vram[i] + y0 * SCREEN_W, (y1 - y0) * SCREEN_W * 2);
-        }
+        if (!c->rows_only)
+            copy_area(c, vram[i], 0, 0, SCREEN_W, SCREEN_H);
+        else
+            for (int k = 0; k < c->n_areas; k++)
+                copy_area(c, vram[i], c->areas[k].x0, c->areas[k].y0, c->areas[k].x1, c->areas[k].y1);
         c->dirty = false;
         c->rows_only = false;
+        c->n_areas = 0;
     }
 }
 
-void gfx_rows(Canvas *c, int y0, int y1)
+static int area_of(int x0, int y0, int x1, int y1)
 {
+    return (x1 - x0) * (y1 - y0);
+}
+
+void gfx_area(Canvas *c, int x0, int y0, int x1, int y1)
+{
+    // even x: copied two pixels (a word) at a time
+    x0 = x0 < 0 ? 0 : x0 & ~1;
+    x1 = x1 > SCREEN_W ? SCREEN_W : (x1 + 1) & ~1;
     y0 = y0 < 0 ? 0 : y0;
     y1 = y1 > SCREEN_H ? SCREEN_H : y1;
-    if (y1 <= y0)
+    if (x1 <= x0 || y1 <= y0)
         return;
     if (!c->rows_only)
     {
         if (c->dirty)
             return;             // already all of it
         c->rows_only = true;
+        c->n_areas = 0;
         c->ry0 = y0;
         c->ry1 = y1;
     }
-    else
-    {
-        c->ry0 = y0 < c->ry0 ? y0 : c->ry0;
-        c->ry1 = y1 > c->ry1 ? y1 : c->ry1;
-    }
+    c->ry0 = y0 < c->ry0 ? y0 : c->ry0;
+    c->ry1 = y1 > c->ry1 ? y1 : c->ry1;
     c->dirty = true;
+    // joined with one where that copies nothing more (in it, or a neighbour
+    // as wide or as high); when there's no room left, with the one that adds least
+    int best = -1, best_more = 0;
+    for (int k = 0; k < c->n_areas; k++)
+    {
+        int ux0 = x0 < c->areas[k].x0 ? x0 : c->areas[k].x0, uy0 = y0 < c->areas[k].y0 ? y0 : c->areas[k].y0;
+        int ux1 = x1 > c->areas[k].x1 ? x1 : c->areas[k].x1, uy1 = y1 > c->areas[k].y1 ? y1 : c->areas[k].y1;
+        int more = area_of(ux0, uy0, ux1, uy1) - area_of(c->areas[k].x0, c->areas[k].y0, c->areas[k].x1, c->areas[k].y1)
+                   - area_of(x0, y0, x1, y1);
+        if (best < 0 || more < best_more)
+        {
+            best = k;
+            best_more = more;
+        }
+    }
+    if (best >= 0 && (best_more <= 0 || c->n_areas == GFX_AREAS))
+    {
+        if (x0 < c->areas[best].x0) c->areas[best].x0 = (int16_t)x0;
+        if (y0 < c->areas[best].y0) c->areas[best].y0 = (int16_t)y0;
+        if (x1 > c->areas[best].x1) c->areas[best].x1 = (int16_t)x1;
+        if (y1 > c->areas[best].y1) c->areas[best].y1 = (int16_t)y1;
+        return;
+    }
+    c->areas[c->n_areas].x0 = (int16_t)x0;
+    c->areas[c->n_areas].y0 = (int16_t)y0;
+    c->areas[c->n_areas].x1 = (int16_t)x1;
+    c->areas[c->n_areas].y1 = (int16_t)y1;
+    c->n_areas++;
+}
+
+void gfx_rows(Canvas *c, int y0, int y1)
+{
+    gfx_area(c, 0, y0, SCREEN_W, y1);
 }
 
 void gfx_clip(Canvas *c, int x0, int y0, int x1, int y1)
@@ -130,6 +187,32 @@ void gfx_shift(Canvas *c, int x0, int y0, int x1, int y1, int dy)
             memcpy(c->px + y * SCREEN_W + x0, c->px + (y - dy) * SCREEN_W + x0, n);
 }
 
+// x0..x1 - 1 of a row: words, eight at a time where it can.
+static HOT void fill_row(uint16_t *p, uint16_t *end, uint16_t color)
+{
+    if (((uintptr_t)p & 2) && p < end)
+        *p++ = color;
+    uint32_t two = color | ((uint32_t)color << 16);
+    uint32_t *w = (uint32_t *)(void *)p, *wend = (uint32_t *)(void *)(end - ((end - p) & 1));
+    while (w + 8 <= wend)
+    {
+        w[0] = two;
+        w[1] = two;
+        w[2] = two;
+        w[3] = two;
+        w[4] = two;
+        w[5] = two;
+        w[6] = two;
+        w[7] = two;
+        w += 8;
+    }
+    while (w < wend)
+        *w++ = two;
+    p = (uint16_t *)(void *)w;
+    if (p < end)
+        *p = color;
+}
+
 static inline void span(Canvas *c, int y, int x0, int x1, uint16_t color)
 {
     if (y < c->cy0 || y >= c->cy1)
@@ -138,24 +221,16 @@ static inline void span(Canvas *c, int y, int x0, int x1, uint16_t color)
     if (x1 > c->cx1) x1 = c->cx1;
     if (x0 >= x1)
         return;
-    uint16_t *p = c->px + y * SCREEN_W + x0;
-    uint16_t *end = c->px + y * SCREEN_W + x1;
-    if (((uintptr_t)p & 2) && p < end)
-        *p++ = color;
-    uint32_t two = color | ((uint32_t)color << 16);
-    while (p + 2 <= end)
-    {
-        *(uint32_t *)(void *)p = two;
-        p += 2;
-    }
-    if (p < end)
-        *p = color;
+    fill_row(c->px + y * SCREEN_W + x0, c->px + y * SCREEN_W + x1, color);
 }
 
 void gfx_fill(Canvas *c, int x, int y, int w, int h, uint16_t color)
 {
-    for (int j = 0; j < h; j++)
-        span(c, y + j, x, x + w, color);
+    // cut to the clip once, then row after row
+    int x0 = x < c->cx0 ? c->cx0 : x, x1 = x + w > c->cx1 ? c->cx1 : x + w;
+    int y0 = y < c->cy0 ? c->cy0 : y, y1 = y + h > c->cy1 ? c->cy1 : y + h;
+    for (int j = y0; j < y1 && x0 < x1; j++)
+        fill_row(c->px + j * SCREEN_W + x0, c->px + j * SCREEN_W + x1, color);
     c->dirty = true;
 }
 

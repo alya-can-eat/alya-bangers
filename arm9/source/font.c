@@ -39,6 +39,17 @@ static uint32_t glyph_count;
 static const uint8_t *bitmaps;
 static uint32_t bitmap_size;
 
+// The first characters (Latin, most of what's on screen), found once: no
+// search through the font's table at every one drawn or measured.
+#define NEAR_CP 0x300
+typedef struct {
+    const uint8_t *bitmap;
+    uint8_t width;
+    int8_t xoff;
+    bool combining, known;
+} NearGlyph;
+static NearGlyph near_glyphs[2][NEAR_CP];
+
 static uint32_t rd32(const uint8_t *p)
 {
     return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -79,6 +90,7 @@ bool font_load(const char *path)
 
     free(font_data);
     font_data = data;
+    memset(near_glyphs, 0, sizeof(near_glyphs));     // found in the old one
     table = (const FontEntry *)(data + toff);
     glyph_count = count;
     bitmaps = data + boff;
@@ -139,7 +151,7 @@ static bool lookup_builtin(uint32_t cp, Glyph *g)
     return true;
 }
 
-static Glyph get_glyph(uint32_t cp, bool japanese)
+static Glyph find_glyph(uint32_t cp, bool japanese)
 {
     Glyph g;
     if (font_data != NULL && lookup_file(cp, japanese, &g))
@@ -150,6 +162,20 @@ static Glyph get_glyph(uint32_t cp, bool japanese)
         return g;
     lookup_builtin(0xFFFD, &g); // always present
     return g;
+}
+
+// (the first characters: found once, NearGlyph)
+static Glyph get_glyph(uint32_t cp, bool japanese)
+{
+    if (cp >= NEAR_CP)
+        return find_glyph(cp, japanese);
+    NearGlyph *n = &near_glyphs[japanese][cp];
+    if (!n->known)
+    {
+        Glyph g = find_glyph(cp, japanese);
+        *n = (NearGlyph){ g.bitmap, (uint8_t)g.width, (int8_t)g.xoff, g.combining, true };
+    }
+    return (Glyph){ n->bitmap, n->width, n->xoff, n->combining };
 }
 
 bool font_has_kana(const char *s)
@@ -204,6 +230,31 @@ static HOT void draw_glyph(Canvas *cv, int x, int y, int clip_x0, int clip_x1, c
     if (x >= clip_x1 || x + g->width * scale <= clip_x0 || y >= cv->cy1 || y + FONT_HEIGHT * scale <= cv->cy0)
         return;
     int bytes = g->width / 8;
+    if (scale == 1 && text_alpha >= 256)
+    {
+        // the usual: only the rows and columns that show, each set pixel found at once
+        int c0 = clip_x0 - x, c1 = clip_x1 - x;
+        c0 = c0 < 0 ? 0 : c0;
+        c1 = c1 > g->width ? g->width : c1;
+        uint32_t show = (0xFFFFu >> c0) & ~(0xFFFFu >> c1);
+        int r0 = cv->cy0 - y, r1 = cv->cy1 - y;
+        r0 = r0 < 0 ? 0 : r0;
+        r1 = r1 > FONT_HEIGHT ? FONT_HEIGHT : r1;
+        for (int row = r0; row < r1; row++)
+        {
+            uint32_t bits = bytes == 1 ? (uint32_t)g->bitmap[row] << 8
+                                       : (uint32_t)g->bitmap[2 * row] << 8 | g->bitmap[2 * row + 1];
+            bits &= show;
+            uint16_t *line = cv->px + (y + row) * SCREEN_W + x;
+            while (bits)
+            {
+                int col = __builtin_clz(bits) - 16;
+                line[col] = color;
+                bits &= ~(0x8000u >> col);
+            }
+        }
+        return;
+    }
     for (int row = 0; row < FONT_HEIGHT; row++)
     {
         uint16_t bits = bytes == 1 ? (uint16_t)(g->bitmap[row] << 8)

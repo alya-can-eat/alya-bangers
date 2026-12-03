@@ -26,6 +26,8 @@
 
 typedef enum { SCREEN_TOP = 0, SCREEN_BOTTOM = 1 } Screen;
 
+#define GFX_AREAS 8
+
 typedef struct {
     uint16_t *px;   // SCREEN_W * SCREEN_H pixels
     bool dirty;
@@ -33,16 +35,23 @@ typedef struct {
     // Drawing only inside lx0..lx1 - 1, ly0..ly1 - 1 (gfx_limit): every clip stays in it.
     bool limited;
     int lx0, ly0, lx1, ly1;
-    // Only rows ry0..ry1 - 1 changed (gfx_rows): gfx_present copies just these.
+    // Only some areas changed (gfx_area, gfx_rows): gfx_present copies just
+    // these; ry0..ry1 - 1 are the rows they're in.
     bool rows_only;
     int ry0, ry1;
+    int n_areas;
+    struct { int16_t x0, y0, x1, y1; } areas[GFX_AREAS];
 } Canvas;
 
 void gfx_init(void);
 Canvas *gfx_canvas(Screen s);
 // Copies what changed to the screens (all of a canvas, or its rows from gfx_rows).
 void gfx_present(void);
-// Only rows y0..y1 - 1 changed since the last gfx_present (more calls: all of them).
+// Only x0..x1 - 1, y0..y1 - 1 changed since the last gfx_present (more
+// calls: all of them). Call before drawing there: drawing on a canvas that
+// isn't marked so is copied whole.
+void gfx_area(Canvas *c, int x0, int y0, int x1, int y1);
+// Only rows y0..y1 - 1 changed (all of their width).
 void gfx_rows(Canvas *c, int y0, int y1);
 
 // Moves the pixels in x0..x1 - 1, y0..y1 - 1 dy rows down (up if negative):
