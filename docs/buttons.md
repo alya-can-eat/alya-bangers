@@ -19,6 +19,7 @@ Everything works by touch. The buttons do the same:
 | L / R | previous / next song (L restarts the song after 3 s; nothing before the first or after the last song, unless repeating) | same |
 
 - In menus: Up/Down, A chooses, B closes.
+- Up/Down stop at the first and the last row everywhere (lists, the queue, menus, settings pages, the file picker, filters), they don't go round.
 - After scrolling by touch (a scroll bar, a menu's options dragged), Up/Down go on from what's shown: if the highlighted row is out of sight, the first press highlights the row in sight nearest to it, and the view stays. In the queue, with nothing highlighted yet, that's the song playing, or the row in sight nearest to it.
 - In the equalizer: X switches between the profiles (Up/Down) and the sliders (Left/Right: which one, Up/Down: 1 dB). A saves, Y deletes, B closes.
 - On the high cut's slider (Settings › Sound): Left/Right move it, B goes back.

@@ -828,9 +828,9 @@ int main(int argc, char **argv)
     press(KEY_DOWN);
     check(lang_order(app.menu_sel) == LANG_FR_CH, "Down: Français (Suisse)");
     press(KEY_DOWN);
-    check(app.menu_sel == 0 && i18n_lang == LANG_EN, "Down from the last: back to the top");
+    check(lang_order(app.menu_sel) == LANG_FR_CH && app.menu_sel == LANG_COUNT - 1, "Down from the last: it stays");
     press(KEY_UP);
-    check(lang_order(app.menu_sel) == LANG_FR_CH, "Up from the top: the last");
+    check(lang_order(app.menu_sel) == LANG_FR_FR, "Up: the one before");
     press(KEY_B);
     check(app.overlay == OV_LANG, "B doesn't skip it");
     tap(100, SET_Y + lang_index(LANG_EN) * LANG_ROW_H + 10);
@@ -1370,7 +1370,10 @@ int main(int argc, char **argv)
     press(KEY_A);
     check(!app.presets_open && !app.pride_open, "A on a colour: nothing opens");
     press(KEY_UP);
-    check(app.theme_sel == THEME_SEL_PRESETS, "Up from the accent: round to Presets");
+    check(app.theme_sel == 0, "Up from the accent: it stays (the first)");
+    for (int i = 0; i < THEME_SEL_PRESETS; i++)
+        press(KEY_DOWN);
+    check(app.theme_sel == THEME_SEL_PRESETS, "Down past the colours and Pride: Presets");
     run(4);
     shot("13j_presets_dpad");
     press(KEY_A);
@@ -1382,7 +1385,10 @@ int main(int argc, char **argv)
           && C_ACC == theme_default.acc, "Up, A: Ultraviolet, the default theme");
     run(OV_TICKS + 2);
     press(KEY_DOWN);
-    check(app.theme_sel == 0, "Down from Presets: round to the accent");
+    check(app.theme_sel == THEME_SEL_PRESETS, "Down from Presets: it stays (the last)");
+    for (int i = 0; i < THEME_SEL_PRESETS; i++)
+        press(KEY_UP);
+    check(app.theme_sel == 0, "Up all the way: the accent");
     press(KEY_DOWN);
     check(app.theme_sel == 1, "Down: the next colour");
     int h0 = app.theme_hsv.h;
@@ -1458,7 +1464,7 @@ int main(int argc, char **argv)
     press(KEY_DOWN);
     check(app.theme_sel == THEME_SEL_PRESETS, "Down on Pride: Presets");
     press(KEY_DOWN);
-    check(app.theme_sel == 0, "Down on Presets: round to the accent");
+    check(app.theme_sel == THEME_SEL_PRESETS, "Down on Presets: it stays");
     {
         Settings ps;
         Theme pt;
@@ -3746,6 +3752,18 @@ int main(int argc, char **argv)
               && ui_set_item(PAGE_TOP, 7)->id == PAGE_MISC && ui_set_item(PAGE_TOP, 7)->icon == ICON_MISC,
               "Misc under About: 8 rows");
         check(app.set_scroll[0] == 0 && ui_set_max_scroll(PAGE_TOP) == SET_H, "one row more than fits: it scrolls by 24 px");
+        {
+            // the D-pad held stops at the last row and the first (it went round)
+            for (int i = 0; i < 10; i++)
+                press(KEY_DOWN);
+            check(app.menu_sel == 7 && app.set_scroll[0] == SET_H, "Down past the last row: it stays there");
+            for (int i = 0; i < 10; i++)
+                press(KEY_UP);
+            check(app.menu_sel == 0 && app.set_scroll[0] == 0, "Up past the first: it stays there");
+            app.menu_sel = -1;          // (as before, for what follows)
+            redraw = true;
+            run(4);
+        }
         hold(100, 150, 2);
         drag_to(100, 110, 5);
         release();

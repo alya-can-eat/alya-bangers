@@ -2084,6 +2084,18 @@ static bool sel_into_sight(int *sel, int top, int bot, uint32_t rep)
     return true;
 }
 
+// Up / Down one row of n, stopping at the first and the last like the
+// lists (they went round: held, the highlight never stopped); from none:
+// Down the first, Up the last.
+static int sel_step(int sel, int n, uint32_t rep)
+{
+    if (rep & KEY_UP)
+        return sel < 0 ? n - 1 : (sel > 0 ? sel - 1 : 0);
+    if (rep & KEY_DOWN)
+        return sel < 0 ? 0 : (sel + 1 < n ? sel + 1 : n - 1);
+    return sel;
+}
+
 // The rows of the settings page (or the picker) wholly in sight: top..bot.
 static void set_rows_in_sight(int *top, int *bot)
 {
@@ -2275,10 +2287,8 @@ static void pick_keys(uint32_t rep, uint32_t down)
         set_rows_in_sight(&top, &bot);
         if (sel_into_sight(&app.menu_sel, top, bot, rep))
             ;
-        else if (rep & KEY_UP)
-            app.menu_sel = app.menu_sel <= 0 ? n - 1 : app.menu_sel - 1;
-        else if (rep & KEY_DOWN)
-            app.menu_sel = app.menu_sel + 1 >= n ? 0 : app.menu_sel + 1;
+        else
+            app.menu_sel = sel_step(app.menu_sel, n, rep);
         if (down & KEY_A) pick_choose(app.menu_sel);
     }
     if (app.menu_sel != was)
@@ -2579,7 +2589,7 @@ static void dd_choose(DdKind k, int i)
     redraw = true;
 }
 
-// Up / Down (round), A, B; the highlighted one is kept in sight.
+// Up / Down, A, B; the highlighted one is kept in sight.
 static void dd_keys(DdKind k, uint32_t rep, uint32_t down)
 {
     Dropdown d;
@@ -2594,10 +2604,8 @@ static void dd_keys(DdKind k, uint32_t rep, uint32_t down)
     int was = app.menu_sel;
     if (sel_into_sight(&app.menu_sel, top, bot, rep))
         ;
-    else if (rep & KEY_UP)
-        app.menu_sel = app.menu_sel <= 0 ? d.n - 1 : app.menu_sel - 1;
-    else if (rep & KEY_DOWN)
-        app.menu_sel = app.menu_sel + 1 >= d.n ? 0 : app.menu_sel + 1;
+    else
+        app.menu_sel = sel_step(app.menu_sel, d.n, rep);
     // moved by the D-pad: in sight. Only then: every frame, it pulled the
     // options back to it as soon as the stylus let go of their scroll bar.
     if (d.scroll && app.menu_sel >= 0 && app.menu_sel != was)
@@ -3611,8 +3619,7 @@ static int dpad_step(uint32_t held_ticks)
 
 static void menu_keys(uint32_t rep, uint32_t down, int count, void (*choose)(int))
 {
-    if (rep & KEY_UP) app.menu_sel = app.menu_sel <= 0 ? count - 1 : app.menu_sel - 1;
-    if (rep & KEY_DOWN) app.menu_sel = app.menu_sel + 1 >= count ? 0 : app.menu_sel + 1;
+    app.menu_sel = sel_step(app.menu_sel, count, rep);
     if (down & KEY_A) choose(app.menu_sel);
     if (down & KEY_B) app.overlay = OV_NONE;
 }
@@ -3637,7 +3644,7 @@ static void settings_keys(uint32_t down, uint32_t rep)
         else if (down & (KEY_B | KEY_LEFT))
             set_back();
         else if (rep & (KEY_UP | KEY_DOWN))
-            theme_select(app.theme_sel + ((rep & KEY_DOWN) ? 1 : -1));
+            theme_select(sel_step(app.theme_sel, THEME_SEL_PRESETS + 1, rep));
     }
     else if (app.menu_sel >= 0 && app.menu_sel < ui_set_count(app.set_page)
              && ui_set_item(app.set_page, app.menu_sel)->kind == SI_SLIDER && (rep & (KEY_LEFT | KEY_RIGHT)))
@@ -3878,12 +3885,8 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
             int bot = app.fpage >= 0 && top + FMENU_ROWS < count ? top + FMENU_ROWS - 1 : count - 1;
             if (sel_into_sight(&app.menu_sel, top, bot, rep))
                 ;
-            else if (app.menu_sel < 0)
-                app.menu_sel = 0;
-            else if (rep & KEY_UP)
-                app.menu_sel = app.menu_sel <= 0 ? count - 1 : app.menu_sel - 1;
             else
-                app.menu_sel = app.menu_sel + 1 >= count ? 0 : app.menu_sel + 1;
+                app.menu_sel = sel_step(app.menu_sel, count, rep);
             filter_scroll_to_sel();
         }
         if ((down & (KEY_A | KEY_RIGHT)) && app.menu_sel >= 0)
@@ -4202,8 +4205,7 @@ static void lang_keys(uint32_t rep, uint32_t down)
         return;
     }
     // menu_sel: the row, as listed (lang_order)
-    if (rep & KEY_UP) app.menu_sel = app.menu_sel <= 0 ? LANG_COUNT - 1 : app.menu_sel - 1;
-    if (rep & KEY_DOWN) app.menu_sel = app.menu_sel + 1 >= LANG_COUNT ? 0 : app.menu_sel + 1;
+    app.menu_sel = sel_step(app.menu_sel, LANG_COUNT, rep);
     if (app.menu_sel >= 0)
         i18n_lang = (uint8_t)lang_order(app.menu_sel);     // the header and the hint follow the highlight
     if (down & KEY_A)
