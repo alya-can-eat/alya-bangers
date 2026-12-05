@@ -486,6 +486,7 @@ static int hw_unlike(void)
 // slides: it waits in the layer; at most max_unlike pixels), the bottom
 // screen drawn whole only a few times. Then as drawn whole, the layer gone.
 static bool hw_first_bare;      // (the last one) its first frame drew neither screen
+static int hw_wholes;           // (the last one) the bottom screen drawn whole in its frames
 
 static void hw_slide(const char *what, int frames, int max_wholes, int max_unlike)
 {
@@ -510,6 +511,7 @@ static void hw_slide(const char *what, int frames, int max_wholes, int max_unlik
     }
     int wholes = bottom_wholes_since(from);
     hw_first_bare = perf_log[from % PERF_LOG].draw[0] == 0 && perf_log[from % PERF_LOG].draw[1] == 0;
+    hw_wholes = wholes;
     printf("%s: %d of %d frames by the hardware, the bottom drawn whole %d times; unlike the usual drawing: "
            "at most %d pixels (frame %d), %d in all\n", what, hw, frames, wholes, worst, worst_at, unlike_sum);
     char m[200];
@@ -1594,7 +1596,7 @@ int main(int argc, char **argv)
             tap(78, 100);       // (back: the queue may be at its end)
             check(app.title_from == was_track && app.title_from != app_current_track(),
                   "another song: the old title fades out on the bottom screen");
-            int parts = 0, unlike = 0, dimmest = 999, brightest = 0;
+            int parts = 0, unlike = 0, dimmest = 999, brightest = 0, l_dimmest = 999, l_brightest = 0;
             for (int i = 0; i < 40; i++)
             {
                 tick(0);
@@ -1604,22 +1606,32 @@ int main(int argc, char **argv)
                     parts++;
                     unlike += !bottom_like_whole_keep();
                 }
-                // the length on the right (its brightest pixel) fades with it
-                int b = 0;
+                // the length on the right and how far in on the left (their
+                // brightest pixels) fade with it
+                int b = 0, lb = 0;
                 for (int y = 52; y < 68; y++)
-                    for (int x = 180; x < 240; x++)
+                    for (int x = 16; x < 240; x++)
                     {
+                        if (x >= 72 && x < 180)
+                            continue;
                         uint16_t c = gfx_canvas(SCREEN_BOTTOM)->px[y * SCREEN_W + x];
                         int v = (c & 31) + ((c >> 5) & 31) + ((c >> 10) & 31);
-                        b = v > b ? v : b;
+                        if (x >= 180)
+                            b = v > b ? v : b;
+                        else
+                            lb = v > lb ? v : lb;
                     }
                 dimmest = b < dimmest ? b : dimmest;
                 brightest = b > brightest ? b : brightest;
+                l_dimmest = lb < l_dimmest ? lb : l_dimmest;
+                l_brightest = lb > l_brightest ? lb : l_brightest;
             }
             printf("the title fading on the bottom screen: %d drawings in parts, %d unlike whole; the time on the "
-                   "right from %d to %d bright\n", parts, unlike, dimmest, brightest);
+                   "right from %d to %d bright, on the left from %d to %d\n", parts, unlike, dimmest, brightest,
+                   l_dimmest, l_brightest);
             check(parts >= TITLE_FADE && unlike == 0, "the title fades in parts, like whole");
             check(dimmest < brightest - 20, "the time on the right fades with it");
+            check(l_dimmest < l_brightest - 20, "the time on the left fades with it");
             check(app.text_t0 > app.title_t0 && app.frame - app.text_t0 < 40, "its texts scroll from the song change on");
             run(60);
         }
@@ -5398,9 +5410,29 @@ int main(int argc, char **argv)
         run(TAB_TICKS + 10);
         slide_to(true);
         hw_slide("the browser going down", SLIDE_TICKS, 3, 0);
+        {
+            // a button's light going out a moment after it was pressed (the
+            // queue's, as a key lights it): just the button drawn again
+            app.press_id = BTN_QUEUE;
+            app.press_down = false;
+            app.press_until = app.frame + 6;
+            run(4);
+            UiRect r;
+            bool box = ui_button_box(BTN_QUEUE, &r);
+            uint16_t on = gfx_canvas(SCREEN_BOTTOM)->px[(r.y0 + (r.y1 - r.y0) / 2) * SCREEN_W + r.x0 + 2];
+            uint32_t from = perf_logged;
+            run(20);
+            int wholes = bottom_wholes_since(from);
+            uint16_t off = gfx_canvas(SCREEN_BOTTOM)->px[(r.y0 + (r.y1 - r.y0) / 2) * SCREEN_W + r.x0 + 2];
+            bool like = bottom_like_whole_keep();
+            printf("a button's light going out: the bottom drawn whole %d times\n", wholes);
+            check(box && on != off && wholes == 0 && like,
+                  "a button's light going out: just the button drawn again, like whole");
+        }
         tap(236, 146);
         // (the song playing's title scrolls in the queue: it waits in the layer)
         hw_slide("the queue rising", OV_TICKS, 3, 148 * ROW_H);
+        check(hw_wholes <= 1, "the queue rising: its button's light going out meanwhile, just the button drawn");
         tap(240, 8);
         hw_slide("the queue going down", OV_TICKS, 3, 148 * ROW_H);
         tap(20, 140);

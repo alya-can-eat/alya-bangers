@@ -4899,9 +4899,19 @@ static void app_tick_all(void)
     // a button lights up and goes out again (a moment after the tap): drawn
     // again then, not all the while
     static bool was_lit;
+    static int lit_id;
     bool lit_now = app.press_id != BTN_NONE && (app.press_down || app.frame < app.press_until);
+    UiRect lit_r;
     if (lit_now != was_lit)
-        redraw_b = true;
+    {
+        // going out (often while a menu it opened slides): just the button
+        if (!lit_now && ui_button_box(lit_id, &lit_r))
+            mark_changed(SCREEN_BOTTOM, lit_r.x0, lit_r.y0, lit_r.x1, lit_r.y1);
+        else
+            redraw_b = true;
+    }
+    if (lit_now)
+        lit_id = app.press_id;
     was_lit = lit_now;
     if (app.frame / 15 != prev_frame / 15)
     {

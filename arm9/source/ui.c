@@ -2312,10 +2312,26 @@ static bool lit(int id)
     return app.press_id == id && (app.press_down || app.frame < app.press_until);
 }
 
+// Where each button's light goes, as last drawn on the bottom screen itself
+// (not into a slide drawn elsewhere first): its light going out, only that is
+// drawn again.
+static UiRect btn_box[BTN_COUNT];
+
 static void lit_box(int cx, int cy, int w, int h, int id)
 {
+    if (B == gfx_canvas(SCREEN_BOTTOM) && id > BTN_NONE && id < BTN_COUNT)
+        btn_box[id] = (UiRect){ (int16_t)(cx - w / 2), (int16_t)(cy - h / 2), (int16_t)(cx - w / 2 + w),
+                                (int16_t)(cy - h / 2 + h) };
     if (lit(id))
         gfx_round_fill(B, cx - w / 2, cy - h / 2, w, h, 6, C_LINE);
+}
+
+bool ui_button_box(int id, UiRect *r)
+{
+    if (id <= BTN_NONE || id >= BTN_COUNT || btn_box[id].x1 <= btn_box[id].x0)
+        return false;
+    *r = btn_box[id];
+    return true;
 }
 
 typedef struct { int x, y; } Pt;
@@ -3541,21 +3557,25 @@ static void player_progress(int y)
     gfx_fill(B, 16, y, kx - 16, 4, C_ACC);
     if (player_path() != NULL)
         gfx_disc(B, kx, y + 2, 5 + 2 * app.knob_t / KNOB_TICKS, C_TEXT);   // grows while dragged
-    char s[16];
-    mmss(s, sizeof(s), pos);
-    text(B, 16, y + 12, s, C_TEXT);
-    // the length (or what's left) fades with the title on a song change
+    // the times (how far in, the length or what's left) fade with the title
+    // on a song change: the old song's as it was then, the new one's
     bool old = false;
     int alpha = player_path() != NULL ? title_fade(&old) : 256;
+    char s[16];
+    mmss(s, sizeof(s), old && !app.seek_drag ? app.time_from_pos : pos);
+    font_set_alpha(alpha);
+    text(B, 16, y + 12, s, C_TEXT);
     if (old)
         right_time(s, sizeof(s), app.time_from_pos, app.time_from_dur);
     else
         right_time(s, sizeof(s), pos, dur);
-    font_set_alpha(alpha);
     text_r(B, 240, y + 12, s, C_DIM);
     font_set_alpha(256);
     if (alpha < 256)
+    {
+        moving_add(SCREEN_BOTTOM, 8, y + 8, 80, y + 28);
         moving_add(SCREEN_BOTTOM, 176, y + 8, 248, y + 28);
+    }
 }
 
 // Shuffle, back, play, next, repeat around row cy.
@@ -5067,6 +5087,8 @@ void ui_bottom_usual(uint16_t *out)
     memcpy(narrow, mq_narrow[SCREEN_BOTTOM], sizeof(narrow));
     int mvn = mv_n[SCREEN_BOTTOM], mqn = mq_n[SCREEN_BOTTOM];
     uint32_t mqu = mq_used[SCREEN_BOTTOM];
+    static UiRect boxes[BTN_COUNT];
+    memcpy(boxes, btn_box, sizeof(boxes));
     bool again = ui_again;
     ui_again = false;
     gfx_unlimit(c);
@@ -5085,6 +5107,7 @@ void ui_bottom_usual(uint16_t *out)
     mv_n[SCREEN_BOTTOM] = mvn;
     mq_n[SCREEN_BOTTOM] = mqn;
     mq_used[SCREEN_BOTTOM] = mqu;
+    memcpy(btn_box, boxes, sizeof(boxes));
 }
 #endif
 

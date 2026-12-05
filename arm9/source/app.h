@@ -129,7 +129,7 @@ typedef enum { SA_NONE, SA_FORWARD, SA_BACK, SA_JUMP, SA_PUT, SA_LIFT } SongAnim
 // Buttons that light up when tapped.
 enum { BTN_NONE, BTN_PLAY, BTN_NEXT, BTN_ADD, BTN_DOWN, BTN_SORT, BTN_BRIGHT, BTN_SETTINGS,
        BTN_SHUFFLE, BTN_PREV, BTN_PPLAY, BTN_PNEXT, BTN_REPEAT, BTN_INFO, BTN_UP, BTN_QUEUE, BTN_EQ,
-       BTN_EQ_SAVE, BTN_EQ_DELETE, BTN_HOLD, BTN_SLEEP };
+       BTN_EQ_SAVE, BTN_EQ_DELETE, BTN_HOLD, BTN_SLEEP, BTN_COUNT };
 
 typedef enum { TAB_ARTIST, TAB_ALBUM, TAB_TITLE, TAB_FOLDER, TAB_SEARCH, TAB_COUNT } Tab;
 typedef enum { OV_NONE, OV_SORT, OV_ROWMENU, OV_SETTINGS, OV_INFO, OV_QUEUE, OV_FILTER, OV_IM, OV_EQ,
@@ -440,6 +440,7 @@ int ui_moving_own(Screen s);        // of them, drawn their own way (in place: t
 #define HW_LATER 4      // (with HW_DRAW) it can wait a frame: what's under it shows as it is
 int ui_bottom_tick(uint32_t vbl, UiRect *part);
 void ui_slides_stop(void);      // none now (the screens filled black, VRAM used for something else)
+bool ui_button_box(int id, UiRect *r);    // where a button's light goes, as last drawn on the bottom screen
 extern bool ui_hw_slides_off;   // (tests) slides drawn the usual way
 #ifndef __NDS__
 void ui_bottom_usual(uint16_t *out);    // (tests) the bottom screen drawn whole the usual way, into out
