@@ -5566,11 +5566,17 @@ int main(int argc, char **argv)
                 continue;       // (the middle: from there)
             }
             uint32_t from_f = app.bar_f, from = perf_logged, prev = app.bar_f;
-            int steps = 0, back = 0, unlike = 0;
+            int steps = 0, back = 0, unlike = 0, drawn = 0;
             Screen s = app.player_mode ? SCREEN_BOTTOM : SCREEN_TOP;
             for (int i = 0; i < BAR_TICKS + 4; i++)
             {
+                // (what makes the time jump takes a long frame: reading from
+                // there, opening the song)
+                if (i == 0)
+                    vblank_count += 8;
                 tick(0);
+                if (i < BAR_TICKS && perf_log[(perf_logged - 1) % PERF_LOG].draw[s])
+                    drawn++;
                 uint32_t f = app.bar_f;
                 if (f != prev)
                 {
@@ -5586,13 +5592,14 @@ int main(int argc, char **argv)
             dur = player_duration_ms();
             uint32_t target = (uint32_t)(((uint64_t)pos << 20) / dur);
             int wholes = s == SCREEN_BOTTOM ? bottom_wholes_since(from) : top_wholes_since(from);
-            printf("the bar glides %s (%u to %u of %u): %d steps, %d back, %d unlike whole, drawn whole %d times\n",
-                   what[way], (unsigned)from_f, (unsigned)app.bar_f, BAR_ONE, steps, back, unlike, wholes);
-            char m[160];
-            snprintf(m, sizeof(m), "the bar glides %s (%s): in steps one way, then where the time is; in parts like "
-                     "whole", what[way], k % 2 == 0 ? "on" : "back");
-            check(app.bar_f == target && from_f != target && steps >= BAR_TICKS / 2 && back == 0 && unlike == 0
-                  && (way == 2 || wholes == 0), m);
+            printf("the bar glides %s (%u to %u of %u): %d steps, %d back, %d unlike whole, drawn whole %d times, "
+                   "its screen drawn in %d of its %d frames\n", what[way], (unsigned)from_f, (unsigned)app.bar_f, BAR_ONE,
+                   steps, back, unlike, wholes, drawn, BAR_TICKS);
+            char m[200];
+            snprintf(m, sizeof(m), "the bar glides %s (%s), after a long frame: a step each frame, its screen drawn "
+                     "each, one way, then where the time is; in parts like whole", what[way], k % 2 == 0 ? "on" : "back");
+            check(app.bar_f == target && from_f != target && steps >= BAR_TICKS - 1 && drawn >= BAR_TICKS - 1
+                  && back == 0 && unlike == 0 && (way == 2 || wholes == 0), m);
         }
     }
 

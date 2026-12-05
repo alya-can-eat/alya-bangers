@@ -60,6 +60,7 @@ static bool redraw_t;
 // The bottom screen drawn before the top one (a slide by the hardware begins
 // or ends: it shows with what's under it).
 static bool bottom_first;
+static bool bar_gliding;        // the progress bar glides: its screen drawn each frame
 // The frame's end for what can wait (reading ahead, the equalizer, saving
 // the debug data): app_tick.
 static uint32_t frame_deadline;
@@ -4445,8 +4446,11 @@ static void app_init(void)
 // than far are taken at once. True while it moves.
 // The progress bar: where it's drawn (app.bar_f) follows the time. When the
 // time jumps (another song, a seek, a tap on the bar) it glides there instead,
-// briefly, easing out, onto the time as it goes on meanwhile.
-static void bar_tick(uint32_t elapsed)
+// briefly, easing out, onto the time as it goes on meanwhile. A step a frame:
+// what makes the time jump (opening a song, reading from where it seeks to)
+// takes a long frame, which would otherwise be most of the glide. True while
+// it glides.
+static bool bar_tick(void)
 {
     static bool had_song, drag_was;
     static uint32_t target_was, from;
@@ -4463,9 +4467,10 @@ static void bar_tick(uint32_t elapsed)
         from = app.bar_f;
         t = 0;
     }
-    if (t < BAR_TICKS)
+    bool gliding = t < BAR_TICKS;
+    if (gliding)
     {
-        t = t + (int)elapsed < BAR_TICKS ? t + (int)elapsed : BAR_TICKS;
+        t++;
         int q = 256 - (BAR_TICKS - t) * (BAR_TICKS - t) * 256 / (BAR_TICKS * BAR_TICKS);
         app.bar_f = (uint32_t)((int64_t)from + ((int64_t)target - from) * q / 256);
     }
@@ -4476,6 +4481,7 @@ static void bar_tick(uint32_t elapsed)
     had_song = song;
     target_was = target;
     drag_was = app.seek_drag;
+    return gliding;
 }
 
 static bool glide(int *v, int target, uint32_t elapsed, int far)
@@ -4915,7 +4921,7 @@ static void app_tick_all(void)
     // of it every 10 s, in case.
     static uint32_t last_f, last_sec, last_min = UINT32_MAX;
     uint32_t pos = player_position_smooth_ms();
-    bar_tick(elapsed);
+    bar_gliding = bar_tick();
     {
         Screen s = app.player_mode ? SCREEN_BOTTOM : SCREEN_TOP;
         UiRect bar, times;
@@ -5037,10 +5043,15 @@ static void app_tick_all(void)
         need_bottom = !hw_begun && now - debug_drawn >= DEBUG_EVERY;
     // the screens take turns; but while the hardware slides something on the
     // bottom screen, what's drawn there (under it) goes first, and its few
-    // parts (the tabs' highlight) are drawn each frame
-    bool top_drawn = false;
+    // parts (the tabs' highlight) are drawn each frame. The same for the
+    // progress bar's screen while it glides (in parts: then both are drawn,
+    // the other one when it's its turn).
+    bool top_drawn = false, top_extra = false;
+    bool glide_top = bar_gliding && !app.player_mode, glide_bottom = bar_gliding && app.player_mode;
     bool bottom_urgent = need_bottom && (bottom_first || ((hw & HW_ON) && (dirty_bottom || anim_bottom)));
-    if (need_top && (top_turn || !need_bottom) && !bottom_urgent)
+    if (need_top && !top_turn && need_bottom && glide_top && !dirty_top && !anim_top && !bottom_urgent)
+        top_extra = true;
+    if (need_top && (top_turn || !need_bottom || top_extra) && !bottom_urgent)
     {
         top_drawn = true;
         uint32_t t0 = perf_ticks();
@@ -5063,9 +5074,9 @@ static void app_tick_all(void)
         frame_drawn[SCREEN_TOP] = app.frame;
         changed_n[SCREEN_TOP] = 0;
         dirty_top = false;
-        top_turn = false;
+        top_turn = false;           // (drawn besides: the bottom's, drawn next, gives it back)
     }
-    if (need_bottom && (!top_drawn || ((hw & HW_ON) && !dirty_bottom && !anim_bottom)))
+    if (need_bottom && (!top_drawn || top_extra || (((hw & HW_ON) || glide_bottom) && !dirty_bottom && !anim_bottom)))
     {
         uint32_t t0 = perf_ticks();
         bool part = !dirty_bottom && !anim_bottom && app.debug_at != DEBUG_BOTTOM;
