@@ -5140,6 +5140,54 @@ int main(int argc, char **argv)
                     check(app.q_scroll == sc && app.q_sel == sc + 1 && queue_track(app.q_sel) == was,
                           "a song dragged past the highlighted one: it stays highlighted");
                 }
+                // L / R in the queue: the view follows the song playing (2 rows
+                // around it), the selection goes along, Up / Down on from there;
+                // a tap on a song: the selection there too
+                {
+                    uint32_t at_ms = player_position_ms();      // (the test's song, paused: back to it after)
+                    open_pos(0, 0, true, SA_NONE);
+                    app.q_scroll = 0;
+                    app.q_sel = 0;
+                    redraw = true;
+                    run(4);
+                    bool seen = true, along = true;
+                    for (int k = 0; k < 12; k++)
+                    {
+                        press(KEY_R);
+                        int p = queue_pos();
+                        seen &= (p >= app.q_scroll + 2 && p <= app.q_scroll + ROWS - 3) || (p < 2 && app.q_scroll == 0);
+                        along &= app.q_sel == p;
+                    }
+                    check(queue_pos() == 12 && seen && along,
+                          "R in the queue, 12 times: the song playing stays in sight, 2 rows around it, the selection with it");
+                    int p = queue_pos(), sc = app.q_scroll;
+                    press(KEY_DOWN);
+                    check(app.q_sel == p + 1 && app.q_scroll == sc, "then Down: the song after it, the view stays");
+                    run(SA_STACK_TICKS + 4);
+                    press(KEY_L);
+                    check(queue_pos() == p - 1 && app.q_sel == p - 1 && p - 1 >= app.q_scroll + 2,
+                          "L: the one before, the selection with it, in sight");
+                    run(SA_STACK_TICKS + 4);
+                    sc = app.q_scroll;
+                    tap(100, 20 + 5 * ROW_H + 8);
+                    run(4);
+                    check(queue_pos() == sc + 5 && app.q_sel == sc + 5 && app.q_scroll == sc,
+                          "a tap on a song: it plays, the selection there, the view stays");
+                    press(KEY_DOWN);
+                    check(app.q_sel == sc + 6, "then Down: the song after it");
+                    // a song's end, the selection elsewhere, the song playing out of sight: nothing moves
+                    app.q_scroll = sc + 20;
+                    app.q_sel = sc + 22;
+                    redraw = true;
+                    run(4);
+                    next_song(true);
+                    run(4);
+                    check(queue_pos() == sc + 6 && app.q_scroll == sc + 20 && app.q_sel == sc + 22,
+                          "on by itself, the view elsewhere: the view and the selection stay");
+                    run(SA_STACK_TICKS + 4);
+                    queue_set(&long_t, 1, 0);
+                    open_pos(0, at_ms, false, SA_NONE);
+                }
             }
             queue_set(&long_t, 1, 0);
             app.q_scroll = 0;

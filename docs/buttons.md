@@ -21,6 +21,7 @@ Everything works by touch. The buttons do the same:
 - In menus: Up/Down, A chooses, B closes.
 - Up/Down stop at the first and the last row everywhere (lists, the queue, menus, settings pages, the file picker, filters), they don't go round.
 - After scrolling by touch (a scroll bar, a menu's options dragged), Up/Down go on from what's shown: if the highlighted row is out of sight, the first press highlights the row in sight nearest to it, and the view stays. In the queue, with nothing highlighted yet, that's the song playing, or the row in sight nearest to it.
+- In the queue, L/R change songs and the queue follows: the song playing stays in sight (with 2 rows around it) and the highlight goes with it, so Up/Down go on from there. A song tapped plays and is highlighted too. When a song ends by itself, the queue follows only if the song playing was in sight, and the highlight only if it was on it.
 - In the equalizer: X switches between the profiles (Up/Down) and the sliders (Left/Right: which one, Up/Down: 1 dB). A saves, Y deletes, B closes.
 - On the high cut's slider (Settings › Sound): Left/Right move it, B goes back.
 - Menus slide up when they open and down when they close, buttons light up when tapped, and play and pause morph into each other.

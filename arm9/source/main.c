@@ -3182,7 +3182,11 @@ static void tap_player(int x, int y)
                     touch_state();
                 }
                 else
+                {
                     queue_choose(i);
+                    app.q_sel = i;          // the D-pad goes on from the song tapped
+                    app.q_vis = (i - app.q_scroll) * ROW_H;
+                }
             }
         }
         redraw = true;
@@ -3841,11 +3845,39 @@ static bool draw_screen(Screen s, int n, const UiRect *part)
 
 static uint32_t vert_since;
 
+// The song playing changed (from queue position `was`) with the queue open:
+// the view follows it if it was in sight, or if L / R or a tap changed it
+// (`asked`), keeping 2 rows around it like when the queue opens; the
+// selection goes along to it if it was on the one before, or if asked.
+static void queue_follow(int was, bool asked)
+{
+    int pos = queue_pos(), n = queue_count();
+    if (app.overlay != OV_QUEUE || pos < 0 || pos == was)
+        return;
+    bool in_sight = was >= app.q_scroll && was < app.q_scroll + ROWS;
+    if (app.q_sel >= 0 && (asked || app.q_sel == was))
+        app.q_sel = pos;
+    if (asked || in_sight)
+    {
+        int lo = pos - (ROWS - 3), hi = pos - 2, max = n > ROWS ? n - ROWS : 0;
+        if (app.q_scroll < lo)
+            app.q_scroll = lo;
+        if (app.q_scroll > hi)
+            app.q_scroll = hi;
+        app.q_scroll = app.q_scroll > max ? max : (app.q_scroll < 0 ? 0 : app.q_scroll);
+    }
+    if (app.q_sel >= 0)
+        app.q_vis = (app.q_sel - app.q_scroll) * ROW_H;     // (there at once: no glide across the list)
+    redraw_b = true;
+}
+
 static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
 {
     down = select_key(down, held);
+    int pos_was = queue_pos();
     if ((down & KEY_L) && app_can_prev()) { previous_song(); if (app.player_mode) flash(BTN_PREV); }
     if ((down & KEY_R) && app_can_next()) { next_song(false); flash(app.player_mode ? BTN_PNEXT : BTN_NEXT); }
+    queue_follow(pos_was, true);
     start_key(down, held);
     uint32_t keys = down | (rep & ~(KEY_SELECT | KEY_START));     // (held SELECT, START repeat: nothing to draw)
     ListView lv;
@@ -4579,12 +4611,19 @@ static void app_tick_all(void)
     uint32_t down = keysDown(), rep = keysDownRepeat(), held = keysHeld();
     perf_keys((uint16_t)(down | (held & KEY_TOUCH)));
     static int song_was = -2;
+    static uint32_t track_was = LIB_NONE;
+    uint32_t track_now = queue_pos() >= 0 ? queue_track(queue_pos()) : LIB_NONE;
     if (queue_pos() != song_was)
     {
         if (song_was != -2)
             perf_event(PERF_EV_SONG);
+        // another song on by itself (a song's end), not the same one moved
+        // (songs removed above it, it dragged)
+        if (track_now != track_was)
+            queue_follow(song_was, false);
         song_was = queue_pos();
     }
+    track_was = track_now;
 
     handle_lid(held, down);
     launch_tick(elapsed);
