@@ -369,6 +369,7 @@ typedef struct {
     uint32_t text_t0;           // the song's texts scroll from here (frames): set when a song starts
     uint32_t title_from;        // the song shown before (its title on the bottom screen fades out first)
     uint32_t title_t0;          // its texts' start then
+    uint32_t time_from_pos, time_from_dur;  // where it was, how long (its time on the right fades out too)
     int key_flash;              // a typed key lights up until key_flash_until (frames)
     uint32_t key_flash_until;
     int im_from, im_t;          // input switch: the old layout leaves to the left (im_t counts down)

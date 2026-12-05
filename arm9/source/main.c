@@ -676,6 +676,8 @@ static void sa_capture(void)
     if (!(player_layout() && app_current_track() != LIB_NONE) && !browse_layout())
         return;
     sa_old_track = app_current_track();
+    app.time_from_pos = player_position_ms();       // (its time on the bottom screen fades out)
+    app.time_from_dur = player_duration_ms();
     int np = queue_next_pos(true);
     sa_old_next = np >= 0 ? queue_track(np) : LIB_NONE;
     memcpy(app.sa_cover, player_cover() ? player_cover() : default_cover, 128 * 128 * 2);

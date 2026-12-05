@@ -1534,7 +1534,7 @@ int main(int argc, char **argv)
             tap(78, 100);       // (back: the queue may be at its end)
             check(app.title_from == was_track && app.title_from != app_current_track(),
                   "another song: the old title fades out on the bottom screen");
-            int parts = 0, unlike = 0;
+            int parts = 0, unlike = 0, dimmest = 999, brightest = 0;
             for (int i = 0; i < 40; i++)
             {
                 tick(0);
@@ -1544,9 +1544,22 @@ int main(int argc, char **argv)
                     parts++;
                     unlike += !bottom_like_whole_keep();
                 }
+                // the length on the right (its brightest pixel) fades with it
+                int b = 0;
+                for (int y = 52; y < 68; y++)
+                    for (int x = 180; x < 240; x++)
+                    {
+                        uint16_t c = gfx_canvas(SCREEN_BOTTOM)->px[y * SCREEN_W + x];
+                        int v = (c & 31) + ((c >> 5) & 31) + ((c >> 10) & 31);
+                        b = v > b ? v : b;
+                    }
+                dimmest = b < dimmest ? b : dimmest;
+                brightest = b > brightest ? b : brightest;
             }
-            printf("the title fading on the bottom screen: %d drawings in parts, %d unlike whole\n", parts, unlike);
+            printf("the title fading on the bottom screen: %d drawings in parts, %d unlike whole; the time on the "
+                   "right from %d to %d bright\n", parts, unlike, dimmest, brightest);
             check(parts >= TITLE_FADE && unlike == 0, "the title fades in parts, like whole");
+            check(dimmest < brightest - 20, "the time on the right fades with it");
             check(app.text_t0 > app.title_t0 && app.frame - app.text_t0 < 40, "its texts scroll from the song change on");
             run(60);
         }

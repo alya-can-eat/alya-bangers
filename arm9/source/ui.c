@@ -3481,6 +3481,18 @@ int ui_player_artist_at(int x, int y)
 }
 
 // The player's progress bar at y, the time and the time left (or the length).
+// A song change on the bottom screen: the old title (and its time on the
+// right) fade out, then the new ones in, the new title from its start. None
+// before: just in. old: the old one shows; alpha: how much.
+static int title_fade(bool *old)
+{
+    uint32_t u = app.frame - app.text_t0, cur = app_current_track();
+    bool change = app.title_from != cur;
+    int out = change && app.title_from != LIB_NONE ? TITLE_FADE : 0;
+    *old = u < (uint32_t)out;
+    return !change ? 256 : (*old ? 256 - (int)u * 256 / TITLE_FADE : clamp256(((int)u - out) * 256 / TITLE_FADE));
+}
+
 static void player_progress(int y)
 {
     uint32_t dur = player_duration_ms();
@@ -3493,8 +3505,18 @@ static void player_progress(int y)
     char s[16];
     mmss(s, sizeof(s), pos);
     text(B, 16, y + 12, s, C_TEXT);
-    right_time(s, sizeof(s), pos, dur);
+    // the length (or what's left) fades with the title on a song change
+    bool old = false;
+    int alpha = player_path() != NULL ? title_fade(&old) : 256;
+    if (old)
+        right_time(s, sizeof(s), app.time_from_pos, app.time_from_dur);
+    else
+        right_time(s, sizeof(s), pos, dur);
+    font_set_alpha(alpha);
     text_r(B, 240, y + 12, s, C_DIM);
+    font_set_alpha(256);
+    if (alpha < 256)
+        moving_add(SCREEN_BOTTOM, 176, y + 8, 248, y + 28);
 }
 
 // Shuffle, back, play, next, repeat around row cy.
@@ -3543,13 +3565,10 @@ static bool draw_player_area(void)
     if (player_path() != NULL)
     {
         // a song change: the old title fades out, the new one in, from its start
-        uint32_t u = app.frame - app.text_t0, cur = app_current_track();
-        bool change = app.title_from != cur;
-        int out = change && app.title_from != LIB_NONE ? TITLE_FADE : 0;
-        bool old = u < (uint32_t)out;
-        int alpha = !change ? 256 : (old ? 256 - (int)u * 256 / TITLE_FADE : clamp256(((int)u - out) * 256 / TITLE_FADE));
+        bool old;
+        int alpha = title_fade(&old);
         SongText st;
-        song_text(old ? app.title_from : cur, &st);
+        song_text(old ? app.title_from : app_current_track(), &st);
         const char *segs[3] = { st.artist, st.artist[0] ? " – " : "", st.title };
         const uint16_t cols[3] = { C_ACC, C_DIM, C_TEXT };
         font_set_alpha(alpha);
