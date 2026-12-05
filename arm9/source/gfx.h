@@ -106,8 +106,8 @@ uint16_t gfx_mix(uint16_t a, uint16_t b, int t);
 // Rows y0..y1 - 1 of a picture (256 wide, src: its row y0) into the layer at
 // x = half * 256, now (it must not be showing).
 void gfx_over_load(const uint16_t *src, int half, int y0, int y1);
-// The screen's rows y0..y1 - 1 as it shows them now into the layer (at x = 0).
-void gfx_over_take(int y0, int y1);
+// The screen's rows y0..y1 - 1 as it shows them now into the layer (at x = half * 256).
+void gfx_over_take(int half, int y0, int y1);
 // Rows y0..y1 - 1 (at most OVER_STRIP) drawn anew while it shows: copied at the next gfx_present.
 void gfx_over_strip(const uint16_t *src, int half, int y0, int y1);
 // Shown from the next gfx_present (or still shown), seen in rows wy0..wy1 - 1.

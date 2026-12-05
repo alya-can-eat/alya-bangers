@@ -206,10 +206,10 @@ void gfx_over_load(const uint16_t *src, int half, int y0, int y1)
         dmaCopy(src + (y - y0) * SCREEN_W, vram_over + y * OVER_W + half * SCREEN_W, SCREEN_W * 2);
 }
 
-void gfx_over_take(int y0, int y1)
+void gfx_over_take(int half, int y0, int y1)
 {
     for (int y = y0; y < y1; y++)
-        dmaCopy(vram[SCREEN_BOTTOM] + y * SCREEN_W, vram_over + y * OVER_W, SCREEN_W * 2);
+        dmaCopy(vram[SCREEN_BOTTOM] + y * SCREEN_W, vram_over + y * OVER_W + half * SCREEN_W, SCREEN_W * 2);
 }
 
 void gfx_over_strip(const uint16_t *src, int half, int y0, int y1)

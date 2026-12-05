@@ -4940,6 +4940,9 @@ static void app_tick_all(void)
         redraw_b = true;
         bottom_first = true;    // with the layer: it shows with the next copy to the screens
     }
+    // this frame went to drawing what comes in: the screens' drawing waits a
+    // frame (what's under it shows as it is till then)
+    bool hw_begun = hw & HW_LATER;
     if (hw_part.y1 > hw_part.y0)
         mark_changed(SCREEN_BOTTOM, hw_part.x0, hw_part.y0, hw_part.x1, hw_part.y1);
     if (slid_b && !(hw & HW_ON))
@@ -4978,13 +4981,13 @@ static void app_tick_all(void)
         for (int i = 0; i < changed_n[k]; i++)
             parts[k][n_parts[k]++] = changed[k][i];
     }
-    bool need_top = dirty_top || anim_top || moving[SCREEN_TOP] || changed_n[SCREEN_TOP];
-    bool need_bottom = dirty_bottom || anim_bottom || moving[SCREEN_BOTTOM] || changed_n[SCREEN_BOTTOM];
+    bool need_top = !hw_begun && (dirty_top || anim_top || moving[SCREEN_TOP] || changed_n[SCREEN_TOP]);
+    bool need_bottom = !hw_begun && (dirty_bottom || anim_bottom || moving[SCREEN_BOTTOM] || changed_n[SCREEN_BOTTOM]);
     static uint32_t debug_drawn;
     if (app.debug_at == DEBUG_TOP)
-        need_top = now - debug_drawn >= DEBUG_EVERY;    // it changes little from frame to frame
+        need_top = !hw_begun && now - debug_drawn >= DEBUG_EVERY;  // it changes little from frame to frame
     else if (app.debug_at == DEBUG_BOTTOM)
-        need_bottom = now - debug_drawn >= DEBUG_EVERY;
+        need_bottom = !hw_begun && now - debug_drawn >= DEBUG_EVERY;
     // the screens take turns; but while the hardware slides something on the
     // bottom screen, what's drawn there (under it) goes first, and its few
     // parts (the tabs' highlight) are drawn each frame

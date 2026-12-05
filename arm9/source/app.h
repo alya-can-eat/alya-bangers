@@ -435,6 +435,7 @@ int ui_moving_own(Screen s);        // of them, drawn their own way (in place: t
 // while the lists slide), if not empty.
 #define HW_ON   1
 #define HW_DRAW 2
+#define HW_LATER 4      // (with HW_DRAW) it can wait a frame: what's under it shows as it is
 int ui_bottom_tick(uint32_t vbl, UiRect *part);
 void ui_slides_stop(void);      // none now (the screens filled black, VRAM used for something else)
 extern bool ui_hw_slides_off;   // (tests) slides drawn the usual way

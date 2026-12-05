@@ -465,6 +465,8 @@ static int hw_unlike(void)
 // hardware, looking as drawn the usual way (but for scrolling text in what
 // slides: it waits in the layer; at most max_unlike pixels), the bottom
 // screen drawn whole only a few times. Then as drawn whole, the layer gone.
+static bool hw_first_bare;      // (the last one) its first frame drew neither screen
+
 static void hw_slide(const char *what, int frames, int max_wholes, int max_unlike)
 {
     uint32_t from = perf_logged;
@@ -487,6 +489,7 @@ static void hw_slide(const char *what, int frames, int max_wholes, int max_unlik
             worst = u, worst_at = i;
     }
     int wholes = bottom_wholes_since(from);
+    hw_first_bare = perf_log[from % PERF_LOG].draw[0] == 0 && perf_log[from % PERF_LOG].draw[1] == 0;
     printf("%s: %d of %d frames by the hardware, the bottom drawn whole %d times; unlike the usual drawing: "
            "at most %d pixels (frame %d), %d in all\n", what, hw, frames, wholes, worst, worst_at, unlike_sum);
     char m[200];
@@ -5375,6 +5378,7 @@ int main(int argc, char **argv)
         app.toast_until = 0;
         slide_to(false);
         hw_slide("the browser coming up", SLIDE_TICKS, 3, 0);
+        check(hw_first_bare, "the browser coming up: the frame it begins draws neither screen (what's under it: the next)");
         tap(240, BAR_Y + 14);
         hw_slide("the settings rising", OV_TICKS, 3, 0);
         tap(240, 8);

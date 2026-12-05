@@ -1983,7 +1983,9 @@ static int tab_progress(void);
 // their pink fades to gray as it slides down.
 static uint16_t tabs_accent(int oy)
 {
-    return gfx_mix(C_DIM, C_ACC, clamp256(oy * 256 / PANEL_DOWN));
+    // in 8 steps: the strip drawn again only then while the browser slides
+    int k = (clamp256(oy * 256 / PANEL_DOWN) + 16) & ~31;
+    return gfx_mix(C_DIM, C_ACC, k > 256 ? 256 : k);
 }
 
 // The tabs at y, colored as with the browser fade_oy down.
@@ -4887,7 +4889,7 @@ static void hs_start(const Hs *h)
         if (h->in)
             hs_draw(w_panel, 0, 0, 0, SCREEN_H, false);
         else
-            gfx_over_take(0, SCREEN_H);
+            gfx_over_take(0, 0, SCREEN_H);
         gfx_over_show(0, SCREEN_H);
         hs_acc = tabs_accent(0);
         break;
@@ -4895,14 +4897,14 @@ static void hs_start(const Hs *h)
         if (h->in)
             hs_draw(panel_fn(app.ov_vis), 0, 0, 0, PANEL_DOWN, false);
         else
-            gfx_over_take(0, PANEL_DOWN);
+            gfx_over_take(0, 0, PANEL_DOWN);
         gfx_over_show(0, PANEL_DOWN);      // it rises from behind the tabs
         break;
     case HS_FULL:
         if (h->in)
             hs_draw(full_fn(app.ov_vis), 0, 0, 0, SCREEN_H, false);
         else
-            gfx_over_take(0, SCREEN_H);
+            gfx_over_take(0, 0, SCREEN_H);
         gfx_over_show(0, SCREEN_H);
         break;
     case HS_TABS:
@@ -4918,17 +4920,23 @@ static void hs_start(const Hs *h)
         gfx_over_show(0, h->from);
         break;
     case HS_PAGE:
-        if (h->sub == 0)
-        {
-            hs_draw(w_pages, SCREEN_W, 0, 0, SCREEN_H, false);     // the page it was opened from
-            hs_draw(w_pages, 0, 1, 0, SCREEN_H, false);            // this one
-        }
+        // [the page it was opened from | the one coming in]: the one the screen
+        // shows (the first coming in, the second going out) taken from it
+        if (h->in)
+            gfx_over_take(0, 0, SCREEN_H);
+        else if (h->sub == 0)
+            hs_draw(w_pages, SCREEN_W, 0, 0, SCREEN_H, false);
         else
         {
             int q = ease_out(clamp256(app.page_t * 256 / TAB_TICKS));
             hs_draw(w_pages, SCREEN_W - SCREEN_W * q / 256, 0, 0, SCREEN_H, false);
-            hs_draw(h->sub == 1 ? w_picker : w_languages, 0, 1, 0, SCREEN_H, false);
         }
+        if (!h->in)
+            gfx_over_take(1, 0, SCREEN_H);
+        else if (h->sub == 0)
+            hs_draw(w_pages, 0, 1, 0, SCREEN_H, false);
+        else
+            hs_draw(h->sub == 1 ? w_picker : w_languages, 0, 1, 0, SCREEN_H, false);
         gfx_over_show(0, SCREEN_H);
         break;
     default:
@@ -4988,7 +4996,13 @@ int ui_bottom_tick(uint32_t vbl, UiRect *part)
     {
         hs_start(&want);
         hs = want;
-        r |= HW_DRAW;       // what's under it: drawn whole without it
+        // what's under it: drawn whole without it. Coming in, the screen shows
+        // that already (but rarely: one menu for another): a frame later is
+        // soon enough, this one has drawn what comes in. Settings pages: all
+        // of the screen in the layer.
+        r |= HW_DRAW;
+        if ((want.in && want.kind != HS_TABS) || want.kind == HS_PAGE)
+            r |= HW_LATER;
     }
     else
         return 0;
