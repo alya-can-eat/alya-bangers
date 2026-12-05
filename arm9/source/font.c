@@ -230,9 +230,12 @@ static HOT void draw_glyph(Canvas *cv, int x, int y, int clip_x0, int clip_x1, c
     if (x >= clip_x1 || x + g->width * scale <= clip_x0 || y >= cv->cy1 || y + FONT_HEIGHT * scale <= cv->cy0)
         return;
     int bytes = g->width / 8;
-    if (scale == 1 && text_alpha >= 256)
+    if (scale == 1)
     {
-        // the usual: only the rows and columns that show, each set pixel found at once
+        // the usual: only the rows and columns that show, each set pixel found
+        // at once; fading (a song change), mixed here as gfx_mix does it
+        int a = text_alpha, inv = 256 - a;
+        int cr = (color & 31) * a + 128, cg = ((color >> 5) & 31) * a + 128, cb = ((color >> 10) & 31) * a + 128;
         int c0 = clip_x0 - x, c1 = clip_x1 - x;
         c0 = c0 < 0 ? 0 : c0;
         c1 = c1 > g->width ? g->width : c1;
@@ -249,7 +252,14 @@ static HOT void draw_glyph(Canvas *cv, int x, int y, int clip_x0, int clip_x1, c
             while (bits)
             {
                 int col = __builtin_clz(bits) - 16;
-                line[col] = color;
+                if (a >= 256)
+                    line[col] = color;
+                else
+                {
+                    uint16_t d = line[col];
+                    line[col] = COLOR((cr + (d & 31) * inv) >> 8, (cg + ((d >> 5) & 31) * inv) >> 8,
+                                      (cb + ((d >> 10) & 31) * inv) >> 8);
+                }
                 bits &= ~(0x8000u >> col);
             }
         }

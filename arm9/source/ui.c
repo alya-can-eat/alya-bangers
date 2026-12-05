@@ -1119,7 +1119,7 @@ static uint32_t viz_drawn = UINT32_MAX;     // the measuring the bars on screen 
 // Their part in the settled player (only they move there): drawn its own way.
 static UiRect viz_part;
 
-static bool draw_background(int p2);
+static void draw_background(int p2);
 
 static void viz_tick(bool playing, int p2)
 {
@@ -1255,11 +1255,58 @@ static void album_line(uint32_t track, uint32_t t, int alpha)
     font_set_alpha(256);
 }
 
-static void draw_song_change(uint32_t t)
+// Where the song change is on its forward timeline (backwards runs it from the end).
+static int sa_u(void)
 {
     int pre = app.sa_kind == SA_JUMP ? SA_PRE_TICKS : 0;
-    // position on the forward timeline (backwards runs it from the end)
-    int u = app.sa_kind == SA_BACK ? SA_TICKS - app.sa_t : app.sa_t - pre;
+    return app.sa_kind == SA_BACK ? SA_TICKS - app.sa_t : app.sa_t - pre;
+}
+
+// Its stages, each with its own moving parts: 0 a jump's chosen song slides
+// over Next, 1 the old cover leaves, 2 the new one grows into the middle, 3
+// its record rolls out; 4 browse mode's stack. -1: none.
+int ui_song_change_phase(void)
+{
+    if (SA_STACK(app.sa_kind))
+        return 4;
+    if (!SA_PLAYER(app.sa_kind))
+        return -1;
+    int u = sa_u();
+    return u < 0 ? 0 : (u < SA_FLY_START ? 1 : (u < SA_FLY_START + SA_FLY_TICKS ? 2 : 3));
+}
+
+// What moves in each stage, drawn again each frame: only that, the rest
+// stays (each stage's first drawing is whole, main.c). Drawn whole every
+// frame, the top screen took 15 to 30 ms. (Not the same box as a line of
+// scrolling text: that one's drawn its own way, mq_in_place.)
+static void song_change_parts(void)
+{
+    switch (ui_song_change_phase())
+    {
+    case 0:
+    case 3:
+        moving_add(SCREEN_TOP, 0, 24, 64, 152);         // the bars, the record left of the cover
+        moving_add(SCREEN_TOP, 200, 44, 256, 112);      // Next: the picture, the names
+        moving_add(SCREEN_TOP, 0, 162, 256, 182);       // the album line
+        break;
+    case 1:
+        moving_add(SCREEN_TOP, 0, 24, 192, 152);        // the cover leaving over its record, the bars
+        moving_add(SCREEN_TOP, 200, 80, 256, 112);      // Next's names fading out
+        moving_add(SCREEN_TOP, 0, 162, 256, 182);       // the album line fading out
+        break;
+    case 2:
+        moving_add(SCREEN_TOP, 0, 24, 240, 152);        // the old cover gone, the new one growing
+        break;
+    case 4:
+        moving_add(SCREEN_TOP, 0, 24, 136, 152);        // the covers
+        moving_add(SCREEN_TOP, 144, 24, 248, 100);      // their texts fading
+        break;
+    }
+}
+
+static void draw_song_change(uint32_t t)
+{
+    int u = sa_u();
     int a = clamp256(u * 256 / SA_OUT_TICKS);                                    // old cover out
     int fl = clamp256((u - SA_FLY_START) * 256 / SA_FLY_TICKS);                  // new cover in
     int b = clamp256((u - SA_FLY_START - SA_FLY_TICKS) * 256 / SA_B_TICKS);      // record out
@@ -1526,40 +1573,47 @@ static void bg_swap(void)
     bg_fading = false;
 }
 
-// The background of the top screen. p2: how far the player layout is in (0..256).
-// A new song's background is made a slice per frame while the covers move, and
-// faded in once they have settled. True while that is going on.
-static bool draw_background(int p2)
+// How far the player layout is in, for the background and what's in the
+// Next column (0 = browsing .. 256 = the player).
+static int player_p2(void)
 {
-    bool on = !app.set.plain_bg && player_path() != NULL;
-    if (on && !bg_cur)
-    {
-        bg_cur = malloc(SCREEN_W * SCREEN_H * 2);
-        bg_new = malloc(SCREEN_W * SCREEN_H * 2);
-    }
-    if (!on || !bg_cur || !bg_new)
-    {
-        gfx_fill(T, 0, 0, SCREEN_W, SCREEN_H, C_BG);
-        return false;
-    }
-    static uint32_t bg_pal;
+    return smooth256((app_slide_p256() - 102) * 256 / 154);
+}
+
+static bool bg_on(void)
+{
+    return !app.set.plain_bg && player_path() != NULL;
+}
+
+static int bg_fade_k(void)
+{
+    return bg_fading ? 1 + (int)(app.frame - bg_fade_from) * 3 / BG_FADE : 0;
+}
+
+// The background's work, every frame (not only when the top screen is drawn
+// whole: that each frame while a new one was made and faded in cost as much as
+// the rest of the screen): a new song's made a slice a frame, faded in once
+// the covers have settled, in three steps. True: what it shows changed (a
+// step of the fade, the new one in place), the top screen must be drawn whole.
+static uint32_t bg_pal;                 // the theme it was made for
+
+bool ui_top_tick(void)
+{
+    if (!bg_on() || !bg_cur || !bg_new || bg_track == 0xFFFFFFFEu)
+        return false;               // (none yet: made at once when drawn)
     if (bg_pal != palette_version())
     {
-        // the theme changed: start over (made at once below)
+        // the theme changed: start over (made at once when drawn)
         bg_pal = palette_version();
         bg_track = 0xFFFFFFFEu;
         bg_job = LIB_NONE;
         bg_fading = false;
+        return true;
     }
+    int p2 = player_p2();
+    int k0 = bg_fade_k();
     uint32_t track = app_current_track();
-    if (bg_track == 0xFFFFFFFEu)
-    {
-        // the first one: made at once
-        bg_grid_from(live_cover());
-        bg_rows_make(bg_cur, 0, SCREEN_H);
-        bg_track = track;
-    }
-    else if (track == bg_track)
+    if (track == bg_track)
     {
         bg_job = LIB_NONE;          // back to the song it shows
         bg_fading = false;
@@ -1572,13 +1626,13 @@ static bool draw_background(int p2)
         bg_job = track;
         bg_rows = 0;
     }
-    if (bg_job != LIB_NONE && bg_rows < SCREEN_H)
+    else if (bg_rows < SCREEN_H)
     {
         int y1 = bg_rows + BG_SLICE > SCREEN_H ? SCREEN_H : bg_rows + BG_SLICE;
         bg_rows_make(bg_new, bg_rows, y1);
         bg_rows = y1;
     }
-    if (bg_job != LIB_NONE && bg_rows >= SCREEN_H && !bg_fading)
+    else if (!bg_fading)
     {
         if (p2 <= 0)
             bg_swap();              // not on screen: no need to fade
@@ -1588,24 +1642,41 @@ static bool draw_background(int p2)
             bg_fade_from = app.frame;
         }
     }
-    if (p2 <= 0)
+    else if (p2 <= 0 || bg_fade_k() >= 4)
+        bg_swap();
+    return p2 > 0 && bg_fade_k() != k0;
+}
+
+// The background of the top screen, as ui_top_tick has it. p2: how far the
+// player layout is in (0..256).
+static void draw_background(int p2)
+{
+    bool on = bg_on();
+    if (on && !bg_cur)
     {
-        if (bg_fading)
-            bg_swap();
-        gfx_fill(T, 0, 0, SCREEN_W, SCREEN_H, C_BG);
-        return bg_job != LIB_NONE;
+        bg_cur = malloc(SCREEN_W * SCREEN_H * 2);
+        bg_new = malloc(SCREEN_W * SCREEN_H * 2);
     }
-    bool busy = bg_job != LIB_NONE;
+    if (!on || !bg_cur || !bg_new || p2 <= 0)
+    {
+        gfx_fill(T, 0, 0, SCREEN_W, SCREEN_H, C_BG);
+        return;
+    }
+    if (bg_track == 0xFFFFFFFEu)
+    {
+        // the first one (or the theme changed): made at once
+        bg_grid_from(live_cover());
+        bg_rows_make(bg_cur, 0, SCREEN_H);
+        bg_track = app_current_track();
+        bg_job = LIB_NONE;
+        bg_fading = false;
+        bg_pal = palette_version();
+    }
     // only the part being drawn (gfx_limit: even x), whole rows in one go
     int r0 = T->cy0, r1 = T->cy1, c0 = T->cx0 & ~1, c1 = (T->cx1 + 1) & ~1;
     if (r1 <= r0 || c1 <= c0)
-        return busy;
-    int k = bg_fading ? 1 + (int)(app.frame - bg_fade_from) * 3 / BG_FADE : 0;
-    if (k >= 4)
-    {
-        bg_swap();
-        k = 0;
-    }
+        return;
+    int k = bg_fade_k();
     // sliding in from the browser: from the plain color, in quarters
     int k2 = p2 >= 256 ? 4 : p2 * 4 / 256;
     bool whole_rows = c0 == 0 && c1 == SCREEN_W;
@@ -1627,7 +1698,6 @@ static bool draw_background(int p2)
             memcpy(dst, src, (size_t)words * 4);
     }
     T->dirty = true;
-    return busy;
 }
 
 static bool sheet_on_top(int *sy);
@@ -1699,12 +1769,12 @@ static bool ui_draw_top_screen(void)
     uint32_t t = app.frame - app.text_t0;      // the song's texts start scrolling from their start
     int p = app_slide_p256();
     int p1 = smooth256(p * 256 / 154);
-    int p2 = smooth256((p - 102) * 256 / 154);
-    bool bg_busy = draw_background(p2);
+    int p2 = player_p2();
+    draw_background(p2);
     header();
     bool playing = player_state() == PLAYER_PLAYING;
     // the record and the visualizer move while playing; the rest only if text scrolls
-    bool anim = (app.slide > 0 && app.slide < SLIDE_TICKS) || bg_busy;
+    bool anim = app.slide > 0 && app.slide < SLIDE_TICKS;
 
     SongText st;
     song_text(app_current_track(), &st);
@@ -1717,7 +1787,8 @@ static bool ui_draw_top_screen(void)
     {
         draw_viz(256);
         draw_song_change(t);
-        return true;
+        song_change_parts();
+        return false;
     }
     if (p2 > 0)
     {
@@ -1769,7 +1840,7 @@ static bool ui_draw_top_screen(void)
         }
         else
             text_alpha = 2 * q - 256;
-        anim = true;
+        song_change_parts();
     }
     else
         gfx_blit(T, cover_x, 24, 128, 128, cover ? cover : default_cover);

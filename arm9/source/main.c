@@ -4592,6 +4592,17 @@ static void app_tick_all(void)
             redraw = true;
         }
     }
+    // it's drawn in the moving parts of its stage, each stage's first drawing whole
+    static int sa_phase = -1;
+    int sa_ph = ui_song_change_phase();
+    if (sa_ph != sa_phase)
+    {
+        sa_phase = sa_ph;
+        if (sa_ph >= 0)
+            redraw_t = true;
+    }
+    if (ui_top_tick())
+        redraw_t = true;        // the background: a step of its fade
     // the record: spins up to 33 1/3 rpm while playing, spins down when paused,
     // and stands still while a new one rolls out
     if (player_state() == PLAYER_PLAYING && !SA_PLAYER(app.sa_kind))

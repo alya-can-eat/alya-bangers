@@ -413,6 +413,8 @@ void ui_capture_list(void);
 // Draw both screens. Returns true if something on them moves by itself
 // (scrolling text, the record, the visualizer), so they need redrawing.
 bool ui_draw_top(void);
+bool ui_top_tick(void);         // every frame: the background's work; true: draw the top screen whole
+int ui_song_change_phase(void); // the song change's stage (its moving parts differ): drawn whole when it changes
 bool ui_draw_bottom(void);
 // Where things move on a screen (scrolling text, the record, the visualizer),
 // from its last drawing: if nothing else changed, drawing just these parts

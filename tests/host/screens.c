@@ -299,6 +299,64 @@ static bool partial_like_whole(Screen s)
     return moved && same;
 }
 
+// A song change drawn in its stage's moving parts (each stage's first drawing
+// whole, as main.c does) looks like it drawn whole, all the way; frames 1 to
+// 3 vblanks apart.
+static bool song_change_like_whole(const char *what)
+{
+    static uint16_t part[SCREEN_W * SCREEN_H];
+    Canvas *c = gfx_canvas(SCREEN_TOP);
+    int total = SA_STACK(app.sa_kind) ? SA_STACK_TICKS : (app.sa_kind == SA_JUMP ? SA_PRE_TICKS : 0) + SA_TICKS;
+    int ph = -2, n_parts = 0, bad = 0, wholes = 0;
+    long px_parts = 0;
+    for (int t = 0, k = 0; t < total; t += 1 + k++ % 3)
+    {
+        app.sa_t = t;
+        app.frame++;
+        app.vinyl_rot += 7;
+        UiRect parts[UI_MOVING_MAX];
+        int n = ui_moving(SCREEN_TOP, parts, UI_MOVING_MAX);
+        if (ui_song_change_phase() != ph || n == 0)
+        {
+            ph = ui_song_change_phase();
+            c->rows_only = false;
+            ui_draw_top();
+            wholes++;
+            continue;
+        }
+        for (int i = 0; i < n; i++)
+            px_parts += (parts[i].x1 - parts[i].x0) * (parts[i].y1 - parts[i].y0);
+        draw_screen(SCREEN_TOP, n, parts);
+        n_parts++;
+        memcpy(part, c->px, sizeof(part));
+        c->rows_only = false;
+        ui_draw_top();
+        int x0 = SCREEN_W, y0 = SCREEN_H, x1 = -1, y1 = -1, diff = 0;
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+            if (part[i] != c->px[i])
+            {
+                int x = i % SCREEN_W, y = i / SCREEN_W;
+                diff++;
+                x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1, y0 = y < y0 ? y : y0, y1 = y > y1 ? y : y1;
+            }
+        if (diff && bad++ < 3)
+            printf("  (%s, t %d, stage %d: %d pixels differ, x %d..%d, y %d..%d)\n", what, t, ph, diff, x0, x1, y0,
+                   y1);
+    }
+    printf("%s: %d drawings in parts (%ld%% of the screen each), %d whole, %d unlike whole\n", what, n_parts,
+           n_parts ? px_parts * 100 / n_parts / (SCREEN_W * SCREEN_H) : 0, wholes, bad);
+    return n_parts > 0 && bad == 0;
+}
+
+// How many times the top screen was drawn whole in the frames logged since `from`.
+static int top_wholes_since(uint32_t from)
+{
+    int n = 0;
+    for (uint32_t i = from; i < perf_logged; i++)
+        n += perf_log[i % PERF_LOG].draw[0] == 255;
+    return n;
+}
+
 static int find_row(const char *label)
 {
     for (int i = 0; i < app.n_items; i++)
@@ -722,6 +780,67 @@ static int demo(void)
     return failures != 0;
 }
 
+// Where the top screen's time goes (run under callgrind: ./screens card out profile):
+// drawn whole 20 times in each state, each state its own function.
+#define PROF __attribute__((noinline))
+static void prof_draw(void)
+{
+    for (int i = 0; i < 20; i++)
+    {
+        gfx_canvas(SCREEN_TOP)->rows_only = false;
+        ui_draw_top();
+    }
+}
+PROF static void prof_player_still(void) { prof_draw(); }
+PROF static void prof_skip_out(void) { prof_draw(); }
+PROF static void prof_skip_fly(void) { prof_draw(); }
+PROF static void prof_skip_roll(void) { prof_draw(); }
+PROF static void prof_browse_still(void) { prof_draw(); }
+PROF static void prof_browse_stack(void) { prof_draw(); }
+PROF static void prof_skip_real(void) { next_song(false); run(120); }
+PROF static void prof_browse_real(void) { next_song(false); run(60); }
+
+static int profile(void)
+{
+    uint32_t q[6] = { demo_track("Bandcamp/Nightglass/Afterglow Arcade/03 Midnight Tram.dsa"),
+                      demo_track("Bandcamp/Polar Moth/Frostbyte/01 Snowfield.dsa"),
+                      demo_track("Bandcamp/Sölve/Orbit/01 Solstice.dsa"),
+                      demo_track("Bandcamp/Mira Kestrel/Coastline Tapes/02 Harbor Lights.dsa"),
+                      demo_track("Bandcamp/Polar Moth/Frostbyte/01 Snowfield.dsa"),
+                      demo_track("Bandcamp/Sölve/Orbit/01 Solstice.dsa") };
+    play_tracks(q, 6, 0, false, SA_PUT);
+    run(90);
+    tap(128, BAR_Y + 14);
+    run(90);
+    printf("player mode %d, cover %p, state %d, track %u (%u)\n", app.player_mode, (void *)player_cover(), player_state(),
+           (unsigned)app_current_track(), (unsigned)q[0]);
+    prof_player_still();
+    next_song(false);
+    run(120);
+    int kind = SA_FORWARD;
+    app.sa_kind = kind;
+    app.sa_t = 8;
+    prof_skip_out();
+    app.sa_t = 22;
+    prof_skip_fly();
+    app.sa_t = 40;
+    prof_skip_roll();
+    app.sa_kind = SA_NONE;
+    run(10);
+    prof_skip_real();
+    tap(128, BAR_Y + 14);
+    run(90);
+    printf("player mode %d\n", app.player_mode);
+    prof_browse_still();
+    app.sa_kind = SA_LIFT;
+    app.sa_t = 9;
+    prof_browse_stack();
+    app.sa_kind = SA_NONE;
+    run(10);
+    prof_browse_real();
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);   // a crash keeps the lines printed so far
@@ -770,6 +889,12 @@ int main(int argc, char **argv)
     player_init();
     snprintf(music_root, sizeof(music_root), "%s", argv[1]);
     app_init();
+    if (argc > 3 && strcmp(argv[3], "profile") == 0)
+    {
+        lang_choose(LANG_EN);
+        run(30);
+        return profile();
+    }
     if (argc > 3 && strcmp(argv[3], "demo") == 0)
     {
         lang_choose(LANG_EN);
@@ -913,6 +1038,27 @@ int main(int argc, char **argv)
     press(KEY_L);
     check(app.sa_kind == SA_PUT, "previous song in browse mode puts it back on");
     run(30);
+    {
+        // drawn in its moving parts (the covers, the texts), like whole
+        press(KEY_R);
+        check(song_change_like_whole("the cover lifted off"), "the cover lifted off: in parts, like whole");
+        app.sa_kind = SA_NONE;
+        redraw = true;
+        run(4);
+        press(KEY_L);
+        check(song_change_like_whole("the cover put on"), "the cover put on: in parts, like whole");
+        app.sa_kind = SA_NONE;
+        redraw = true;
+        run(30);
+        uint32_t from = perf_logged;
+        press(KEY_R);
+        run(60);
+        int w = top_wholes_since(from);
+        printf("next song in browse mode: the top screen drawn whole %d times\n", w);
+        check(w <= 4, "next song in browse mode: the top screen drawn whole a few times only");
+        press(KEY_L);
+        run(30);
+    }
     tap(100, LIST_Y + 8);   // back to track 1 for the rest
     run(30);
     check(queue_pos() == 0, "track 1 again");
@@ -1187,6 +1333,34 @@ int main(int argc, char **argv)
     tap(240, 8);
     film("anim_jump", 80);
     check(app.sa_kind == SA_NONE, "the jump animation ends");
+    {
+        // drawn in each stage's moving parts, like whole all the way
+        tap(178, 100);      // next
+        check(song_change_like_whole("next song"), "next song: in parts, like whole");
+        app.sa_kind = SA_NONE;
+        redraw = true;
+        run(4);
+        tap(78, 100);       // previous
+        check(app.sa_kind == SA_BACK && song_change_like_whole("previous song"), "previous song: in parts, like whole");
+        app.sa_kind = SA_NONE;
+        redraw = true;
+        run(4);
+        tap(236, 146);      // queue
+        tap(100, 20 + 4 * ROW_H + 8);
+        tap(240, 8);
+        check(app.sa_kind == SA_JUMP && song_change_like_whole("a jump"), "a jump: in parts, like whole");
+        app.sa_kind = SA_NONE;
+        redraw = true;
+        run(120);
+        // and drawn whole: each stage's start, the background's fade in its
+        // three steps (it was every frame: about 40 times)
+        uint32_t from = perf_logged;
+        tap(178, 100);
+        run(120);
+        int w = top_wholes_since(from);
+        printf("next song in the player: the top screen drawn whole %d times\n", w);
+        check(w <= 10, "next song in the player: the top screen drawn whole a few times only");
+    }
     press(KEY_START);   // pause
     run(40);
     check(app.vinyl_speed == 0, "paused: the record spins down and stops");
