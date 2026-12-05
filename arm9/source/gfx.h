@@ -2,7 +2,8 @@
 //
 // Both screens as 256x192 16-bit bitmaps. Drawing goes to a back buffer in
 // RAM; gfx_present() copies changed screens to VRAM during vblank. Every
-// primitive is clipped to the canvas' clip rectangle.
+// primitive is clipped to the canvas' clip rectangle. The bottom screen has
+// a second layer over it, for slides (gfx_over_...).
 
 #ifndef DSPLAYER_GFX_H__
 #define DSPLAYER_GFX_H__
@@ -90,5 +91,41 @@ void gfx_blit_scaled(Canvas *c, int x, int y, int size, const uint16_t *src128);
 
 // Mix two colors: t = 0..256 parts of a.
 uint16_t gfx_mix(uint16_t a, uint16_t b, int t);
+
+// ---- the bottom screen's second layer
+// A picture over the bottom canvas that the hardware moves: something sliding
+// is drawn into it once, then only where it is changes (no drawing, nothing
+// copied). Two screens wide (OVER_W): a page pushing another one out is both.
+// Its pixels with bit 15 clear are see-through; only its rows inside the
+// window (all the screen's width) show. All of it shows from the next
+// gfx_present on, with what the canvas has then.
+#define OVER_W      512
+#define OVER_PATH   48          // where it is, vblank by vblank
+#define OVER_STRIP  24          // rows of it drawn anew while it shows (gfx_over_strip)
+
+// Rows y0..y1 - 1 of a picture (256 wide, src: its row y0) into the layer at
+// x = half * 256, now (it must not be showing).
+void gfx_over_load(const uint16_t *src, int half, int y0, int y1);
+// The screen's rows y0..y1 - 1 as it shows them now into the layer (at x = 0).
+void gfx_over_take(int y0, int y1);
+// Rows y0..y1 - 1 (at most OVER_STRIP) drawn anew while it shows: copied at the next gfx_present.
+void gfx_over_strip(const uint16_t *src, int half, int y0, int y1);
+// Shown from the next gfx_present (or still shown), seen in rows wy0..wy1 - 1.
+void gfx_over_show(int wy0, int wy1);
+void gfx_over_hide(void);
+bool gfx_over_shown(void);      // (from the next gfx_present)
+// Where its (0, 0) is on the screen: (xs[k], ys[k]) at vblank vbl + k, the
+// last one after that; from the next gfx_present on.
+void gfx_over_track(uint32_t vbl, const int16_t *xs, const int16_t *ys, int n);
+// The vblank interrupt: it moves the layer.
+void gfx_vblank(uint32_t vbl);
+
+#ifndef __NDS__
+// (tests) The bottom screen as it shows after the next gfx_present, at vblank
+// vbl: the canvas with the layer over it.
+void gfx_bottom_seen(uint16_t *out, uint32_t vbl);
+// (tests) Where the layer is at vblank vbl, after the next gfx_present.
+void gfx_over_where(uint32_t vbl, int *x, int *y);
+#endif
 
 #endif

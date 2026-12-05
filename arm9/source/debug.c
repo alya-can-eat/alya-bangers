@@ -563,7 +563,7 @@ static char *put_events(char *o, uint8_t e)
 {
     static const struct { uint8_t bit; char c; } evs[] = {
         { PERF_EV_SONG, 'S' }, { PERF_EV_OPEN, 'O' }, { PERF_EV_BLOCK, 'K' },
-        { PERF_EV_SAVE, 'W' }, { PERF_EV_PLAY, 'P' }, { PERF_EV_SHIFT, 'M' },
+        { PERF_EV_SAVE, 'W' }, { PERF_EV_PLAY, 'P' }, { PERF_EV_SHIFT, 'M' }, { PERF_EV_HW, 'H' },
     };
     char *o0 = o;
     for (unsigned j = 0; j < sizeof(evs) / sizeof(evs[0]); j++)
@@ -833,7 +833,8 @@ bool debug_save_start(char *name, int size, const int moving[2], const int own[2
         "# top, bottom: - not drawn, pN in N parts, W whole (a: asked for, n: animating, t: every 10 s, d: the debug screen)\n"
         "# copied: pixels copied to the screens; ring: blocks of music ready (-1 not playing)\n"
         "# sd_kib: read from the card; eq: samples equalized; keys: A B X Y L R s(elect) S(tart) ^ v < > T(ouch) h(inge)\n"
-        "# events: S another song, O a song opened, K a block read, W saved, P a play counted, M a list's rows moved\n");
+        "# events: S another song, O a song opened, K a block read, W saved, P a play counted, M a list's rows moved,\n"
+        "#   H the hardware slides something on the bottom screen\n");
     out("frame,time,vbl,sd,eq,top,bottom,copy,rest,all,top,bottom,copied,ring,sd_kib,eq,keys,events,shown\n");
     for (uint32_t i = 0; i < n0; i++)
         log[i] = perf_log[(perf_logged - n0 + i) % PERF_LOG];

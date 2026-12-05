@@ -81,11 +81,13 @@ bool sim_play_block(int16_t *left, int16_t *right)
 
 // ---- video, input, power, storage mocks
 
-static u16 vram[2][256 * 256];
+// the top screen (sub engine, layer 3: id 7); the bottom's canvas (main, 2)
+// and the layer over it (main, 3: two screens wide)
+static u16 vram_top[256 * 256], vram_bottom[256 * 256], vram_over[512 * 256];
 
-int bgInit(int layer, int type, int size, int map, int tile) { return 0; }
-int bgInitSub(int layer, int type, int size, int map, int tile) { return 1; }
-u16 *bgGetGfxPtr(int id) { return vram[id & 1]; }
+int bgInit(int layer, int type, int size, int map, int tile) { return layer; }
+int bgInitSub(int layer, int type, int size, int map, int tile) { return layer + 4; }
+u16 *bgGetGfxPtr(int id) { return id == 7 ? vram_top : (id == 3 ? vram_over : vram_bottom); }
 void swiWaitForVBlank(void) {}
 
 static uint32_t keys_down, keys_held;

@@ -57,6 +57,9 @@ static bool redraw = true;
 static bool redraw_b;
 // Only the top screen (the search results on it).
 static bool redraw_t;
+// The bottom screen drawn before the top one (a slide by the hardware begins
+// or ends: it shows with what's under it).
+static bool bottom_first;
 // The frame's end for what can wait (reading ahead, the equalizer, saving
 // the debug data): app_tick.
 static uint32_t frame_deadline;
@@ -3292,7 +3295,7 @@ static void flash(int id)
     app.press_id = id;
     app.press_down = false;
     app.press_until = app.frame + 6;
-    redraw = true;
+    redraw_b = true;            // (the buttons are on the bottom screen)
 }
 
 static int fdrag_from;              // filter choices: where the stylus started scrolling them
@@ -4039,6 +4042,7 @@ static void handle_lid(uint32_t held, uint32_t down)
             {
                 // and then really black: both screens filled and shown, so the
                 // last frame is black whatever the display keeps
+                ui_slides_stop();
                 for (int s = 0; s < 2; s++)
                     gfx_fill(gfx_canvas((Screen)s), 0, 0, SCREEN_W, SCREEN_H, COLOR(0, 0, 0));
                 gfx_present();
@@ -4124,7 +4128,8 @@ static void launch_tick(uint32_t elapsed)
     save_now();
     stats_save();
     boot_nds(app.paths.launcher);
-    // still here: it couldn't start; the app comes back as it was
+    // still here: it couldn't start; the app comes back as it was (VRAM had other things in it)
+    ui_slides_stop();
     app.launch_t = 0;
     player_fade_out(0);
     lid_fade_in = 0;
@@ -4575,7 +4580,9 @@ static void app_tick_all(void)
     else if (player_state() == PLAYER_PLAYING && ticks - last_save > SAVE_EVERY)
         save_now();
 
-    // slide between browsing and the player
+    // slide between browsing and the player. What slides only on the bottom
+    // screen: slid_b (drawn again there, unless the hardware moves it: ui_bottom_tick)
+    bool slid_b = false;
     int target = app.player_mode ? SLIDE_TICKS : 0;
     if (app.slide != target)
     {
@@ -4584,12 +4591,13 @@ static void app_tick_all(void)
             app.slide = app.slide + step > target ? target : app.slide + step;
         else
             app.slide = app.slide - step < target ? target : app.slide - step;
-        redraw = true;
+        redraw_t = true;
+        slid_b = true;
     }
     if (app.tab_anim > 0)
     {
         app.tab_anim = app.tab_anim > (int)elapsed ? app.tab_anim - (int)elapsed : 0;
-        redraw = true;
+        slid_b = true;
     }
     // song change on the top screen
     if (app.sa_kind != SA_NONE)
@@ -4638,7 +4646,7 @@ static void app_tick_all(void)
             menu_opened = true;
         }
         last_overlay = app.overlay;
-        redraw = true;
+        redraw_b = true;        // (menus are on the bottom screen only)
     }
     int ov_target = app.overlay != OV_NONE ? OV_TICKS : 0;
     if (app.ov_t != ov_target)
@@ -4647,7 +4655,7 @@ static void app_tick_all(void)
             app.ov_t = app.ov_t + (int)elapsed > ov_target ? ov_target : app.ov_t + (int)elapsed;
         else
             app.ov_t = app.ov_t - (int)elapsed < 0 ? 0 : app.ov_t - (int)elapsed;
-        redraw = true;
+        slid_b = true;
     }
     if (app.ov_t == 0 && app.overlay == OV_NONE)
         app.ov_vis = OV_NONE;
@@ -4659,14 +4667,14 @@ static void app_tick_all(void)
             app.page_t = app.page_t + (int)elapsed > page_target ? page_target : app.page_t + (int)elapsed;
         else
             app.page_t = app.page_t - (int)elapsed < 0 ? 0 : app.page_t - (int)elapsed;
-        redraw = true;
+        slid_b = true;
     }
     if (app.page_t == 0 && app.set_page != PAGE_TOP && app.set_shown != app.set_page)
     {
         // back out of a page in a page (Misc › Launcher): its page is the one in place now
         app.set_shown = app.set_page;
         app.page_t = TAB_TICKS;
-        redraw = true;
+        redraw_b = true;
     }
 
     // the picker slides in over its page and back out; gone with the settings
@@ -4677,7 +4685,7 @@ static void app_tick_all(void)
     {
         app.pick_t += app.pick_t < pick_target ? (int)elapsed : -(int)elapsed;
         app.pick_t = app.pick_t < 0 ? 0 : (app.pick_t > TAB_TICKS ? TAB_TICKS : app.pick_t);
-        redraw = true;
+        slid_b = true;
     }
     // the language page the same way
     if (app.ov_vis != OV_SETTINGS && (app.lang_open || app.lang_t))
@@ -4690,7 +4698,7 @@ static void app_tick_all(void)
     {
         app.lang_t += app.lang_t < lang_target ? (int)elapsed : -(int)elapsed;
         app.lang_t = app.lang_t < 0 ? 0 : (app.lang_t > TAB_TICKS ? TAB_TICKS : app.lang_t);
-        redraw = true;
+        slid_b = true;
     }
     if (!app.picking && app.pick_t == 0 && app.pick)
     {
@@ -4714,7 +4722,7 @@ static void app_tick_all(void)
         {
             app.choice_t += app.choice_t < target ? (int)elapsed : -(int)elapsed;
             app.choice_t = app.choice_t < 0 ? 0 : (app.choice_t > OV_TICKS ? OV_TICKS : app.choice_t);
-            redraw = true;
+            slid_b = true;
         }
     }
     {
@@ -4723,7 +4731,7 @@ static void app_tick_all(void)
         {
             app.pride_t += app.pride_t < target ? (int)elapsed : -(int)elapsed;
             app.pride_t = app.pride_t < 0 ? 0 : (app.pride_t > OV_TICKS ? OV_TICKS : app.pride_t);
-            redraw = true;
+            slid_b = true;
         }
     }
     {
@@ -4733,7 +4741,7 @@ static void app_tick_all(void)
             app.presets_t += app.presets_t < target ? (int)elapsed : -(int)elapsed;
             if (app.presets_t > OV_TICKS) app.presets_t = OV_TICKS;
             if (app.presets_t < 0) app.presets_t = 0;
-            redraw = true;
+            slid_b = true;
         }
     }
 
@@ -4783,7 +4791,7 @@ static void app_tick_all(void)
             app.fpage_t += app.fpage_t < fp_target ? (int)elapsed : -(int)elapsed;
             if (app.fpage_t > TAB_TICKS) app.fpage_t = TAB_TICKS;
             if (app.fpage_t < 0) app.fpage_t = 0;
-            redraw = true;
+            slid_b = true;
         }
         for (int k = 0; k < F_COUNT; k++)
         {
@@ -4885,6 +4893,13 @@ static void app_tick_all(void)
         last_min = minute;
         mark_changed(SCREEN_TOP, 0, 0, SCREEN_W, 16);
     }
+    // a button lights up and goes out again (a moment after the tap): drawn
+    // again then, not all the while
+    static bool was_lit;
+    bool lit_now = app.press_id != BTN_NONE && (app.press_down || app.frame < app.press_until);
+    if (lit_now != was_lit)
+        redraw_b = true;
+    was_lit = lit_now;
     if (app.frame / 15 != prev_frame / 15)
     {
         // the cursor blinks (the search's query, a name being typed): only
@@ -4912,6 +4927,20 @@ static void app_tick_all(void)
         perf_view(DEBUG_VIEW(app.player_mode ? 1 : 0, app.ov_vis, app.tab, list, app.debug_at, sliding ? 1 : 0,
                              lid_closed ? 1 : 0, app.frame < app.toast_until ? 1 : 0));
     }
+    // slides on the bottom screen: the hardware moves them, else they're drawn again
+    UiRect hw_part;
+    int hw = ui_bottom_tick(now, &hw_part);
+    if (hw & HW_ON)
+        perf_event(PERF_EV_HW);
+    if (hw & HW_DRAW)
+    {
+        redraw_b = true;
+        bottom_first = true;    // with the layer: it shows with the next copy to the screens
+    }
+    if (hw_part.y1 > hw_part.y0)
+        mark_changed(SCREEN_BOTTOM, hw_part.x0, hw_part.y0, hw_part.x1, hw_part.y1);
+    if (slid_b && !(hw & HW_ON))
+        redraw_b = true;
     if (lid_closed)
         return;
     update_thumb();
@@ -4953,7 +4982,7 @@ static void app_tick_all(void)
         need_top = now - debug_drawn >= DEBUG_EVERY;    // it changes little from frame to frame
     else if (app.debug_at == DEBUG_BOTTOM)
         need_bottom = now - debug_drawn >= DEBUG_EVERY;
-    if (need_top && (top_turn || !need_bottom))
+    if (need_top && (top_turn || !need_bottom) && !(bottom_first && need_bottom))
     {
         uint32_t t0 = perf_ticks();
         bool part = !dirty_top && !anim_top && app.debug_at != DEBUG_TOP;
@@ -5000,6 +5029,7 @@ static void app_tick_all(void)
         changed_n[SCREEN_BOTTOM] = 0;
         dirty_bottom = false;
         top_turn = true;
+        bottom_first = false;
     }
     player_service_until(frame_deadline);   // what's left of the frame: reading ahead, the equalizer
     debug_save_tick();                      // and then of that, saving the debug data
@@ -5009,6 +5039,7 @@ static void app_tick_all(void)
 static void on_vblank(void)
 {
     vblank_count++;
+    gfx_vblank(vblank_count);   // a slide on the bottom screen moves on
 }
 #endif
 

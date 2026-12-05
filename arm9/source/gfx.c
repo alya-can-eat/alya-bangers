@@ -14,18 +14,45 @@ static Canvas canvases[2] = {
 };
 static uint16_t *vram[2];
 
+// The bottom screen's second layer (gfx_over_...): its pixels in VRAM, how it
+// shows now and from the next gfx_present.
+typedef struct {
+    bool shown;
+    int wy0, wy1;               // the rows it's seen in
+    uint32_t vbl;               // where it is: (xs[k], ys[k]) at vblank vbl + k
+    int n;
+    int16_t xs[OVER_PATH], ys[OVER_PATH];
+} Over;
+static uint16_t *vram_over;
+static Over over_on;            // as the screen has it (the vblank interrupt moves it)
+static Over over_next;          // from the next gfx_present
+static bool over_dirty;         // over_next is new
+static volatile uint32_t over_vbl;     // the last vblank
+static uint16_t strip_px[SCREEN_W * OVER_STRIP] __attribute__((aligned(32)));
+static int strip_half, strip_y0, strip_y1;     // rows to copy into it (y1 > y0)
+
 void gfx_init(void)
 {
     videoSetMode(MODE_5_2D);
     videoSetModeSub(MODE_5_2D);
-    vramSetBankA(VRAM_A_MAIN_BG);
+    // The bottom screen on the main engine: its canvas and the layer over it
+    // (two screens wide) take VRAM A, B and D. The top screen on the sub
+    // engine, in C.
+    vramSetBankA(VRAM_A_MAIN_BG_0x06000000);
+    vramSetBankB(VRAM_B_MAIN_BG_0x06020000);
+    vramSetBankD(VRAM_D_MAIN_BG_0x06040000);
     vramSetBankC(VRAM_C_SUB_BG);
-    lcdMainOnTop();
+    lcdMainOnBottom();
 
-    int top = bgInit(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
-    int bottom = bgInitSub(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
+    int top = bgInitSub(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
+    int bottom = bgInit(2, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
+    int over = bgInit(3, BgType_Bmp16, BgSize_B16_512x256, 8, 0);  // at 0x06020000
+    bgSetPriority(bottom, 1);
+    bgSetPriority(over, 0);     // in front
+    bgHide(over);
     vram[SCREEN_TOP] = bgGetGfxPtr(top);
     vram[SCREEN_BOTTOM] = bgGetGfxPtr(bottom);
+    vram_over = bgGetGfxPtr(over);
 }
 
 Canvas *gfx_canvas(Screen s)
@@ -53,9 +80,26 @@ static void copy_area(Canvas *c, uint16_t *to, int x0, int y0, int x1, int y1)
     }
 }
 
+static void over_apply(void);
+
 uint32_t gfx_present(void)
 {
     uint32_t pixels = 0;
+    // the second layer: rows of it drawn anew; shown before the canvases
+    // are copied (the copy may go on into the frame), hidden after it
+    if (strip_y1 > strip_y0)
+    {
+        for (int y = strip_y0; y < strip_y1; y++)
+            dmaCopy(strip_px + (y - strip_y0) * SCREEN_W, vram_over + y * OVER_W + strip_half * SCREEN_W, SCREEN_W * 2);
+        pixels += (uint32_t)((strip_y1 - strip_y0) * SCREEN_W);
+        strip_y1 = strip_y0;
+    }
+    bool apply = over_dirty;
+    if (apply && over_next.shown)
+    {
+        over_apply();
+        apply = false;
+    }
     for (int i = 0; i < 2; i++)
     {
         Canvas *c = &canvases[i];
@@ -76,8 +120,179 @@ uint32_t gfx_present(void)
         c->rows_only = false;
         c->n_areas = 0;
     }
+    if (apply)
+        over_apply();
     return pixels;
 }
+
+// ---- the bottom screen's second layer
+
+// Where it is at vblank v.
+static void over_at(const Over *o, uint32_t v, int *x, int *y)
+{
+    if (o->n <= 0)
+    {
+        *x = *y = 0;
+        return;
+    }
+    int32_t k = (int32_t)(v - o->vbl);
+    k = k < 0 ? 0 : (k >= o->n ? o->n - 1 : k);
+    *x = o->xs[k];
+    *y = o->ys[k];
+}
+
+static void over_move(int x, int y)
+{
+#ifdef __NDS__
+    // an affine layer: the picture's pixel at the screen's (0, 0), 1/256 pixels
+    REG_BG3X = -x * 256;
+    REG_BG3Y = -y * 256;
+#else
+    (void)x, (void)y;
+#endif
+}
+
+// over_next to the screen (in vblank).
+static void over_apply(void)
+{
+    int ime = enterCriticalSection();
+    over_on = over_next;
+    over_dirty = false;
+    leaveCriticalSection(ime);
+    int x, y;
+    over_at(&over_on, over_vbl, &x, &y);
+    over_move(x, y);
+#ifdef __NDS__
+    if (!over_on.shown)
+    {
+        REG_DISPCNT &= ~(DISPLAY_BG3_ACTIVE | DISPLAY_WIN0_ON | DISPLAY_WIN1_ON);
+        return;
+    }
+    if (over_on.wy0 <= 0 && over_on.wy1 >= SCREEN_H)
+        REG_DISPCNT &= ~(DISPLAY_WIN0_ON | DISPLAY_WIN1_ON);
+    else
+    {
+        // all the width: window 0 from x = 1 to the right edge (its right end
+        // before its left one), window 1 the first column
+        REG_WIN0H = (1 << 8) | 0;
+        REG_WIN1H = (0 << 8) | 1;
+        REG_WIN0V = (uint16_t)((over_on.wy0 << 8) | over_on.wy1);     // (write-only: not chained)
+        REG_WIN1V = (uint16_t)((over_on.wy0 << 8) | over_on.wy1);
+        REG_WININ = (BIT(2) | BIT(3)) | ((BIT(2) | BIT(3)) << 8);  // both layers inside
+        REG_WINOUT = BIT(2);                                       // the canvas outside
+        REG_DISPCNT |= DISPLAY_WIN0_ON | DISPLAY_WIN1_ON;
+    }
+    REG_DISPCNT |= DISPLAY_BG3_ACTIVE;
+#endif
+}
+
+void gfx_vblank(uint32_t vbl)
+{
+    over_vbl = vbl;
+    if (over_on.shown && over_on.n > 1)
+    {
+        int x, y;
+        over_at(&over_on, vbl, &x, &y);
+        over_move(x, y);
+    }
+}
+
+void gfx_over_load(const uint16_t *src, int half, int y0, int y1)
+{
+    if (y1 <= y0)
+        return;
+    DC_FlushRange(src, (y1 - y0) * SCREEN_W * 2);
+    for (int y = y0; y < y1; y++)
+        dmaCopy(src + (y - y0) * SCREEN_W, vram_over + y * OVER_W + half * SCREEN_W, SCREEN_W * 2);
+}
+
+void gfx_over_take(int y0, int y1)
+{
+    for (int y = y0; y < y1; y++)
+        dmaCopy(vram[SCREEN_BOTTOM] + y * SCREEN_W, vram_over + y * OVER_W, SCREEN_W * 2);
+}
+
+void gfx_over_strip(const uint16_t *src, int half, int y0, int y1)
+{
+    if (y1 - y0 > OVER_STRIP)
+        y1 = y0 + OVER_STRIP;
+    if (y1 <= y0)
+        return;
+    memcpy(strip_px, src, (size_t)(y1 - y0) * SCREEN_W * 2);
+    DC_FlushRange(strip_px, (y1 - y0) * SCREEN_W * 2);
+    strip_half = half;
+    strip_y0 = y0;
+    strip_y1 = y1;
+}
+
+void gfx_over_show(int wy0, int wy1)
+{
+    if (!over_next.shown || over_next.wy0 != wy0 || over_next.wy1 != wy1)
+    {
+        over_next.shown = true;
+        over_next.wy0 = wy0;
+        over_next.wy1 = wy1;
+        over_dirty = true;
+    }
+}
+
+void gfx_over_hide(void)
+{
+    if (over_next.shown)
+    {
+        over_next.shown = false;
+        over_dirty = true;
+    }
+    strip_y1 = strip_y0;
+}
+
+bool gfx_over_shown(void)
+{
+    return over_next.shown;
+}
+
+void gfx_over_track(uint32_t vbl, const int16_t *xs, const int16_t *ys, int n)
+{
+    n = n > OVER_PATH ? OVER_PATH : n;
+    over_next.vbl = vbl;
+    over_next.n = n;
+    memcpy(over_next.xs, xs, (size_t)n * sizeof(int16_t));
+    memcpy(over_next.ys, ys, (size_t)n * sizeof(int16_t));
+    over_dirty = true;
+}
+
+#ifndef __NDS__
+void gfx_over_where(uint32_t vbl, int *x, int *y)
+{
+    over_at(&over_next, vbl, x, y);
+}
+
+void gfx_bottom_seen(uint16_t *out, uint32_t vbl)
+{
+    memcpy(out, canvases[SCREEN_BOTTOM].px, SCREEN_W * SCREEN_H * 2);
+    if (!over_next.shown)
+        return;
+    int x, y;
+    over_at(&over_next, vbl, &x, &y);
+    for (int sy = over_next.wy0 < 0 ? 0 : over_next.wy0; sy < over_next.wy1 && sy < SCREEN_H; sy++)
+    {
+        int oy = sy - y;
+        if (oy < 0 || oy >= 256)
+            continue;
+        for (int sx = 0; sx < SCREEN_W; sx++)
+        {
+            int ox = sx - x;
+            if (ox < 0 || ox >= OVER_W)
+                continue;
+            uint16_t p = vram_over[oy * OVER_W + ox];
+            if (oy >= strip_y0 && oy < strip_y1 && ox >= strip_half * SCREEN_W && ox < (strip_half + 1) * SCREEN_W)
+                p = strip_px[(oy - strip_y0) * SCREEN_W + ox - strip_half * SCREEN_W];
+            if (p & 0x8000)
+                out[sy * SCREEN_W + sx] = p;
+        }
+    }
+}
+#endif
 
 static int area_of(int x0, int y0, int x1, int y1)
 {

@@ -25,10 +25,18 @@ static int failures;
 static int toast_warnings;     // toasts that scroll even with a short name in them
 static bool film_on;        // ./screens card out frames: also write every frame of the song changes
 
+// A vblank, as on the DS: the interrupt, then what was drawn to the screens.
+static void vblank(void)
+{
+    vblank_count++;
+    gfx_vblank(vblank_count);
+    gfx_present();
+}
+
 // One vblank. The simulated ARM7 finishes a 4096-frame block every 7.5 vblanks.
 static void tick(uint32_t held)
 {
-    vblank_count++;
+    vblank();
     sim_set_keys(0, held);
     app_tick();
     play_clock += 2;
@@ -42,7 +50,7 @@ static void tick(uint32_t held)
 // One vblank with a key going down (pressed in this frame).
 static void tick_down(uint32_t key)
 {
-    vblank_count++;
+    vblank();
     sim_set_keys(key, key);
     app_tick();
     play_clock += 2;
@@ -61,7 +69,7 @@ static void run(int n)
 
 static void press(uint32_t key)
 {
-    vblank_count++;
+    vblank();
     sim_set_keys(key, key);
     app_tick();
     run(2);
@@ -107,7 +115,9 @@ static void shot(const char *name)
     snprintf(path, sizeof(path), "%s/%s.ppm", out_dir, name);
     FILE *f = fopen(path, "wb");
     fprintf(f, "P6\n256 400\n255\n");
-    const uint16_t *s[2] = { gfx_canvas(SCREEN_TOP)->px, gfx_canvas(SCREEN_BOTTOM)->px };
+    static uint16_t seen[SCREEN_W * SCREEN_H];
+    gfx_bottom_seen(seen, vblank_count + 1);        // (with what slides over it)
+    const uint16_t *s[2] = { gfx_canvas(SCREEN_TOP)->px, seen };
     for (int y = 0; y < 400; y++)
     {
         for (int x = 0; x < 256; x++)
@@ -141,7 +151,9 @@ static void film_screen(const char *prefix, int n, Screen which)
         snprintf(path, sizeof(path), "%s/%s_%03d.ppm", out_dir, prefix, i);
         FILE *f = fopen(path, "wb");
         fprintf(f, "P6\n256 192\n255\n");
-        const uint16_t *s = gfx_canvas(which)->px;
+        static uint16_t seen[SCREEN_W * SCREEN_H];
+        gfx_bottom_seen(seen, vblank_count + 1);
+        const uint16_t *s = which == SCREEN_TOP ? gfx_canvas(which)->px : seen;
         for (int k = 0; k < 256 * 192; k++)
         {
             int r = s[k] & 31, g = (s[k] >> 5) & 31, b = (s[k] >> 10) & 31;
@@ -417,6 +429,74 @@ static int top_wholes_since(uint32_t from)
     for (uint32_t i = from; i < perf_logged; i++)
         n += perf_log[i % PERF_LOG].draw[0] == 255;
     return n;
+}
+
+static int bottom_wholes_since(uint32_t from)
+{
+    int n = 0;
+    for (uint32_t i = from; i < perf_logged; i++)
+        n += perf_log[i % PERF_LOG].draw[1] == 255;
+    return n;
+}
+
+// ---- slides moved by the hardware (the layer over the bottom screen)
+
+// The bottom screen as it shows next (the layer over the canvas) against its
+// usual drawing now: how many pixels differ.
+static int hw_unlike(void)
+{
+    static uint16_t seen[SCREEN_W * SCREEN_H], usual[SCREEN_W * SCREEN_H];
+    gfx_bottom_seen(seen, vblank_count + 1);
+    ui_bottom_usual(usual);
+    int n = 0, x0 = 999, y0 = 999, x1 = -1, y1 = -1;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        if (seen[i] != usual[i])
+        {
+            n++;
+            int x = i % SCREEN_W, y = i / SCREEN_W;
+            x0 = x < x0 ? x : x0, y0 = y < y0 ? y : y0, x1 = x > x1 ? x : x1, y1 = y > y1 ? y : y1;
+        }
+    if (n && getenv("HW_DIFF"))
+        printf("  unlike: %d pixels in %d,%d..%d,%d\n", n, x0, y0, x1, y1);
+    return n;
+}
+
+// A slide just begun on the bottom screen, frame by frame: moved by the
+// hardware, looking as drawn the usual way (but for scrolling text in what
+// slides: it waits in the layer; at most max_unlike pixels), the bottom
+// screen drawn whole only a few times. Then as drawn whole, the layer gone.
+static void hw_slide(const char *what, int frames, int max_wholes, int max_unlike)
+{
+    uint32_t from = perf_logged;
+    int hw = 0, worst = 0, worst_at = -1, unlike_sum = 0, ahead_wrong = 0;
+    for (int i = 0; i < frames; i++)
+    {
+        // where the hardware will have moved it a vblank later (the frame
+        // after the next one, if this one took long): where the next frame has it
+        bool was = gfx_over_shown();
+        int ax, ay;
+        gfx_over_where(vblank_count + 2, &ax, &ay);
+        tick(0);
+        int x, y;
+        gfx_over_where(vblank_count + 1, &x, &y);
+        ahead_wrong += was && gfx_over_shown() && (x != ax || y != ay);
+        hw += gfx_over_shown();
+        int u = hw_unlike();
+        unlike_sum += u;
+        if (u > worst)
+            worst = u, worst_at = i;
+    }
+    int wholes = bottom_wholes_since(from);
+    printf("%s: %d of %d frames by the hardware, the bottom drawn whole %d times; unlike the usual drawing: "
+           "at most %d pixels (frame %d), %d in all\n", what, hw, frames, wholes, worst, worst_at, unlike_sum);
+    char m[200];
+    snprintf(m, sizeof(m), "%s: by the hardware, as drawn the usual way, drawn whole at most %d times", what, max_wholes);
+    check(hw >= frames - 6 && worst <= max_unlike && wholes <= max_wholes, m);
+    snprintf(m, sizeof(m), "%s: between frames the hardware moves it on to where the next frame has it", what);
+    check(ahead_wrong == 0, m);
+    run(4);
+    snprintf(m, sizeof(m), "%s: then the layer gone, the screen as drawn whole", what);
+    check(!gfx_over_shown() && bottom_like_whole_keep() && hw_unlike() == 0, m);
 }
 
 static int find_row(const char *label)
@@ -1154,7 +1234,7 @@ int main(int argc, char **argv)
 
     // ---- lid: fade to black, then the light goes off; fade in when opened
     sim_set_keys(KEY_LID, KEY_LID);
-    vblank_count++;
+    vblank();
     app_tick();
     for (int i = 0; i < LID_OUT + 2; i++)
         tick(KEY_LID);
@@ -2124,12 +2204,12 @@ int main(int argc, char **argv)
               "the toast shows over the player, over the tabs, 4 px above the screen's bottom");
         shot("05g_player_hold");
         sim_set_keys(KEY_LID, KEY_LID);
-        vblank_count++;
+        vblank();
         app_tick();
         for (int i = 0; i < LID_OUT + 2; i++)
             tick(KEY_LID);
         sim_set_keys(KEY_LID | KEY_R, KEY_LID | KEY_R);
-        vblank_count++;
+        vblank();
         app_tick();
         tick(KEY_LID);
         check(lid_closed && queue_pos() == 0, "the lid closed, R: still the same song");
@@ -2143,12 +2223,12 @@ int main(int argc, char **argv)
             check(!row, "Hold is in the player only, not in Settings › Playback");
         }
         sim_set_keys(KEY_LID, KEY_LID);
-        vblank_count++;
+        vblank();
         app_tick();
         for (int i = 0; i < LID_OUT + 2; i++)
             tick(KEY_LID);
         sim_set_keys(KEY_LID | KEY_R, KEY_LID | KEY_R);
-        vblank_count++;
+        vblank();
         app_tick();
         tick(KEY_LID);
         check(lid_closed && queue_pos() == 1, "and R with the lid closed: the next song");
@@ -4209,7 +4289,7 @@ int main(int argc, char **argv)
         tap(100, SET_Y + 2 * SET_H + 10);
         check(app.set.launch_hold, "Hold START on");
         sim_set_keys(KEY_START, KEY_START);
-        vblank_count++;
+        vblank();
         app_tick();
         for (int i = 0; i < 10; i++)
             tick(KEY_START);
@@ -4220,7 +4300,7 @@ int main(int argc, char **argv)
         check(player_state() == PLAYER_PLAYING, "a press again: plays");
         sim_booted[0] = 0;
         sim_set_keys(KEY_START, KEY_START);
-        vblank_count++;
+        vblank();
         app_tick();
         for (int i = 0; i < HOLD_START / 2; i++)
             tick(KEY_START);
@@ -4372,7 +4452,7 @@ int main(int argc, char **argv)
         check(app.overlay == OV_NONE, "(back to the list)");
         // a short press: it slides when let go
         sim_set_keys(KEY_SELECT, KEY_SELECT);
-        vblank_count++;
+        vblank();
         app_tick();
         for (int i = 0; i < 5; i++)
             tick(KEY_SELECT);
@@ -4382,7 +4462,7 @@ int main(int argc, char **argv)
         check(app.player_mode && app.debug_at == DEBUG_OFF, "let go soon: to the player");
         // held: the debug screen on top, the player stays below
         sim_set_keys(KEY_SELECT, KEY_SELECT);
-        vblank_count++;
+        vblank();
         app_tick();
         for (int i = 0; i < HOLD_SELECT; i++)
             tick(KEY_SELECT);
@@ -4444,7 +4524,7 @@ int main(int argc, char **argv)
         press(KEY_A);
         // held again: on the bottom screen, the top one as always
         sim_set_keys(KEY_SELECT, KEY_SELECT);
-        vblank_count++;
+        vblank();
         app_tick();
         for (int i = 0; i < HOLD_SELECT; i++)
             tick(KEY_SELECT);
@@ -4462,7 +4542,7 @@ int main(int argc, char **argv)
         check(player_state() == PLAYER_PAUSED, "the buttons still work");
         press(KEY_A);
         sim_set_keys(KEY_SELECT, KEY_SELECT);
-        vblank_count++;
+        vblank();
         app_tick();
         for (int i = 0; i < HOLD_SELECT; i++)
             tick(KEY_SELECT);
@@ -4471,7 +4551,7 @@ int main(int argc, char **argv)
         check(app.debug_at == DEBUG_OFF && app.player_mode, "a third time: gone");
         check(gfx_canvas(SCREEN_BOTTOM)->px[2 * SCREEN_W + 2] != COLOR(1, 1, 2), "(the player below again)");
         sim_set_keys(KEY_SELECT, KEY_SELECT);
-        vblank_count++;
+        vblank();
         app_tick();
         for (int i = 0; i < HOLD_SELECT; i++)
             tick(KEY_SELECT);
@@ -4485,11 +4565,11 @@ int main(int argc, char **argv)
             debug_set_dir(dir);
             PlayerState st0 = player_state();
             sim_set_keys(KEY_SELECT, KEY_SELECT);
-            vblank_count++;
+            vblank();
             app_tick();
             tick(KEY_SELECT);
             sim_set_keys(KEY_A, KEY_SELECT | KEY_A);
-            vblank_count++;
+            vblank();
             app_tick();
             uint32_t logged = perf_logged;
             tick(KEY_SELECT | KEY_A);
@@ -4944,7 +5024,7 @@ int main(int argc, char **argv)
         }
         check(partial_seen && rows_ok && y1 - y0 <= 2 * ROW_H, "while it scrolls: only those rows go to the screen");
         gfx_present();
-        check(memcmp(bgGetGfxPtr(1), b->px, SCREEN_W * SCREEN_H * 2) == 0, "(the screen as drawn)");
+        check(memcmp(bgGetGfxPtr(2), b->px, SCREEN_W * SCREEN_H * 2) == 0, "(the screen as drawn)");
         toggle_pause();
         slide_to(false);
         run(SLIDE_TICKS + 4);
@@ -4961,7 +5041,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < 40; i++)
             {
                 gfx_present();
-                unlike += memcmp(bgGetGfxPtr(0), t->px, SCREEN_W * SCREEN_H * 2) != 0;
+                unlike += memcmp(bgGetGfxPtr(7), t->px, SCREEN_W * SCREEN_H * 2) != 0;
                 tick(0);
                 if (t->dirty && t->rows_only)
                 {
@@ -4974,7 +5054,7 @@ int main(int argc, char **argv)
                     wholes++;
             }
             gfx_present();
-            unlike += memcmp(bgGetGfxPtr(0), t->px, SCREEN_W * SCREEN_H * 2) != 0;
+            unlike += memcmp(bgGetGfxPtr(7), t->px, SCREEN_W * SCREEN_H * 2) != 0;
             printf("top while playing: %d in parts, %d whole; copied %ld pixels of their %ld rows' %ld\n", parts_seen,
                    wholes, copied / (parts_seen ? parts_seen : 1), rows_px / (parts_seen ? parts_seen : 1),
                    rows_px / (parts_seen ? parts_seen : 1));
@@ -5142,6 +5222,106 @@ int main(int argc, char **argv)
             snprintf(nm, sizeof(nm), "fx_glide%d", k);
             film_screen(nm, 10, SCREEN_BOTTOM);
         }
+    }
+
+    // ---- slides moved by the hardware: the browser down and up, menus in
+    // the player up and down, the settings over all, lists sideways
+    {
+        app.toast_until = 0;        // (none while a toast shows)
+        app.artist = -1;
+        app.album = LIB_NONE;
+        if (app.player_mode)
+        {
+            slide_to(false);
+            run(SLIDE_TICKS + 10);
+        }
+        show_tab(TAB_ARTIST);
+        run(TAB_TICKS + 10);
+        slide_to(true);
+        hw_slide("the browser going down", SLIDE_TICKS, 3, 0);
+        tap(236, 146);
+        // (the song playing's title scrolls in the queue: it waits in the layer)
+        hw_slide("the queue rising", OV_TICKS, 3, 148 * ROW_H);
+        tap(240, 8);
+        hw_slide("the queue going down", OV_TICKS, 3, 148 * ROW_H);
+        tap(20, 140);
+        hw_slide("the song's info rising", OV_TICKS, 3, 0);
+        tap(240, 8);
+        hw_slide("the song's info going down", OV_TICKS, 3, 0);
+        tap(48, 148);
+        hw_slide("the equalizer rising", OV_TICKS, 3, 0);
+        tap(240, 8);
+        hw_slide("the equalizer going down", OV_TICKS, 3, 0);
+        app.toast_until = 0;
+        slide_to(false);
+        hw_slide("the browser coming up", SLIDE_TICKS, 3, 0);
+        tap(240, BAR_Y + 14);
+        hw_slide("the settings rising", OV_TICKS, 3, 0);
+        tap(240, 8);
+        hw_slide("the settings going down", OV_TICKS, 3, 0);
+        // a page of the settings pushing the top page out, and back; a setting's choices
+        tap(240, BAR_Y + 14);
+        run(OV_TICKS + 4);
+        tap(100, SET_Y + 3 * SET_H + 10);
+        hw_slide("the Player page pushing the top page out", TAB_TICKS, 3, 0);
+        tap(100, SET_Y + 0 * SET_H + 10);
+        hw_slide("a setting's choices rising", OV_TICKS, 3, 0);
+        tap(20, 180);
+        hw_slide("a setting's choices going down", OV_TICKS, 3, 0);
+        tap(20, 8);
+        hw_slide("the Player page going back out", TAB_TICKS, 3, 0);
+        run(4);
+        tap(100, SET_Y + 4 * SET_H + 10);       // Theme
+        run(TAB_TICKS + 4);
+        tap(THEME_CHIP_X + 20, THEME_PRESETS_Y + 10);
+        hw_slide("the presets rising out of their button", OV_TICKS, 3, 0);
+        press(KEY_B);
+        hw_slide("the presets going back", OV_TICKS, 3, 0);
+        tap(THEME_CHIP_X + 20, THEME_PRIDE_Y + 10);
+        hw_slide("the pride flags rising out of their button", OV_TICKS, 3, 0);
+        press(KEY_B);
+        hw_slide("the pride flags going back", OV_TICKS, 3, 0);
+        tap(20, 8);
+        run(TAB_TICKS + 4);
+        press(KEY_B);
+        run(OV_TICKS + 4);
+        // dropdowns: the sort's, the sleep timer's
+        tap(176, BAR_Y + 14);
+        hw_slide("the sort's choices rising", OV_TICKS, 3, 0);
+        tap(20, LIST_Y + 8);
+        hw_slide("the sort's choices going down", OV_TICKS, 3, 0);
+        slide_to(true);
+        run(SLIDE_TICKS + 4);
+        tap((SLEEP_X0 + SLEEP_X1) / 2, 148);
+        hw_slide("the sleep timer's choices rising", OV_TICKS, 3, 0);
+        press(KEY_B);
+        hw_slide("the sleep timer's choices going down", OV_TICKS, 3, 0);
+        slide_to(false);
+        run(SLIDE_TICKS + 4);
+        app.toast_until = 0;
+        tap(100, 10);
+        hw_slide("the lists sideways (albums from the right)", TAB_TICKS, 3, 0);
+        tap(20, 10);
+        hw_slide("the lists sideways (artists from the left)", TAB_TICKS, 3, 0);
+        // the same slide begun again before it ends: the layer drawn anew
+        tap(100, 10);
+        run(5);
+        tap(20, 10);
+        hw_slide("the lists sideways, again before the end", TAB_TICKS, 4, 0);
+        // a slide turning back: the browser going down, then up again
+        slide_to(true);
+        run(8);
+        slide_to(false);
+        hw_slide("the browser turning back up", 8, 4, 0);
+        // the hardware's slides off: all drawn the usual way (as before)
+        ui_hw_slides_off = true;
+        slide_to(true);
+        uint32_t from = perf_logged;
+        run(SLIDE_TICKS);
+        int wholes = bottom_wholes_since(from);
+        ui_hw_slides_off = false;
+        run(4);
+        printf("the browser going down the usual way: the bottom drawn whole %d times\n", wholes);
     }
 
     if (toast_warnings)

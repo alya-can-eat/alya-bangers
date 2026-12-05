@@ -13,7 +13,9 @@ enum {
     KEY_TOUCH = BIT(12), KEY_LID = BIT(13),
 };
 enum { PM_BACKLIGHT_BOTTOM = BIT(2), PM_BACKLIGHT_TOP = BIT(3) };
-enum { MODE_5_2D = 5, VRAM_A_MAIN_BG = 1, VRAM_C_SUB_BG = 4, BgType_Bmp16 = 7, BgSize_B16_256x256 = 1 };
+enum { MODE_5_2D = 5, VRAM_A_MAIN_BG = 1, VRAM_C_SUB_BG = 4, BgType_Bmp16 = 7, BgSize_B16_256x256 = 1,
+       BgSize_B16_512x256 = 2, VRAM_A_MAIN_BG_0x06000000 = 1, VRAM_B_MAIN_BG_0x06020000 = 9,
+       VRAM_D_MAIN_BG_0x06040000 = 17 };
 
 static inline void DC_FlushRange(const void *p, u32 n) { (void)p; (void)n; }
 static inline void dmaCopy(const void *s, void *d, u32 n) { memcpy(d, s, n); }
@@ -22,8 +24,15 @@ void swiWaitForVBlank(void);
 static inline void videoSetMode(u32 m) { (void)m; }
 static inline void videoSetModeSub(u32 m) { (void)m; }
 static inline void vramSetBankA(int m) { (void)m; }
+static inline void vramSetBankB(int m) { (void)m; }
 static inline void vramSetBankC(int m) { (void)m; }
+static inline void vramSetBankD(int m) { (void)m; }
 static inline void lcdMainOnTop(void) {}
+static inline void lcdMainOnBottom(void) {}
+static inline void bgSetPriority(int id, unsigned p) { (void)id; (void)p; }
+static inline void bgHide(int id) { (void)id; }
+static inline int enterCriticalSection(void) { return 1; }
+static inline void leaveCriticalSection(int ime) { (void)ime; }
 int bgInit(int layer, int type, int size, int map, int tile);
 int bgInitSub(int layer, int type, int size, int map, int tile);
 u16 *bgGetGfxPtr(int id);

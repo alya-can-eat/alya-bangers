@@ -427,6 +427,19 @@ typedef struct { int16_t x0, y0, x1, y1; } UiRect;
 #define UI_MOVING_MAX 16
 int ui_moving(Screen s, UiRect *out, int max);
 int ui_moving_own(Screen s);        // of them, drawn their own way (in place: text, the record's marks)
+// Slides on the bottom screen moved by the hardware (gfx_over_...): every
+// frame, once what moves has moved. HW_ON: one is going on (it's all that
+// slides there); HW_DRAW: the bottom screen drawn whole now, before the top
+// one (it begins or ends). part: rows to draw again (the tabs' highlight
+// while the lists slide), if not empty.
+#define HW_ON   1
+#define HW_DRAW 2
+int ui_bottom_tick(uint32_t vbl, UiRect *part);
+void ui_slides_stop(void);      // none now (the screens filled black, VRAM used for something else)
+extern bool ui_hw_slides_off;   // (tests) slides drawn the usual way
+#ifndef __NDS__
+void ui_bottom_usual(uint16_t *out);    // (tests) the bottom screen drawn whole the usual way, into out
+#endif
 // Drawing the same frame again for another part: no updates (the visualizer).
 extern bool ui_again;
 // The pixels in x0..x1 - 1, y0..y1 - 1 were moved dy rows (gfx_shift, the

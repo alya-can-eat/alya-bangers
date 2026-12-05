@@ -1973,12 +1973,19 @@ static bool ui_draw_top_screen(void)
 
 static int tab_progress(void);
 
-static void draw_tabs(int oy)
+// Their pink when the browser is oy down: in the player the tabs just wait,
+// their pink fades to gray as it slides down.
+static uint16_t tabs_accent(int oy)
+{
+    return gfx_mix(C_DIM, C_ACC, clamp256(oy * 256 / PANEL_DOWN));
+}
+
+// The tabs at y, colored as with the browser fade_oy down.
+static void draw_tabs_at(int oy, int fade_oy)
 {
     gfx_fill(B, 0, oy, SCREEN_W, TAB_H, C_PANEL);
     static const uint8_t names[TAB_COUNT] = { S_TAB_ARTIST, S_TAB_ALBUM, S_TAB_TITLE, S_NONE, S_NONE };
-    // in the player the tabs just wait: their pink fades to gray as the browser slides down
-    uint16_t acc = gfx_mix(C_DIM, C_ACC, clamp256(oy * 256 / PANEL_DOWN));
+    uint16_t acc = tabs_accent(fade_oy);
     // the highlight glides from the old tab to the new one
     int hx = tab_x[app.tab], hw = tab_x[app.tab + 1] - hx;
     if (app.tab_anim > 0 && app.tab_prev != app.tab)
@@ -2021,6 +2028,11 @@ static void draw_tabs(int oy)
             text(B, x + (w - font_text_width(name)) / 2, oy + 2, name, act ? C_TEXT : C_DIM);
         }
     }
+}
+
+static void draw_tabs(int oy)
+{
+    draw_tabs_at(oy, oy);
 }
 
 static void scrollbar(int y0, int rows, int first, int total, bool active)
@@ -2198,9 +2210,14 @@ static bool draw_list(int oy)
 static uint16_t old_list[LIST_PX];
 static uint16_t new_list[LIST_PX];
 
+static bool hs_tabs_on(void);
+static void compose_lists(uint16_t *area);
+
 void ui_capture_list(void)
 {
     Canvas *c = gfx_canvas(SCREEN_BOTTOM);
+    if (hs_tabs_on())
+        compose_lists(c->px + LIST_Y * SCREEN_W);   // what shows: the hardware slides them (not drawn on the canvas)
     memcpy(old_list, c->px + LIST_Y * SCREEN_W, sizeof(old_list));
 }
 
@@ -2211,13 +2228,9 @@ static int tab_progress(void)
     return 256 - (256 - p) * (256 - p) / 256;
 }
 
-// The list area holds the new list; shift it in and the old one out.
-static void slide_lists(int oy)
+// The new list (new_list) and the old one where the slide has them, into area.
+static void compose_lists(uint16_t *area)
 {
-    if (app.tab_anim <= 0 || oy != 0)
-        return;
-    uint16_t *area = B->px + LIST_Y * SCREEN_W;
-    memcpy(new_list, area, sizeof(new_list));
     int off = app.tab_dir * (SCREEN_W - SCREEN_W * tab_progress() / 256);  // new list's x
     int old_off = off - app.tab_dir * SCREEN_W;
     // new list at x = off, old list at x = old_off; each is one piece per row
@@ -2232,6 +2245,16 @@ static void slide_lists(int oy)
         if (ox1 > ox0)
             memcpy(d + ox0, o + (ox0 - old_off), (ox1 - ox0) * 2);
     }
+}
+
+// The list area holds the new list; shift it in and the old one out.
+static void slide_lists(int oy)
+{
+    if (app.tab_anim <= 0 || oy != 0)
+        return;
+    uint16_t *area = B->px + LIST_Y * SCREEN_W;
+    memcpy(new_list, area, sizeof(new_list));
+    compose_lists(area);
     B->dirty = true;
 }
 
@@ -2671,8 +2694,12 @@ static void dd_row(const Dropdown *d, int i, int x0, int y, int x1)
 }
 
 // A dropdown, moved right by dx and down by oy; p: how far it has risen (0 .. 256).
+static bool hs_dd_on(DdKind k);
+
 static void dd_draw(const Dropdown *d, int dx, int oy, int p)
 {
+    if (hs_dd_on(d->kind))
+        return;                 // it's in the layer over the screen: the hardware moves it
     const int c0 = B->cx0, c1 = B->cy0, c2 = B->cx1, c3 = B->cy1;
     int x0 = d->x0 + dx, x1 = d->x1 + dx, h = DD_H(d->rows), from = oy + d->from;
     int y0 = oy + d->y0 + (d->from - d->y0) * (256 - p) / 256;
@@ -2718,7 +2745,7 @@ static bool dd_overlay(int oy)
         return false;
     int p = ov_progress();
     dd_draw(&d, 0, oy, p);
-    return p < 256;
+    return p < 256 && !hs_dd_on(d.kind);
 }
 
 // One that rises in the settings (Presets, Pride, a setting's choices): t of OV_TICKS.
@@ -2742,9 +2769,11 @@ int ui_rowmenu_y(int row_y)
 
 // The toast, its top edge at y. Over a list it leaves the scroll bar free,
 // over the player it's in the middle.
+static bool hs_drawing;         // drawing into the layer over the bottom screen: no toasts there
+
 static bool draw_toast_at(int x, int y)
 {
-    if (app.frame >= app.toast_until || !app.toast[0])
+    if (app.frame >= app.toast_until || !app.toast[0] || hs_drawing)
         return false;
     gfx_fill(B, x, y, 228, 20, C_PANEL);
     gfx_rect(B, x, y, 228, 20, C_ACC);
@@ -3337,9 +3366,12 @@ static bool draw_panel(int oy)
     bool anim = false;
     if (oy < SCREEN_H - TAB_H)
     {
-        anim |= draw_list(oy);
-        slide_lists(oy);
-        anim |= app.tab_anim > 0;
+        if (!hs_tabs_on())
+        {
+            anim |= draw_list(oy);
+            slide_lists(oy);
+            anim |= app.tab_anim > 0;
+        }
         draw_bar(oy);
         if (app.tab == TAB_SEARCH)
             anim |= search_layers(oy);
@@ -4457,26 +4489,10 @@ static void push_left(int dx)
 
 static void lang_page(int dx, bool settings);
 
-static bool draw_settings(void)
+// The page coming in at dx and the one it was opened from (pushed out to the left).
+static bool settings_pages(int dx)
 {
-    // a page pushes the top page out to the left (and back), the picker that page
-    int q = ease_out(clamp256(app.page_t * 256 / TAB_TICKS));
-    int dx = SCREEN_W - SCREEN_W * q / 256;
-    int qp = ease_out(clamp256(app.pick_t * 256 / TAB_TICKS));
-    int px = SCREEN_W - SCREEN_W * qp / 256;
-    int ql = ease_out(clamp256(app.lang_t * 256 / TAB_TICKS));
-    int lx = SCREEN_W - SCREEN_W * ql / 256;
     bool anim = false;
-    if (px == 0)
-    {
-        pick_page(0, true);
-        return draw_toast(SETTINGS_TOAST);
-    }
-    if (lx == 0)
-    {
-        lang_page(0, true);             // Language: the first start's page
-        return draw_toast(SETTINGS_TOAST);
-    }
     if (dx > 0)
     {
         // the page it was opened from (the top page, or Misc for Launcher)
@@ -4491,8 +4507,31 @@ static bool draw_settings(void)
                               app.set_page == app.set_shown && !app.picking && !app.choice_open && !app.lang_open);
         if (app.set_shown == app.set_page)
             dd_rising(DD_CHOICE, dx, app.choice_t);     // a setting's choices, under its row
-        anim |= app.choice_t > 0 && app.choice_t < OV_TICKS;
+        anim |= app.choice_t > 0 && app.choice_t < OV_TICKS && !hs_dd_on(DD_CHOICE);
     }
+    return anim;
+}
+
+static bool draw_settings(void)
+{
+    // a page pushes the top page out to the left (and back), the picker that page
+    int q = ease_out(clamp256(app.page_t * 256 / TAB_TICKS));
+    int dx = SCREEN_W - SCREEN_W * q / 256;
+    int qp = ease_out(clamp256(app.pick_t * 256 / TAB_TICKS));
+    int px = SCREEN_W - SCREEN_W * qp / 256;
+    int ql = ease_out(clamp256(app.lang_t * 256 / TAB_TICKS));
+    int lx = SCREEN_W - SCREEN_W * ql / 256;
+    if (px == 0)
+    {
+        pick_page(0, true);
+        return draw_toast(SETTINGS_TOAST);
+    }
+    if (lx == 0)
+    {
+        lang_page(0, true);             // Language: the first start's page
+        return draw_toast(SETTINGS_TOAST);
+    }
+    bool anim = settings_pages(dx);
     if (px < SCREEN_W)
     {
         push_left(px);
@@ -4569,6 +4608,413 @@ static bool (*panel_fn(Overlay ov))(int)
     return ov == OV_INFO ? w_info : (ov == OV_QUEUE ? w_queue : (ov == OV_EQ ? w_eq : NULL));
 }
 
+// ------------------------------------------------------------ slides by the hardware
+//
+// What slides over the bottom screen is drawn once into the layer over it
+// (gfx_over_...) and the hardware moves it there, vblank by vblank; the
+// screen's own drawing leaves it out meanwhile: only what's under it (and
+// what changes there) is drawn. Something coming in is drawn when it
+// starts; something going out is the screen as it showed then (a dropdown:
+// drawn, it's not all the screen's width). At its end
+// the screen is drawn whole the usual way and the layer goes. When anything
+// else moves on the bottom screen too (or a toast shows), it's all drawn
+// the usual way.
+
+typedef enum { HS_NONE, HS_PANEL, HS_MENU, HS_FULL, HS_TABS, HS_DD, HS_PAGE } HsKind;
+
+typedef struct {
+    // the browser going up or down (the panel), a menu in the player, one
+    // over all, lists sideways, a dropdown, settings pages pushing others out
+    HsKind kind;
+    int key;            // which one: another is another slide
+    bool in;            // coming in, else going out
+    int clock;          // its clock: one going back is another slide
+    int sub;            // the dropdown's kind (HS_DD); the picker (1) or the languages (2) coming in (HS_PAGE)
+    int rise, from;     // a dropdown: how far it rises, from where (the rows it's seen in: above)
+} Hs;
+
+static Hs hs;
+static uint16_t hs_acc;         // the tabs' pink last drawn into the layer (the panel)
+bool ui_hw_slides_off;
+
+static bool hs_on(HsKind k)
+{
+    return hs.kind == k && !ui_hw_slides_off;
+}
+
+static bool hs_tabs_on(void)
+{
+    return hs_on(HS_TABS);
+}
+
+static bool hs_dd_on(DdKind k)
+{
+    return hs_on(HS_DD) && hs.sub == (int)k && !hs_drawing;
+}
+
+static bool between(int t, int max)
+{
+    return t > 0 && t < max;
+}
+
+static bool full_overlay(Overlay ov)
+{
+    return ov == OV_SETTINGS || ov == OV_LANG || ov == OV_EQ_NAME;
+}
+
+static bool (*full_fn(Overlay ov))(int)
+{
+    return ov == OV_SETTINGS ? w_settings : (ov == OV_LANG ? w_lang : w_eq_name);
+}
+
+// The clocks of what moves on the bottom screen.
+enum { CK_SLIDE, CK_TAB, CK_OV, CK_PAGE, CK_PICK, CK_LANG, CK_CHOICE, CK_PRIDE, CK_PRESETS, CK_COUNT };
+
+// Something else than what the clock ck moves, moving on the bottom screen.
+static bool moving_else(int ck)
+{
+    const bool on[CK_COUNT] = {
+        [CK_SLIDE] = between(app.slide, SLIDE_TICKS), [CK_TAB] = app.tab_anim > 0,
+        [CK_OV] = between(app.ov_t, OV_TICKS),        [CK_PAGE] = between(app.page_t, TAB_TICKS),
+        [CK_PICK] = between(app.pick_t, TAB_TICKS),    [CK_LANG] = between(app.lang_t, TAB_TICKS),
+        [CK_CHOICE] = between(app.choice_t, OV_TICKS), [CK_PRIDE] = between(app.pride_t, OV_TICKS),
+        [CK_PRESETS] = between(app.presets_t, OV_TICKS),
+    };
+    for (int i = 0; i < CK_COUNT; i++)
+        if (on[i] && i != ck)
+            return true;
+    return between(app.fpage_t, TAB_TICKS) || between(app.kb_t, KB_TICKS) || between(app.sheet_t, SHEET_TICKS)
+           || app.im_t > 0 || (app.acc_key >= 0 && app.acc_t < ACC_TICKS);
+}
+
+// A dropdown moving now: its kind, clock, whether it opens, which clock.
+static DdKind dd_moving(int *t, bool *open, int *ck)
+{
+    static const DdKind of[] = { [OV_SORT] = DD_SORT, [OV_ROWMENU] = DD_ROWMENU, [OV_PL_ADD] = DD_PL_ADD,
+                                 [OV_IM] = DD_IM, [OV_SLEEP] = DD_SLEEP };
+    DdKind k = (int)app.ov_vis < (int)(sizeof(of) / sizeof(of[0])) ? of[app.ov_vis] : DD_NONE;
+    if (k != DD_NONE && between(app.ov_t, OV_TICKS)
+        && (k == DD_SLEEP ? app.player_mode && app.slide == SLIDE_TICKS : !app.player_mode && app.slide == 0))
+    {
+        *t = app.ov_t, *open = app.overlay != OV_NONE, *ck = CK_OV;
+        return k;
+    }
+    // the settings' (their page in place)
+    if (app.ov_vis != OV_SETTINGS || app.ov_t != OV_TICKS || app.page_t != TAB_TICKS || app.pick_t || app.lang_t)
+        return DD_NONE;
+    if (between(app.choice_t, OV_TICKS) && app.set_shown == app.set_page)
+        *t = app.choice_t, *open = app.choice_open, *ck = CK_CHOICE, k = DD_CHOICE;
+    else if (between(app.pride_t, OV_TICKS) && app.set_shown == PAGE_THEME)
+        *t = app.pride_t, *open = app.pride_open, *ck = CK_PRIDE, k = DD_PRIDE;
+    else if (between(app.presets_t, OV_TICKS) && app.set_shown == PAGE_THEME)
+        *t = app.presets_t, *open = app.presets_open, *ck = CK_PRESETS, k = DD_PRESETS;
+    return k;
+}
+
+// What slides on the bottom screen now, if the hardware can move it.
+static bool hs_now(Hs *h)
+{
+    *h = (Hs){ .kind = HS_NONE };
+    if (ui_hw_slides_off || app.debug_at == DEBUG_BOTTOM || (app.frame < app.toast_until && app.toast[0]))
+        return false;
+    bool opening = app.overlay != OV_NONE, open;
+    int t, ck;
+    DdKind dd;
+    Dropdown d;
+    if (between(app.slide, SLIDE_TICKS) && !full_overlay(app.ov_vis) && app.ov_vis != OV_SLEEP
+        && !moving_else(CK_SLIDE))
+        *h = (Hs){ HS_PANEL, app.player_mode, !app.player_mode, app.slide, 0, 0, 0 };
+    else if (panel_fn(app.ov_vis) && between(app.ov_t, OV_TICKS) && app.player_mode && app.slide == SLIDE_TICKS
+             && !moving_else(CK_OV))
+        *h = (Hs){ HS_MENU, (int)app.ov_vis * 2 + opening, opening, app.ov_t, 0, 0, 0 };
+    else if (full_overlay(app.ov_vis) && between(app.ov_t, OV_TICKS) && !moving_else(CK_OV))
+        *h = (Hs){ HS_FULL, (int)app.ov_vis * 2 + opening, opening, app.ov_t, 0, 0, 0 };
+    else if (app.tab_anim > 0 && !app.player_mode && app.slide == 0 && app.ov_vis == OV_NONE
+             && app.tab != TAB_SEARCH && app.tab_prev != TAB_SEARCH && !moving_else(CK_TAB))
+        *h = (Hs){ HS_TABS, (int)app.tab * 4 + app.tab_dir + 1, true, app.tab_anim, 0, 0, 0 };
+    else if ((dd = dd_moving(&t, &open, &ck)) != DD_NONE && !moving_else(ck) && ui_dropdown(dd, &d))
+        *h = (Hs){ HS_DD, (int)dd * 2 + open, open, t, (int)dd, d.from - d.y0, d.from };
+    else if (app.ov_vis == OV_SETTINGS && app.ov_t == OV_TICKS)
+    {
+        // a page pushing another one out: its page, the picker or the languages
+        int sub = between(app.page_t, TAB_TICKS) ? 0 : (between(app.pick_t, TAB_TICKS) ? 1 : 2);
+        const int clocks[3] = { app.page_t, app.pick_t, app.lang_t }, cks[3] = { CK_PAGE, CK_PICK, CK_LANG };
+        bool in[3] = { app.set_page != PAGE_TOP && app.set_page == app.set_shown, app.picking, app.lang_open };
+        // (the others in place, out of sight)
+        if (between(clocks[sub], TAB_TICKS) && !moving_else(cks[sub]) && (sub == 1 || !app.pick_t)
+            && (sub == 2 || !app.lang_t))
+            *h = (Hs){ HS_PAGE, (app.set_shown * 3 + sub) * 2 + in[sub], in[sub], clocks[sub], sub, 0, 0 };
+    }
+    return h->kind != HS_NONE;
+}
+
+// Its clock's way (+1 up, -1 down).
+static int hs_dir(const Hs *h)
+{
+    if (h->kind == HS_TABS)
+        return -1;
+    if (h->kind == HS_PANEL)
+        return h->key ? 1 : -1;
+    return h->in ? 1 : -1;
+}
+
+static int hs_max(const Hs *h)
+{
+    return h->kind == HS_PANEL ? SLIDE_TICKS : (h->kind == HS_TABS || h->kind == HS_PAGE ? TAB_TICKS : OV_TICKS);
+}
+
+// Where the layer's (0, 0) is with its clock at t (as the usual drawing has it).
+static void hs_pos(const Hs *h, int t, int16_t *x, int16_t *y)
+{
+    *x = *y = 0;
+    int p = ease_out(clamp256(t * 256 / OV_TICKS));
+    switch (h->kind)
+    {
+    case HS_PANEL: *y = (int16_t)(PANEL_DOWN * smooth256(t * 256 / SLIDE_TICKS) / 256); break;
+    case HS_MENU: *y = (int16_t)(PANEL_DOWN * (256 - p) / 256); break;
+    case HS_FULL: *y = (int16_t)(SCREEN_H * (256 - p) / 256); break;
+    case HS_DD: *y = (int16_t)(h->rise * (256 - p) / 256); break;
+    case HS_TABS:
+    {
+        int q = (TAB_TICKS - t) * 256 / TAB_TICKS;
+        q = 256 - (256 - q) * (256 - q) / 256;
+        int off = app.tab_dir * (SCREEN_W - SCREEN_W * q / 256);   // the new list's x
+        *x = (int16_t)(app.tab_dir > 0 ? off - SCREEN_W : off);     // [old | new], or [new | old]
+        break;
+    }
+    case HS_PAGE:
+    {
+        int q = ease_out(clamp256(t * 256 / TAB_TICKS));
+        *x = (int16_t)(-SCREEN_W * q / 256);        // [the page | the one coming in at 256 - 256 * q / 256]
+        break;
+    }
+    default: break;
+    }
+}
+
+static bool w_panel(int oy) { return draw_panel(oy); }
+static bool w_list(int oy) { return draw_list(oy); }
+static bool w_tabs(int fade_oy)
+{
+    draw_tabs_at(0, fade_oy);
+    return false;
+}
+static bool w_dd(int kind)
+{
+    Dropdown d;
+    if (ui_dropdown((DdKind)kind, &d))
+        dd_draw(&d, 0, 0, 256);
+    return false;
+}
+// The settings' pages as they are (not moving), without the picker or the languages.
+static bool w_pages(int dx) { return settings_pages(dx); }
+static bool w_picker(int arg)
+{
+    pick_page(0, app.picking);
+    return (void)arg, false;
+}
+static bool w_languages(int arg)
+{
+    lang_page(0, true);
+    return (void)arg, false;
+}
+
+// What fn draws (on a see-through picture: what it leaves out shows what's
+// under), its rows y0..y1 - 1, into the layer at x = half * 256: now, or (a
+// strip) at the next gfx_present.
+static void hs_draw(bool (*fn)(int), int arg, int half, int y0, int y1, bool strip)
+{
+    // what drawing notes for the screen's own drawing (its moving parts, its
+    // scrolling text) stays as it was
+    static UiRect mvs[UI_MOVING_MAX];
+    static bool mva[UI_MOVING_MAX];
+    int mvn = mv_n[SCREEN_BOTTOM], mqn = mq_n[SCREEN_BOTTOM];
+    uint32_t mqu = mq_used[SCREEN_BOTTOM];
+    memcpy(mvs, mv[SCREEN_BOTTOM], sizeof(mvs));
+    memcpy(mva, mv_alone[SCREEN_BOTTOM], sizeof(mva));
+    Canvas *real = B;
+    B = &scratch;
+    gfx_unlimit(B);
+    gfx_fill(B, 0, y0, SCREEN_W, y1 - y0, 0);
+    hs_drawing = true;
+    fn(arg);
+    hs_drawing = false;
+    gfx_unclip(B);
+    B = real;
+    memcpy(mv[SCREEN_BOTTOM], mvs, sizeof(mvs));
+    memcpy(mv_alone[SCREEN_BOTTOM], mva, sizeof(mva));
+    mv_n[SCREEN_BOTTOM] = mvn;
+    mq_n[SCREEN_BOTTOM] = mqn;
+    mq_used[SCREEN_BOTTOM] = mqu;
+    if (strip)
+        gfx_over_strip(scratch_px + y0 * SCREEN_W, half, y0, y1);
+    else
+        gfx_over_load(scratch_px + y0 * SCREEN_W, half, y0, y1);
+}
+
+// The layer gets what slides.
+static void hs_start(const Hs *h)
+{
+    int ly0 = LIST_Y, ly1 = LIST_Y + ROWS * ROW_H;
+    switch (h->kind)
+    {
+    case HS_PANEL:
+        if (h->in)
+            hs_draw(w_panel, 0, 0, 0, SCREEN_H, false);
+        else
+            gfx_over_take(0, SCREEN_H);
+        gfx_over_show(0, SCREEN_H);
+        hs_acc = tabs_accent(0);
+        break;
+    case HS_MENU:
+        if (h->in)
+            hs_draw(panel_fn(app.ov_vis), 0, 0, 0, PANEL_DOWN, false);
+        else
+            gfx_over_take(0, PANEL_DOWN);
+        gfx_over_show(0, PANEL_DOWN);      // it rises from behind the tabs
+        break;
+    case HS_FULL:
+        if (h->in)
+            hs_draw(full_fn(app.ov_vis), 0, 0, 0, SCREEN_H, false);
+        else
+            gfx_over_take(0, SCREEN_H);
+        gfx_over_show(0, SCREEN_H);
+        break;
+    case HS_TABS:
+        // the old list on the left of the new one (it comes in from the right), or on its right
+        gfx_over_load(old_list, app.tab_dir > 0 ? 0 : 1, ly0, ly1);
+        hs_draw(w_list, 0, app.tab_dir > 0 ? 1 : 0, ly0, ly1, false);
+        memcpy(new_list, scratch_px + ly0 * SCREEN_W, sizeof(new_list));
+        gfx_over_show(ly0, ly1);
+        break;
+    case HS_DD:
+        // risen (on a see-through picture), seen above where it rises from
+        hs_draw(w_dd, h->sub, 0, 0, h->from, false);
+        gfx_over_show(0, h->from);
+        break;
+    case HS_PAGE:
+        if (h->sub == 0)
+        {
+            hs_draw(w_pages, SCREEN_W, 0, 0, SCREEN_H, false);     // the page it was opened from
+            hs_draw(w_pages, 0, 1, 0, SCREEN_H, false);            // this one
+        }
+        else
+        {
+            int q = ease_out(clamp256(app.page_t * 256 / TAB_TICKS));
+            hs_draw(w_pages, SCREEN_W - SCREEN_W * q / 256, 0, 0, SCREEN_H, false);
+            hs_draw(h->sub == 1 ? w_picker : w_languages, 0, 1, 0, SCREEN_H, false);
+        }
+        gfx_over_show(0, SCREEN_H);
+        break;
+    default:
+        break;
+    }
+}
+
+// Where it is from the next vblank on (and the tabs' color in it, while the browser slides).
+static void hs_track(uint32_t vbl)
+{
+    int16_t xs[OVER_PATH], ys[OVER_PATH];
+    int dir = hs_dir(&hs), max = hs_max(&hs);
+    int n = 0, t = hs.clock;
+    while (n < OVER_PATH)
+    {
+        hs_pos(&hs, t, &xs[n], &ys[n]);
+        n++;
+        if (t <= 0 || t >= max)
+            break;
+        t += dir;
+    }
+    gfx_over_track(vbl + 1, xs, ys, n);
+    if (hs.kind == HS_PANEL)
+    {
+        int oy = ys[0];
+        if (tabs_accent(oy) != hs_acc)
+        {
+            hs_acc = tabs_accent(oy);
+            hs_draw(w_tabs, oy, 0, 0, TAB_H, true);
+        }
+    }
+}
+
+void ui_slides_stop(void)
+{
+    hs.kind = HS_NONE;
+    gfx_over_hide();
+}
+
+int ui_bottom_tick(uint32_t vbl, UiRect *part)
+{
+    *part = (UiRect){ 0, 0, 0, 0 };
+    Hs want;
+    bool hw = hs_now(&want);
+    int r = HW_ON;
+    if (hs.kind != HS_NONE)
+    {
+        if (!hw || want.kind != hs.kind || want.key != hs.key || (want.clock - hs.clock) * hs_dir(&hs) < 0)
+        {
+            // at its end, or something else moves now: drawn whole the usual way, the layer goes
+            ui_slides_stop();
+            return HW_DRAW;
+        }
+        hs.clock = want.clock;
+    }
+    else if (hw && !gfx_over_shown())
+    {
+        hs_start(&want);
+        hs = want;
+        r |= HW_DRAW;       // what's under it: drawn whole without it
+    }
+    else
+        return 0;
+    hs_track(vbl);
+    if (hs.kind == HS_TABS)
+        *part = (UiRect){ 0, 0, SCREEN_W, TAB_H };     // the tabs' highlight glides
+    return r;
+}
+
+#ifndef __NDS__
+// (tests) The bottom screen drawn whole the usual way (no slide by the
+// hardware) into out; nothing else changes.
+void ui_bottom_usual(uint16_t *out)
+{
+    static Canvas c0;
+    static uint16_t px[SCREEN_W * SCREEN_H];
+    static UiRect mvs[UI_MOVING_MAX];
+    static bool mva[UI_MOVING_MAX];
+    static Mq mqs[MQ_MAX];
+    static uint16_t wide[MQ_WIDE][MQ_W * ROW_H], narrow[MQ_MAX - MQ_WIDE][MQ_NARROW_W * ROW_H];
+    Canvas *c = gfx_canvas(SCREEN_BOTTOM);
+    c0 = *c;
+    memcpy(px, c->px, sizeof(px));
+    memcpy(mvs, mv[SCREEN_BOTTOM], sizeof(mvs));
+    memcpy(mva, mv_alone[SCREEN_BOTTOM], sizeof(mva));
+    memcpy(mqs, mq[SCREEN_BOTTOM], sizeof(mqs));
+    memcpy(wide, mq_wide[SCREEN_BOTTOM], sizeof(wide));
+    memcpy(narrow, mq_narrow[SCREEN_BOTTOM], sizeof(narrow));
+    int mvn = mv_n[SCREEN_BOTTOM], mqn = mq_n[SCREEN_BOTTOM];
+    uint32_t mqu = mq_used[SCREEN_BOTTOM];
+    bool again = ui_again;
+    ui_again = false;
+    gfx_unlimit(c);
+    ui_hw_slides_off = true;
+    ui_draw_bottom();
+    ui_hw_slides_off = false;
+    ui_again = again;
+    memcpy(out, c->px, sizeof(px));
+    *c = c0;
+    memcpy(c->px, px, sizeof(px));
+    memcpy(mv[SCREEN_BOTTOM], mvs, sizeof(mvs));
+    memcpy(mv_alone[SCREEN_BOTTOM], mva, sizeof(mva));
+    memcpy(mq[SCREEN_BOTTOM], mqs, sizeof(mqs));
+    memcpy(mq_wide[SCREEN_BOTTOM], wide, sizeof(wide));
+    memcpy(mq_narrow[SCREEN_BOTTOM], narrow, sizeof(narrow));
+    mv_n[SCREEN_BOTTOM] = mvn;
+    mq_n[SCREEN_BOTTOM] = mqn;
+    mq_used[SCREEN_BOTTOM] = mqu;
+}
+#endif
+
 static bool draw_bottom(void);
 
 bool ui_draw_bottom(void)
@@ -4592,25 +5038,28 @@ static bool draw_bottom(void)
         return false;               // only scrolling text moved there
     gfx_unclip(B);
     int p = ov_progress();
-    if (app.ov_vis == OV_SETTINGS && p >= 256)
-        return draw_settings();
-    if (app.ov_vis == OV_EQ_NAME && p >= 256)
+    // what slides by the hardware is left out here (it's in the layer over the screen)
+    bool hw_full = hs_on(HS_FULL), hw_menu = hs_on(HS_MENU), hw_panel = hs_on(HS_PANEL);
+    if (app.ov_vis == OV_SETTINGS && p >= 256 && !hw_full)
+        return hs_on(HS_PAGE) ? false : draw_settings();    // (the layer has all of it)
+    if (app.ov_vis == OV_EQ_NAME && p >= 256 && !hw_full)
         return draw_eq_name();
-    if (app.ov_vis == OV_LANG && p >= 256)
+    if (app.ov_vis == OV_LANG && p >= 256 && !hw_full)
         return draw_lang();
 
     int oy = app_panel_offset();
-    bool anim = (app.slide > 0 && app.slide < SLIDE_TICKS) || app.press_down || app.frame < app.press_until
-                || (app.pp_t > 0 && app.pp_t < PP_TICKS) || (app.knob_t > 0 && app.knob_t < KNOB_TICKS);
-    if (oy > 0)
+    // (a lit button: drawn again when it goes out, main.c)
+    bool anim = (app.slide > 0 && app.slide < SLIDE_TICKS && !hw_panel) || (app.pp_t > 0 && app.pp_t < PP_TICKS)
+                || (app.knob_t > 0 && app.knob_t < KNOB_TICKS);
+    if (oy > 0 || hw_panel)
     {
         bool (*panel)(int) = panel_fn(app.ov_vis);
-        if (panel && p >= 256)
+        if (panel && p >= 256 && !hw_menu)
             anim |= panel(0);
         else
         {
             anim |= draw_player_area();
-            if (panel)
+            if (panel && !hw_menu)
             {
                 // rises from behind the tabs
                 shifted(panel, 0, 0, 0, SCREEN_W, PANEL_DOWN, PANEL_DOWN * (256 - p) / 256, PANEL_DOWN);
@@ -4618,22 +5067,22 @@ static bool draw_bottom(void)
             }
         }
     }
-    anim |= draw_panel(oy);
+    if (!hw_panel)
+        anim |= draw_panel(oy);
     if (app.ov_vis == OV_SLEEP)
     {
         Dropdown d;
         if (ui_dropdown(DD_SLEEP, &d))
         {
             dd_draw(&d, 0, 0, p);
-            anim |= p < 256;
+            anim |= p < 256 && !hs_dd_on(DD_SLEEP);
         }
     }
     if (oy >= PANEL_DOWN / 2)
         anim |= draw_toast_at((SCREEN_W - 228) / 2, PLAYER_TOAST);   // the player's (Hold, a song that can't play)
-    if (app.ov_vis == OV_SETTINGS || app.ov_vis == OV_EQ_NAME || app.ov_vis == OV_LANG)
+    if (full_overlay(app.ov_vis) && !hw_full)
     {
-        shifted(app.ov_vis == OV_SETTINGS ? w_settings : (app.ov_vis == OV_LANG ? w_lang : w_eq_name), 0, 0, 0,
-                SCREEN_W, SCREEN_H, SCREEN_H * (256 - p) / 256, SCREEN_H);
+        shifted(full_fn(app.ov_vis), 0, 0, 0, SCREEN_W, SCREEN_H, SCREEN_H * (256 - p) / 256, SCREEN_H);
         anim = true;
     }
     return anim;

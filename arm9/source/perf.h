@@ -57,6 +57,7 @@ enum {
     PERF_EV_SHIFT = 8,      // a list's rows moved (scrolled)
     PERF_EV_OPEN = 16,      // a song opened
     PERF_EV_BLOCK = 32,     // a block of music read whole
+    PERF_EV_HW = 64,        // the hardware slides something on the bottom screen
 };
 typedef struct {
     uint32_t vblank;                // the vblank count at its end
