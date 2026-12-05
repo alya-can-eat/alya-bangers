@@ -1504,6 +1504,27 @@ int main(int argc, char **argv)
         // drawn in each stage's moving parts, like whole all the way
         tap(178, 100);      // next
         check(song_change_like_whole("next song"), "next song: in parts, like whole");
+        // "Next" fades out before the cover sets off (out of its way), back in with the record
+        {
+            int lit[3];
+            const int at[3] = { SA_FLY_START / 2 - 1, SA_FLY_START, SA_TICKS };
+            for (int k = 0; k < 3; k++)
+            {
+                app.sa_t = at[k];
+                gfx_canvas(SCREEN_TOP)->rows_only = false;
+                ui_draw_top();
+                lit[k] = 0;
+                for (int y = 24; y < 40; y++)
+                    for (int x = 200; x < 248; x++)
+                    {
+                        uint16_t c = gfx_canvas(SCREEN_TOP)->px[y * SCREEN_W + x];
+                        int v = (c & 31) + ((c >> 5) & 31) + ((c >> 10) & 31);
+                        lit[k] = v > lit[k] ? v : lit[k];
+                    }
+            }
+            printf("\"Next\" in a song change: %d, then %d as the cover sets off, %d at the end\n", lit[0], lit[1], lit[2]);
+            check(lit[1] < lit[0] - 10 && lit[2] > lit[1] + 10, "\"Next\" fades out of the growing cover's way, then back in");
+        }
         app.sa_kind = SA_NONE;
         redraw = true;
         run(4);

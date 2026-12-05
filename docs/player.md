@@ -9,7 +9,7 @@ The cover of the song on a turning record, with a visualizer.
 - ⮟ in the bottom bar opens the player.
 - Buttons: seek bar, shuffle, previous, play/pause, next, repeat, ⓘ song info, the sleep timer, hold, ☰ queue, ⮝ back to browsing
 - Previous on the first song and Next on the last are faint and do nothing (with repeat on they go round).
-- On a song change the title at the top of the bottom screen fades out and the new one fades in, scrolling (if it's long) from its start.
+- On a song change the title at the top of the bottom screen fades out and the new one fades in, scrolling (if it's long) from its start. The length (or what's left) on the right fades with it.
 - One song goes into the next without a gap (live albums, DJ mixes): see [How playback works](how-it-works.md).
 - ⓘ: give the song stars.
 - ☰: the queue. Jump to a song, remove it or move it.
@@ -47,7 +47,7 @@ The cover of the song on a turning record, with a visualizer.
   - Visualizer, the next song, time and date
   - The background is the cover, blurred and darkened. It's made one slice per frame and fades in once the covers settle. A very dark cover gets a lighter background so it doesn't melt into it.
 - When the song changes:
-  - The cover slides off over its record, the next one grows out of the Next spot and its record rolls out. Going back plays it backwards.
+  - The cover slides off over its record, the next one grows out of the Next spot and its record rolls out. Going back plays it backwards. "Next" fades out with the name under it before the cover sets off, and back in with the next one's.
   - In browse mode the covers behave like a stack, in list order.
   - The texts fade and scroll from their start for every song.
 - Paused: the record spins down and the bars of the visualizer fall.

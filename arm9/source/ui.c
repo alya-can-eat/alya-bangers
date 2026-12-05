@@ -1306,12 +1306,12 @@ static void song_change_parts(void)
     case 0:
     case 3:
         moving_add(SCREEN_TOP, 0, 24, 64, 152);         // the bars, the record left of the cover
-        moving_add(SCREEN_TOP, 200, 44, 256, 112);      // Next: the picture, the names
+        moving_add(SCREEN_TOP, 200, 24, 256, 112);      // Next: "Next" fading in, the picture, the names
         moving_add(SCREEN_TOP, 0, 162, 256, 182);       // the album line
         break;
     case 1:
         moving_add(SCREEN_TOP, 0, 24, 192, 152);        // the cover leaving over its record, the bars
-        moving_add(SCREEN_TOP, 200, 80, 256, 112);      // Next's names fading out
+        moving_add(SCREEN_TOP, 200, 24, 256, 112);      // "Next" and its names fading out
         moving_add(SCREEN_TOP, 0, 162, 256, 182);       // the album line fading out
         break;
     case 2:
@@ -1348,8 +1348,12 @@ static void draw_song_change(uint32_t t)
     int b = clamp256((u - SA_FLY_START - SA_FLY_TICKS) * 256 / SA_B_TICKS);      // record out
     int rot = app.vinyl_rot / 3;
     bool back = app.sa_kind == SA_BACK;
-
+    // the name in Next fades out before its cover sets off (nq), the next
+    // one's in with the record (b); "Next" with them, out of the cover's way
+    int nq = clamp256((u - SA_FLY_START / 2) * 256 / (SA_FLY_START - SA_FLY_START / 2));
+    font_set_alpha(u < 0 ? 256 : (b > 0 ? b : 256 - nq));
     font_draw_ex(T, 200 + (48 - font_text_width(txt(S_NEXT))) / 2, 24, 200, SCREEN_W, txt(S_NEXT), C_DIM, 0, 1);
+    font_set_alpha(256);
 
     // the song leaving: its cover slides off to the left, over its record
     if (a < 256)
@@ -1387,7 +1391,6 @@ static void draw_song_change(uint32_t t)
     gfx_blit_scaled(T, sc.gx, sc.gy, sc.gs, bc);
 
     // its name fades out of the Next column before it sets off
-    int nq = clamp256((u - SA_FLY_START / 2) * 256 / (SA_FLY_START - SA_FLY_START / 2));
     next_texts(200, app.sa_b, t, 256 - nq);
     // and the song after it comes in: picture slides, name fades in
     if (b > 0)
