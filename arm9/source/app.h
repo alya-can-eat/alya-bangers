@@ -420,6 +420,8 @@ bool ui_draw_top(void);
 bool ui_top_tick(void);         // every frame: the background's work; true: draw the top screen whole
 int ui_song_change_phase(void); // the song change's stage (its moving parts differ): drawn whole when it changes
 extern bool ui_bg_hole_off;     // (tests) the top screen's background drawn under its covers too
+extern bool ui_bg_mix_off;      // (tests) the background mixed each time it fades in from the plain color
+extern int ui_bg_mixes;         // (tests) how many times it was mixed once to be copied
 bool ui_draw_bottom(void);
 // Where things move on a screen (scrolling text, the record, the visualizer),
 // from its last drawing: if nothing else changed, drawing just these parts

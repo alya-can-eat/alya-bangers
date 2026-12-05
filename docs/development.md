@@ -56,7 +56,7 @@ make screens-run CARD=/tmp/testcard/card/music   # clicks through the UI, checks
 
 ### Generated stuff:
 
-- Where the top screen's time goes: the screen test's profile mode (`./screens CARD out profile`, built without the sanitizers) draws it whole 20 times in each state (the player, each stage of a song change, browse mode) and does a real skip in each mode, each in its own function, for `valgrind --tool=callgrind --toggle-collect=prof_skip_real`. PC instruction counts, not DS times, but they show the hot spots.
+- Where the top screen's time goes: the screen test's profile mode (`./screens CARD out profile`, built without the sanitizers) draws it whole 20 times in each state (the player, each stage of a song change, browse mode, the browser a quarter, half and three quarters of the way down) and does a real skip in each mode (and the browser up and down: `prof_slide_real`), each in its own function, for `valgrind --tool=callgrind --toggle-collect=prof_skip_real`. PC instruction counts, not DS times, but they show the hot spots.
 - README pictures: `tests/demo/make_demo_card.py` builds the made-up library, the screen test's demo mode (`./screens CARD out demo`) shoots the screens and films, and `tools/gen_readme_images.py` turns them into `docs/img/`. (The three commands are in the script.)
 - `tools/gen_builtin_font.py`: the built-in glyphs (ASCII, UI symbols, icons, the umlauts and the keyboards' letters) from the converter's copy of Unifont
 - `tools/gen_fold_tables.py`: the tables search uses to ignore accents

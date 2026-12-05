@@ -344,6 +344,26 @@ static bool top_hole_like_none(void)
     return same;
 }
 
+// The top screen drawn whole as it is now (its background fading in from the
+// plain color mixed once a quarter, then copied) equals it mixed each time; it
+// stays as drawn.
+static bool top_mix_like_mixed(void)
+{
+    static uint16_t was[SCREEN_W * SCREEN_H], with[SCREEN_W * SCREEN_H];
+    Canvas *c = gfx_canvas(SCREEN_TOP);
+    memcpy(was, c->px, sizeof(was));
+    c->rows_only = false;
+    ui_draw_top();
+    memcpy(with, c->px, sizeof(with));
+    ui_bg_mix_off = true;
+    c->rows_only = false;
+    ui_draw_top();
+    ui_bg_mix_off = false;
+    bool same = memcmp(with, c->px, sizeof(with)) == 0;
+    memcpy(c->px, was, sizeof(was));
+    return same;
+}
+
 // A song change drawn in its stage's moving parts (each stage's first drawing
 // whole, as main.c does) looks like it drawn whole, all the way; frames 1 to
 // 3 vblanks apart.
@@ -943,6 +963,12 @@ PROF static void prof_skip_roll(void) { prof_draw(); }
 PROF static void prof_browse_still(void) { prof_draw(); }
 PROF static void prof_browse_stack(void) { prof_draw(); }
 PROF static void prof_skip_real(void) { next_song(false); run(120); }
+// the browser sliding (the top screen drawn each frame): a quarter, half,
+// three quarters of the way; and a real one, both ways
+PROF static void prof_slide_a(void) { prof_draw(); }
+PROF static void prof_slide_b(void) { prof_draw(); }
+PROF static void prof_slide_c(void) { prof_draw(); }
+PROF static void prof_slide_real(void) { tap(128, BAR_Y + 14); run(SLIDE_TICKS + 6); tap(128, BAR_Y + 14); run(SLIDE_TICKS + 6); }
 PROF static void prof_browse_real(void) { next_song(false); run(60); }
 
 static int profile(void)
@@ -973,6 +999,16 @@ static int profile(void)
     app.sa_kind = SA_NONE;
     run(10);
     prof_skip_real();
+    app.slide = SLIDE_TICKS * 3 / 4;
+    prof_slide_a();
+    app.slide = SLIDE_TICKS / 2;
+    prof_slide_b();
+    app.slide = SLIDE_TICKS / 4;
+    prof_slide_c();
+    app.slide = SLIDE_TICKS;
+    run(10);
+    prof_slide_real();
+    printf("player mode %d after the real slides\n", app.player_mode);
     tap(128, BAR_Y + 14);
     run(90);
     printf("player mode %d\n", app.player_mode);
@@ -5446,6 +5482,26 @@ int main(int argc, char **argv)
         ui_hw_slides_off = false;
         run(4);
         printf("the browser going down the usual way: the bottom drawn whole %d times\n", wholes);
+    }
+    {
+        // the browser sliding up and down again: the top screen's background
+        // fading out to the plain color and in again mixed once a quarter
+        int m0 = ui_bg_mixes, unlike = 0, frames = 0;
+        for (int way = 0; way < 2; way++)
+        {
+            slide_to(way == 1);
+            for (int i = 0; i < SLIDE_TICKS + 2; i++)
+            {
+                tick(0);
+                unlike += !top_mix_like_mixed();
+                frames++;
+            }
+        }
+        int mixes = ui_bg_mixes - m0;
+        printf("the browser up and down: the background mixed %d times in %d frames, %d unlike mixed each time\n",
+               mixes, frames, unlike);
+        check(app.player_mode && mixes >= 2 && mixes <= 6 && unlike == 0,
+              "the browser up and down: the top screen's background mixed once a quarter, as mixed each time");
     }
 
     if (toast_warnings)
