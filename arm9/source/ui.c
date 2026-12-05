@@ -103,6 +103,14 @@ enum { EDGE_SAVE, EDGE_LEFT, EDGE_RIGHT };
 
 static void edge(Canvas *c, int x, int y, uint16_t *buf, int mode, int amount)
 {
+    // how much of what was under it each column gets back (worked out once: a
+    // division per pixel is a library call in Thumb code)
+    int mix[EDGE_W];
+    for (int i = 0; i < EDGE_W; i++)
+    {
+        int k = mode == EDGE_LEFT ? i + 1 : EDGE_W - i;   // 1 at the outer end
+        mix[i] = 256 - (EDGE_W + 1 - k) * amount / (EDGE_W + 1);
+    }
     for (int j = 0; j < ROW_H; j++)
     {
         int yy = y + j;
@@ -118,10 +126,7 @@ static void edge(Canvas *c, int x, int y, uint16_t *buf, int mode, int amount)
             if (mode == EDGE_SAVE)
                 *b = *p;
             else if (*p != *b)
-            {
-                int k = mode == EDGE_LEFT ? i + 1 : EDGE_W - i;   // 1 at the outer end
-                *p = gfx_mix(*p, *b, 256 - (EDGE_W + 1 - k) * amount / (EDGE_W + 1));
-            }
+                *p = gfx_mix(*p, *b, mix[i]);
         }
     }
 }
@@ -265,16 +270,24 @@ static int marquee_off(uint32_t t, int tw)
     return tt < HOLD_FRAMES ? 0 : (int)(tt - HOLD_FRAMES);
 }
 
+// What a marquee's box holds, as two running sums (to tell whether something
+// was drawn over its text). No division: "% 65521" per pixel was two library
+// calls in Thumb code, about 6 ms for a box as wide as the screen, done twice
+// in each whole drawing for each line of scrolling text (the album line in
+// the player: a whole top screen 29 ms instead of 10).
 static uint32_t box_sum(const Canvas *c, int x, int y, int w)
 {
     uint32_t a = 1, b = 0;
     for (int j = 0; j < ROW_H; j++)
+    {
+        const uint16_t *p = c->px + (y + j) * SCREEN_W + x;
         for (int i = 0; i < w; i++)
         {
-            a = (a + c->px[(y + j) * SCREEN_W + x + i]) % 65521;
-            b = (b + a) % 65521;
+            a += p[i];
+            b += a;
         }
-    return b << 16 | a;
+    }
+    return b ^ (a * 0x9E3779B1u);
 }
 
 // The moving part of a marquee, in place if it can be. -1: the usual way.
@@ -1596,6 +1609,7 @@ static int bg_fade_k(void)
 // the covers have settled, in three steps. True: what it shows changed (a
 // step of the fade, the new one in place), the top screen must be drawn whole.
 static uint32_t bg_pal;                 // the theme it was made for
+static int bg_drawn_k;                  // the fade's step last asked to be drawn
 
 bool ui_top_tick(void)
 {
@@ -1611,7 +1625,6 @@ bool ui_top_tick(void)
         return true;
     }
     int p2 = player_p2();
-    int k0 = bg_fade_k();
     uint32_t track = app_current_track();
     if (track == bg_track)
     {
@@ -1644,7 +1657,14 @@ bool ui_top_tick(void)
     }
     else if (p2 <= 0 || bg_fade_k() >= 4)
         bg_swap();
-    return p2 > 0 && bg_fade_k() != k0;
+    // (against the step last drawn, not the one at this tick's start: the step
+    // moves on with the frames, between ticks; only its first and the new
+    // background were drawn whole, the steps between only where the record
+    // and the bars were drawn)
+    int k = bg_fade_k();
+    bool step = p2 > 0 && k != bg_drawn_k;
+    bg_drawn_k = k;
+    return step;
 }
 
 // The background of the top screen, as ui_top_tick has it. p2: how far the

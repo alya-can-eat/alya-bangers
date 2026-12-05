@@ -348,6 +348,20 @@ static bool song_change_like_whole(const char *what)
     return n_parts > 0 && bad == 0;
 }
 
+// The top screen as drawn equals it drawn whole now; it stays as drawn (the
+// drawing goes on from it).
+static bool top_like_whole_keep(void)
+{
+    static uint16_t was[SCREEN_W * SCREEN_H];
+    Canvas *c = gfx_canvas(SCREEN_TOP);
+    memcpy(was, c->px, sizeof(was));
+    c->rows_only = false;
+    ui_draw_top();
+    bool same = memcmp(was, c->px, sizeof(was)) == 0;
+    memcpy(c->px, was, sizeof(was));
+    return same;
+}
+
 // How many times the top screen was drawn whole in the frames logged since `from`.
 static int top_wholes_since(uint32_t from)
 {
@@ -1360,6 +1374,28 @@ int main(int argc, char **argv)
         int w = top_wholes_since(from);
         printf("next song in the player: the top screen drawn whole %d times\n", w);
         check(w <= 10, "next song in the player: the top screen drawn whole a few times only");
+        // then the new background fades in, in three steps, each drawn whole
+        // (only its first and the new background were: the steps between
+        // only where the record and the bars were drawn); back to the one
+        // before (the rest goes on from there)
+        tap(78, 100);
+        check(app.sa_kind == SA_BACK, "(back to the song before)");
+        int checked = 0, unlike = 0, wholes = 0;
+        for (int i = 0; i < 150; i++)
+        {
+            tick(0);
+            uint8_t d = perf_log[(perf_logged - 1) % PERF_LOG].draw[0];
+            if (app.sa_kind == SA_NONE && d)
+            {
+                checked++;
+                wholes += d == 255;
+                unlike += !top_like_whole_keep();
+            }
+        }
+        printf("after a song change, the background fading in: %d drawings (%d whole), %d unlike whole\n", checked,
+               wholes, unlike);
+        check(checked > 10 && unlike == 0 && wholes >= 4,
+              "after a song change, the background fading in: each step drawn whole, like whole all the way");
     }
     press(KEY_START);   // pause
     run(40);

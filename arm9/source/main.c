@@ -4589,7 +4589,7 @@ static void app_tick_all(void)
         if (app.sa_t >= total || layout_left)
         {
             app.sa_kind = SA_NONE;
-            redraw = true;
+            redraw_t = true;    // (only the top screen shows it)
         }
     }
     // it's drawn in the moving parts of its stage, each stage's first drawing whole
