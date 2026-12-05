@@ -5535,6 +5535,66 @@ int main(int argc, char **argv)
         check(app.player_mode && mixes >= 2 && mixes <= 6 && unlike == 0,
               "the browser up and down: the top screen's background mixed once a quarter, as mixed each time");
     }
+    {
+        // the time jumps: the progress bar glides there, briefly, easing out;
+        // drawn in parts (only where it moved, and the times), like whole.
+        // In the player (a seek to the middle, back to the start), on the
+        // top screen in browse mode (the same), another song in the player
+        // (from the middle of one).
+        const char *what[3] = { "in the player", "in browse mode", "to another song" };
+        for (int k = 0; k < 6; k++)
+        {
+            int way = k / 2;
+            if (k == 2)
+            {
+                slide_to(false);
+                run(SLIDE_TICKS + 30);
+            }
+            if (k == 4)
+            {
+                slide_to(true);
+                run(SLIDE_TICKS + 30);
+            }
+            uint32_t dur = player_duration_ms();
+            if (k == 5)
+                tap(178, 100);
+            else
+                player_seek_ms(k % 2 == 0 ? dur / 2 : 0);
+            if (k == 4)
+            {
+                run(BAR_TICKS + 30);
+                continue;       // (the middle: from there)
+            }
+            uint32_t from_f = app.bar_f, from = perf_logged, prev = app.bar_f;
+            int steps = 0, back = 0, unlike = 0;
+            Screen s = app.player_mode ? SCREEN_BOTTOM : SCREEN_TOP;
+            for (int i = 0; i < BAR_TICKS + 4; i++)
+            {
+                tick(0);
+                uint32_t f = app.bar_f;
+                if (f != prev)
+                {
+                    steps++;
+                    back += (f > prev) != (from_f < f) && i < BAR_TICKS - 1;
+                }
+                prev = f;
+                // (when it was drawn: the screens take turns)
+                if (perf_log[(perf_logged - 1) % PERF_LOG].draw[s])
+                    unlike += s == SCREEN_BOTTOM ? !bottom_like_whole_keep() : !top_like_whole_keep();
+            }
+            uint32_t pos = player_position_smooth_ms();
+            dur = player_duration_ms();
+            uint32_t target = (uint32_t)(((uint64_t)pos << 20) / dur);
+            int wholes = s == SCREEN_BOTTOM ? bottom_wholes_since(from) : top_wholes_since(from);
+            printf("the bar glides %s (%u to %u of %u): %d steps, %d back, %d unlike whole, drawn whole %d times\n",
+                   what[way], (unsigned)from_f, (unsigned)app.bar_f, BAR_ONE, steps, back, unlike, wholes);
+            char m[160];
+            snprintf(m, sizeof(m), "the bar glides %s (%s): in steps one way, then where the time is; in parts like "
+                     "whole", what[way], k % 2 == 0 ? "on" : "back");
+            check(app.bar_f == target && from_f != target && steps >= BAR_TICKS / 2 && back == 0 && unlike == 0
+                  && (way == 2 || wholes == 0), m);
+        }
+    }
 
     if (toast_warnings)
         printf("%d toast(s) longer than their box: they scroll (see the warnings)\n", toast_warnings);

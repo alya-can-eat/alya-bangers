@@ -4443,6 +4443,41 @@ static void app_init(void)
 
 // Moves a highlight 2/5 of the way to its target per vblank; jumps further
 // than far are taken at once. True while it moves.
+// The progress bar: where it's drawn (app.bar_f) follows the time. When the
+// time jumps (another song, a seek, a tap on the bar) it glides there instead,
+// briefly, easing out, onto the time as it goes on meanwhile.
+static void bar_tick(uint32_t elapsed)
+{
+    static bool had_song, drag_was;
+    static uint32_t target_was, from;
+    static int t = BAR_TICKS;
+    bool song = player_path() != NULL;
+    uint32_t pos = app.seek_drag ? app.seek_preview_ms : player_position_smooth_ms(), dur = player_duration_ms();
+    uint32_t target = song && dur ? (uint32_t)(((uint64_t)(pos < dur ? pos : dur) << 20) / dur) : 0;
+    uint32_t d = target > target_was ? target - target_was : target_was - target;
+    // more than 2 pixels of the player's bar at once, from one song to the
+    // same or another (not the first one loaded; not while the knob is
+    // dragged on: it stays with the stylus)
+    if (d > 2 * BAR_ONE / 224 && song && had_song && !(app.seek_drag && drag_was))
+    {
+        from = app.bar_f;
+        t = 0;
+    }
+    if (t < BAR_TICKS)
+    {
+        t = t + (int)elapsed < BAR_TICKS ? t + (int)elapsed : BAR_TICKS;
+        int q = 256 - (BAR_TICKS - t) * (BAR_TICKS - t) * 256 / (BAR_TICKS * BAR_TICKS);
+        app.bar_f = (uint32_t)((int64_t)from + ((int64_t)target - from) * q / 256);
+    }
+    else
+        app.bar_f = target;
+    if (!song)
+        t = BAR_TICKS;
+    had_song = song;
+    target_was = target;
+    drag_was = app.seek_drag;
+}
+
 static bool glide(int *v, int target, uint32_t elapsed, int far)
 {
     if (*v == target)
@@ -4874,21 +4909,23 @@ static void app_tick_all(void)
 
     uint32_t prev_frame = app.frame;
     app.frame = now / 2;
-    // What changes by itself, only where it is: the progress bar and the time
-    // (on the screen that shows them), the clock (the top's header, each
-    // minute); the search cursor; all of it every 10 s, in case.
-    static int last_px = -1;
-    static uint32_t last_sec, last_min = UINT32_MAX;
-    uint32_t pos = player_position_smooth_ms(), dur = player_duration_ms();
-    int px = dur ? (int)((uint64_t)240 * pos / dur) : 0;
-    if (px != last_px || pos / 1000 != last_sec)
+    // What changes by itself, only where it is: the progress bar (from where
+    // it was drawn to where it is now) and the time (on the screen that shows
+    // them), the clock (the top's header, each minute); the search cursor; all
+    // of it every 10 s, in case.
+    static uint32_t last_f, last_sec, last_min = UINT32_MAX;
+    uint32_t pos = player_position_smooth_ms();
+    bar_tick(elapsed);
     {
-        last_px = px;
+        Screen s = app.player_mode ? SCREEN_BOTTOM : SCREEN_TOP;
+        UiRect bar, times;
+        ui_bar_changed(s, last_f, app.bar_f, &bar, &times);
+        if (bar.x1 - bar.x0 > (s == SCREEN_BOTTOM ? 17 : 1))
+            mark_changed(s, bar.x0, bar.y0, bar.x1, bar.y1);     // (by a pixel or more)
+        if (pos / 1000 != last_sec)
+            mark_changed(s, times.x0, times.y0, times.x1, times.y1);
+        last_f = app.bar_f;
         last_sec = pos / 1000;
-        if (app.player_mode)
-            mark_changed(SCREEN_BOTTOM, 0, 32, SCREEN_W, 68);
-        else
-            mark_changed(SCREEN_TOP, 0, 156, SCREEN_W, SCREEN_H);
     }
     uint32_t minute = (uint32_t)(time(NULL) / 60);
     if (minute != last_min)

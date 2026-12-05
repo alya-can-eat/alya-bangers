@@ -928,12 +928,42 @@ static bool top_text_column(int x0, const SongText *st, uint32_t t, int alpha)
     return anim;
 }
 
+// The progress bars, where last drawn (their y), how far filled at f (of BAR_ONE).
+static int bar_y[2] = { 162, 40 };
+static int bar_px(int w, uint32_t f) { return (int)((uint64_t)w * (f > BAR_ONE ? BAR_ONE : f) >> 20); }
+
+// The bar on screen s gone from f0 to f1: what to draw again of it, and the
+// rows of the times under it (when the seconds change).
+void ui_bar_changed(Screen s, uint32_t f0, uint32_t f1, UiRect *bar, UiRect *times)
+{
+    int y = bar_y[s];
+    if (f0 > f1)
+    {
+        uint32_t t = f0;
+        f0 = f1;
+        f1 = t;
+    }
+    if (s == SCREEN_BOTTOM)
+    {
+        // the knob (7 at most across its middle, dragged) on the bar
+        *bar = (UiRect){ (int16_t)(16 + bar_px(224, f0) - 8), (int16_t)(y - 8), (int16_t)(16 + bar_px(224, f1) + 9),
+                         (int16_t)(y + 10) };
+        *times = (UiRect){ 0, (int16_t)(y + 8), SCREEN_W, (int16_t)(y + 28) };
+    }
+    else
+    {
+        *bar = (UiRect){ (int16_t)(8 + bar_px(240, f0)), (int16_t)y, (int16_t)(8 + bar_px(240, f1) + 1), (int16_t)(y + 4) };
+        *times = (UiRect){ 0, (int16_t)(y + 4), SCREEN_W, (int16_t)(y + 28 < SCREEN_H ? y + 28 : SCREEN_H) };
+    }
+}
+
 static void top_progress(int y)
 {
     if (y >= SCREEN_H || player_path() == NULL)
         return;
+    bar_y[SCREEN_TOP] = y;
     uint32_t pos = player_position_smooth_ms(), dur = player_duration_ms();
-    int fill = dur ? (int)((uint64_t)240 * pos / dur) : 0;
+    int fill = bar_px(240, app.bar_f);
     gfx_fill(T, 8, y, 240, 4, C_LINE);
     gfx_fill(T, 8, y, fill, 4, C_ACC);
     char s[16];
@@ -3552,8 +3582,9 @@ static void player_progress(int y)
 {
     uint32_t dur = player_duration_ms();
     uint32_t pos = app.seek_drag ? app.seek_preview_ms : player_position_smooth_ms();
+    bar_y[SCREEN_BOTTOM] = y;
     gfx_fill(B, 16, y, 224, 4, C_LINE);
-    int kx = 16 + (dur ? (int)((uint64_t)224 * pos / dur) : 0);
+    int kx = 16 + bar_px(224, app.bar_f);
     gfx_fill(B, 16, y, kx - 16, 4, C_ACC);
     if (player_path() != NULL)
         gfx_disc(B, kx, y + 2, 5 + 2 * app.knob_t / KNOB_TICKS, C_TEXT);   // grows while dragged

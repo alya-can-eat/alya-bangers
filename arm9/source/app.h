@@ -370,6 +370,7 @@ typedef struct {
     uint32_t title_from;        // the song shown before (its title on the bottom screen fades out first)
     uint32_t title_t0;          // its texts' start then
     uint32_t time_from_pos, time_from_dur;  // where it was, how long (its time on the right fades out too)
+    uint32_t bar_f;             // where the progress bar is drawn, of BAR_ONE (it glides when the time jumps)
     int key_flash;              // a typed key lights up until key_flash_until (frames)
     uint32_t key_flash_until;
     int im_from, im_t;          // input switch: the old layout leaves to the left (im_t counts down)
@@ -441,6 +442,9 @@ int ui_moving_own(Screen s);        // of them, drawn their own way (in place: t
 int ui_bottom_tick(uint32_t vbl, UiRect *part);
 void ui_slides_stop(void);      // none now (the screens filled black, VRAM used for something else)
 bool ui_button_box(int id, UiRect *r);    // where a button's light goes, as last drawn on the bottom screen
+#define BAR_ONE   (1u << 20)    // the progress bar: the whole song
+#define BAR_TICKS 10            // a jump in the time: the bar glides there in that many vblanks
+void ui_bar_changed(Screen s, uint32_t f0, uint32_t f1, UiRect *bar, UiRect *times);
 extern bool ui_hw_slides_off;   // (tests) slides drawn the usual way
 #ifndef __NDS__
 void ui_bottom_usual(uint16_t *out);    // (tests) the bottom screen drawn whole the usual way, into out
