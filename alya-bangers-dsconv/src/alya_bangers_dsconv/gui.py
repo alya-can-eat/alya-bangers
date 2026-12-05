@@ -69,6 +69,10 @@ TEXTS = {
         "fits": "About {need} more on the card, {free} free.", "emptier": "The card gets about {need} emptier.",
         "no_fit": "That doesn't fit: about {need} more needed, but only {free} free.",
         "nothing": "Everything on the card is up to date.",
+        "advanced": "Advanced",
+        "force_index": "Always build the library index and font again",
+        "index_only": "Start builds the library index and font again.",
+        "done_index": "Done: library index and font built again.",
         "converting": "Converting: {done} of {total}", "left": "about {t} left", "less_min": "less than a minute left",
         "scanning": "Looking at your music…", "index": "Building the library index and font…",
         "done": "Done: {n} songs converted.", "done_failed": "Done, but {f} songs failed. See Details.",
@@ -104,6 +108,10 @@ TEXTS = {
         "fits": "Etwa {need} mehr auf der Karte, {free} frei.", "emptier": "Die Karte wird etwa {need} leerer.",
         "no_fit": "Das passt nicht: etwa {need} mehr nötig, aber nur {free} frei.",
         "nothing": "Auf der Karte ist alles aktuell.",
+        "advanced": "Erweitert",
+        "force_index": "Bibliothek und Schrift immer neu erstellen",
+        "index_only": "Start erstellt Bibliothek und Schrift neu.",
+        "done_index": "Fertig: Bibliothek und Schrift neu erstellt.",
         "converting": "Konvertiert: {done} von {total}", "left": "noch etwa {t}",
         "less_min": "noch weniger als eine Minute",
         "scanning": "Deine Musik wird angeschaut…", "index": "Bibliothek und Schrift werden erstellt…",
@@ -143,6 +151,10 @@ TEXTS = {
         "emptier": "La carte se libère d'environ {need}.",
         "no_fit": "Ça ne rentre pas : il faut environ {need} de plus, mais seulement {free} libres.",
         "nothing": "Tout est à jour sur la carte.",
+        "advanced": "Avancé",
+        "force_index": "Toujours recréer l'index de la bibliothèque et la police",
+        "index_only": "Démarrer recrée l'index de la bibliothèque et la police.",
+        "done_index": "Terminé : index de la bibliothèque et police recréés.",
         "converting": "Conversion : {done} sur {total}", "left": "encore environ {t}",
         "less_min": "moins d'une minute restante",
         "scanning": "Examen de ta musique…", "index": "Création de l'index de la bibliothèque et de la police…",
@@ -187,6 +199,10 @@ TEXTS = {
         "emptier": "D Charte wird öppe {need} läärer.",
         "no_fit": "Das passt ned: öppe {need} meh nötig, aber nur {free} frei.",
         "nothing": "Uf de Charte isch alles aktuell.",
+        "advanced": "Erwiiteret",
+        "force_index": "Bibliothek und Schrift immer neu erstelle",
+        "index_only": "Start erstellt Bibliothek und Schrift neu.",
+        "done_index": "Fertig: Bibliothek und Schrift neu erstellt.",
         "converting": "Konvertiert: {done} vo {total}",
         "left": "no öppe {t}",
         "less_min": "no weniger als e Minute",
@@ -629,6 +645,7 @@ class Window(QWidget):
         self.worker: threading.Thread | None = None
         self.state = "idle"      # idle, checking, ready, running, stopping
         self.close_after = False
+        self.index_only = False      # the run: only the index and font built again
         self.t_start = 0.0
         self.found_card = False
 
@@ -686,6 +703,23 @@ class Window(QWidget):
         self.delete.toggled.connect(self._options_changed)
         body.addLayout(self._row(label(T["remove"]), self.delete))
         body.addWidget(line())
+
+        # Advanced (folded away): the index and font built again all the same
+        # (not kept for next time)
+        self.adv_btn = QPushButton(f"▸ {T['advanced']}")
+        self.adv_btn.setObjectName("link")
+        self.adv_btn.clicked.connect(self._toggle_advanced)
+        body.addWidget(self.adv_btn, 0, Qt.AlignLeft)
+        self.advanced = QWidget()
+        adv = QVBoxLayout(self.advanced)
+        adv.setContentsMargins(0, 0, 0, 0)
+        adv.setSpacing(8)
+        self.force_index = Toggle()
+        self.force_index.toggled.connect(self._options_changed)
+        adv.addLayout(self._row(label(T["force_index"], wrap=True), self.force_index))
+        adv.addWidget(line())
+        self.advanced.hide()
+        body.addWidget(self.advanced)
 
         # status
         self.status = label("", "", wrap=True)
@@ -817,7 +851,7 @@ class Window(QWidget):
         self.card_free.setText(" · ".join(bits))
         self.card_free.setVisible(bool(bits))
         busy = self.state in ("checking", "running", "stopping")
-        for w in (self.src_btn, self.card_btn, self.delete, self.make_music):
+        for w in (self.src_btn, self.card_btn, self.delete, self.make_music, self.force_index):
             w.setEnabled(not busy)
         if self.state == "idle":
             self.go.setText(T["convert"])
@@ -843,6 +877,13 @@ class Window(QWidget):
         self.bar.setVisible(bar is not None)
         if bar is not None:
             self.bar.set(bar)
+
+    def _toggle_advanced(self) -> None:
+        show = not self.advanced.isVisible()
+        self.advanced.setVisible(show)
+        self.adv_btn.setText(f"{'▾' if show else '▸'} {T['advanced']}")
+        if not show:
+            QTimer.singleShot(0, lambda: self.resize(self.width(), self.minimumSizeHint().height()))
 
     def _toggle_details(self) -> None:
         show = not self.details.isVisible()
@@ -900,11 +941,14 @@ class Window(QWidget):
             lines.append((T["remove_n"] if delete else T["orphans_n"]).format(n=len(prep.orphans)))
         work = bool(prep.todo) or (delete and prep.orphans)
         fits = free is None or need <= 0 or need * 1.01 <= free
-        if not work:
+        if not work and not self.force_index.isChecked():
             self.state = "idle"
             self._refresh()
             self._status(T["nothing"], "\n".join(lines))
             return
+        if not work:
+            # Advanced: only the index and font, built again
+            lines.append(T["index_only"])
         if need > 0:
             lines.append((T["fits"] if fits else T["no_fit"]).format(need=gb(need), free=gb(free or 0)))
         elif need < 0:
@@ -922,10 +966,14 @@ class Window(QWidget):
 
     def _start(self) -> None:
         prep, delete = self.prep, self.delete.isChecked()
+        self.index_only = not prep.todo and not (delete and prep.orphans)
         self.state = "running"
         self.hooks.stop.clear()
         self.t_start = time.monotonic()
-        self._status(T["converting"].format(done=0, total=len(prep.todo)), "", 0.0)
+        if self.index_only:
+            self._status(T["index"])
+        else:
+            self._status(T["converting"].format(done=0, total=len(prep.todo)), "", 0.0)
         self._refresh()
 
         def work():
@@ -970,6 +1018,8 @@ class Window(QWidget):
             self._status(T["done_failed"].format(f=len(r.failures)), T["eject"])
             if not self.details.isVisible():
                 self._toggle_details()
+        elif code == 0 and r is not None and self.index_only:
+            self._status(T["done_index"], T["eject"])
         elif code == 0 and r is not None:
             self._status(T["done"].format(n=r.n_converted), T["eject"])
         else:

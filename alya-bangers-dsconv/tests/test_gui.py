@@ -169,7 +169,27 @@ def test_check_ask_convert_and_nothing_left(app, library, tmp_path, monkeypatch)
     w._go()
     wait(app, lambda: w.state != "checking")
     assert w.state == "idle" and w.status.text() == gui.T["nothing"]
+
+    # Advanced: the index and font built again all the same, nothing converted
+    assert not w.advanced.isVisible()
+    w.adv_btn.click()
+    assert w.advanced.isVisible() and not w.force_index.isChecked()
+    idx = card / ".dsmusic" / "library.idx"
+    os.utime(idx, (0, 0))
+    w.force_index.setChecked(True)
+    assert w.state == "idle" and w.go.text() == gui.T["convert"]
+    w._go()
+    wait(app, lambda: w.state != "checking")
+    assert w.state == "ready" and gui.T["index_only"] in w.status2.text() and w.status.text().startswith("0 new")
+    w._go()
+    wait(app, lambda: w.state == "idle")
+    assert w.status.text() == gui.T["done_index"]
+    assert idx.stat().st_mtime > 0, "built again"
+    assert open_dsa(card / SINGLES / "Tide Drive.dsa").tags["~codec"] == ["Opus"]
     w.close()
+    w2 = gui.Window()
+    assert not w2.force_index.isChecked() and not w2.advanced.isVisible(), "not kept for next time"
+    w2.close()
 
 
 def test_gone_songs_and_space(app, library, tmp_path, monkeypatch):
