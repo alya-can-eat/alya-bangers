@@ -1631,7 +1631,7 @@ static int bg_fade_k(void)
 // the covers have settled, in three steps. True: what it shows changed (a
 // step of the fade, the new one in place), the top screen must be drawn whole.
 static uint32_t bg_pal;                 // the theme it was made for
-static int bg_drawn_k;                  // the fade's step last asked to be drawn
+static int bg_drawn_k;                  // the fade's step last asked to be drawn (and drawn with)
 
 bool ui_top_tick(void)
 {
@@ -1768,7 +1768,10 @@ static void draw_background(int p2)
     int r0 = T->cy0, r1 = T->cy1, c0 = T->cx0 & ~1, c1 = (T->cx1 + 1) & ~1;
     if (r1 <= r0 || c1 <= c0)
         return;
-    int k = bg_fade_k();
+    // the fade's step the screen was last drawn whole with (ui_top_tick), not
+    // the one the clock has now: a part drawn before the next whole drawing
+    // (the bars) would show a step ahead of the rest
+    int k = bg_fading ? bg_drawn_k : 0;
     // sliding in from the browser: from the plain color, in quarters
     int k2 = p2 >= 256 ? 4 : p2 * 4 / 256;
     // the hole where it meets this part

@@ -4046,6 +4046,7 @@ static void handle_lid(uint32_t held, uint32_t down)
                 for (int s = 0; s < 2; s++)
                     gfx_fill(gfx_canvas((Screen)s), 0, 0, SCREEN_W, SCREEN_H, COLOR(0, 0, 0));
                 gfx_present();
+                debug_invalidate();     // (it draws what stays only once: all of it again)
             }
             else if (lid_fade == LID_OUT + 1)
                 powerOff(PM_BACKLIGHT_TOP | PM_BACKLIGHT_BOTTOM);   // a frame later
@@ -4982,8 +4983,14 @@ static void app_tick_all(void)
         need_top = now - debug_drawn >= DEBUG_EVERY;    // it changes little from frame to frame
     else if (app.debug_at == DEBUG_BOTTOM)
         need_bottom = now - debug_drawn >= DEBUG_EVERY;
-    if (need_top && (top_turn || !need_bottom) && !(bottom_first && need_bottom))
+    // the screens take turns; but while the hardware slides something on the
+    // bottom screen, what's drawn there (under it) goes first, and its few
+    // parts (the tabs' highlight) are drawn each frame
+    bool top_drawn = false;
+    bool bottom_urgent = need_bottom && (bottom_first || ((hw & HW_ON) && (dirty_bottom || anim_bottom)));
+    if (need_top && (top_turn || !need_bottom) && !bottom_urgent)
     {
+        top_drawn = true;
         uint32_t t0 = perf_ticks();
         bool part = !dirty_top && !anim_top && app.debug_at != DEBUG_TOP;
         perf_draw(SCREEN_TOP, part ? n_parts[SCREEN_TOP] : 0,
@@ -5006,7 +5013,7 @@ static void app_tick_all(void)
         dirty_top = false;
         top_turn = false;
     }
-    else if (need_bottom)
+    if (need_bottom && (!top_drawn || ((hw & HW_ON) && !dirty_bottom && !anim_bottom)))
     {
         uint32_t t0 = perf_ticks();
         bool part = !dirty_bottom && !anim_bottom && app.debug_at != DEBUG_BOTTOM;

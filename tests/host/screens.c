@@ -1249,6 +1249,31 @@ int main(int argc, char **argv)
     run(LID_IN + 2);
     check(sim_brightness == 0, "then faded in");
     check((gfx_canvas(SCREEN_TOP)->px[100 * 256 + 100] & 0x7FFF) != 0, "and drawn again");
+    // the debug screen too: what stays on it (drawn once) is back, as before the lid
+    {
+        app.debug_at = DEBUG_TOP;
+        debug_invalidate();
+        run(40);
+        static uint16_t before[SCREEN_W * SCREEN_H];
+        memcpy(before, gfx_canvas(SCREEN_TOP)->px, sizeof(before));
+        sim_set_keys(KEY_LID, KEY_LID);
+        vblank();
+        app_tick();
+        for (int i = 0; i < LID_OUT + 2; i++)
+            tick(KEY_LID);
+        run(LID_IN + 60);
+        // the names on the left, the title, the legend and the background (the
+        // numbers and the graph change)
+        int gone = 0;
+        const uint16_t *after = gfx_canvas(SCREEN_TOP)->px;
+        for (int y = 0; y < SCREEN_H; y++)
+            for (int x = 0; x < 48; x++)
+                gone += before[y * SCREEN_W + x] != after[y * SCREEN_W + x];
+        check(gone == 0, "the debug screen after the lid: drawn whole again (its names, title, background)");
+        app.debug_at = DEBUG_OFF;
+        redraw = true;
+        run(4);
+    }
 
     // ---- slide down to the player
     tap(128, BAR_Y + 14);
@@ -5222,6 +5247,67 @@ int main(int argc, char **argv)
             snprintf(nm, sizeof(nm), "fx_glide%d", k);
             film_screen(nm, 10, SCREEN_BOTTOM);
         }
+    }
+
+    // ---- the background fading in after song changes, songs with other
+    // covers: at each step drawn whole; between them the bars (drawn their own
+    // way, in place) on the step the rest has, not a step ahead
+    {
+        app.toast_until = 0;
+        if (app.player_mode)
+        {
+            slide_to(false);
+            run(SLIDE_TICKS + 10);
+        }
+        app.artist = -1;
+        app.album = LIB_NONE;
+        show_tab(TAB_ARTIST);
+        run(TAB_TICKS + 10);
+        tap_row("Kivara");
+        run(TAB_TICKS + 10);
+        show_tab(TAB_TITLE);                    // all of her songs: from her albums, her singles
+        run(TAB_TICKS + 10);
+        tap(100, LIST_Y + 8);
+        run(60);
+        slide_to(true);
+        run(SLIDE_TICKS + 60);
+        // two songs one after the other with other covers (the corner, no text
+        // or cover there, changes with the background)
+        const int corner = (SCREEN_H - 1) * SCREEN_W + SCREEN_W - 1;
+        bool found = false;
+        for (int i = 0; i < 12 && !found; i++)
+        {
+            uint16_t was = gfx_canvas(SCREEN_TOP)->px[corner];
+            tap(178, 100);
+            run(100);
+            found = gfx_canvas(SCREEN_TOP)->px[corner] != was;
+        }
+        check(found, "(two songs one after the other with other covers)");
+        // back and forth between them, each a tick later than the one before
+        // (the steps then fall on other frames than the bars' measuring)
+        int changes = 0, unlike = 0, new_bg = 0;
+        for (int rep = 0; rep < 10; rep++)
+        {
+            uint16_t was = gfx_canvas(SCREEN_TOP)->px[corner];
+            tap(rep % 2 ? 178 : 78, 100);
+            for (int i = 0; i < 100 + rep; i++)
+            {
+                if ((i + rep) % 7 == 0)
+                    vblank_count++;     // now and then a frame that took two vblanks, as on the DS
+                tick(0);
+                uint8_t d = perf_log[(perf_logged - 1) % PERF_LOG].draw[0];
+                if (app.sa_kind == SA_NONE && d)
+                    unlike += !top_like_whole_keep();
+            }
+            changes++;
+            new_bg += gfx_canvas(SCREEN_TOP)->px[corner] != was;
+        }
+        printf("song changes to another background: %d of %d; drawings unlike whole: %d\n", new_bg, changes, unlike);
+        check(new_bg == changes && unlike == 0,
+              "the background fading in to another one: the bars on the step the rest has, like whole all the way");
+        if (player_state() == PLAYER_PLAYING)
+            player_toggle_pause();      // (the slides below: nothing else moving, the record stopped)
+        run(300);
     }
 
     // ---- slides moved by the hardware: the browser down and up, menus in
