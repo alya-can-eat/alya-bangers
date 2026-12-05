@@ -22,6 +22,13 @@
 // Pause fades out (the ARM7 turns the volume down) and tells us the exact
 // sample it stopped at. Resume starts the hardware at that block's start, with
 // silence up to that sample and a fade in from there, so nothing is heard twice.
+//
+// A start (a song, a resume, a seek) is made ready over a few frames: the
+// first START_BLOCKS blocks read and START_EQ of them equalized (about 100 ms
+// of work on a DSpico) in the time the frames have left, but at least
+// START_SLICE each, before drawing (instead of the equalizer's usual share).
+// All at once it was one long frame on every song change. Another start
+// before it's ready (skipping on and on) just drops what was done.
 
 #include <limits.h>
 #include <stdio.h>
@@ -46,6 +53,8 @@
 #define READ_NEEDED     4                       // fewer blocks ready (half a second): read now, whatever the time
 #define READ_STEP       4096                    // bytes read in one step (about 2 ms on a DSpico)
 #define FADE_FRAMES     480                     // pause and resume: 15 ms
+#define START_EQ        (EQ_URGENT + 1)         // equalized before a start: also the ones urgent right after it
+#define START_SLICE     (PERF_HZ / 125)         // a start's work each frame at least (8 ms), the rest as time allows
 
 static int16_t ring_l[RING_BLOCKS * BLOCK_FRAMES] __attribute__((aligned(32)));
 static int16_t ring_r[RING_BLOCKS * BLOCK_FRAMES] __attribute__((aligned(32)));
@@ -80,6 +89,12 @@ static bool nxt_in;                 // the next one's start is in the ring (from
 static int64_t nxt0;                // the stream frame it starts at
 
 static bool running;                // hardware is playing
+static bool starting;               // its start being made ready (hw_start_at): not playing yet
+static uint32_t start_block, start_from;    // where it starts: the block, from that sample (with a fade)
+static bool start_fade;
+static uint32_t start_spent;        // ticks of this frame's start work so far (player_tick: a new frame)
+static uint32_t start_slice = START_SLICE;  // (tests: smaller, and no more than it: as slow as on the DS)
+static bool start_exact;
 static uint32_t loaded;             // blocks loaded since start
 static uint32_t paused_block;       // where to continue after a pause
 static uint32_t paused_frame;       // and the sample in that block
@@ -163,6 +178,7 @@ static void send_volume(void)
 // be overwritten.
 static void hw_stop_fade(uint16_t fade)
 {
+    starting = false;           // a start not ready yet: given up
     if (!running)
         return;
     StreamCmd c = { 0 };
@@ -494,19 +510,24 @@ static void hw_start_at(uint32_t block, uint32_t from, bool fade)
     tick_frames = 0;
     op_cancel();
     loaded = 0;
-
-    while (loaded < START_BLOCKS)
-        load_block();
     // the first blocks equalized before the hardware starts on them
     eq_state_reset(&eq_st);
     eq_blk = eq_off = 0;
     eq_was_on = eq_active();
-    if (eq_was_on)
-        for (; eq_blk < EQ_URGENT; eq_blk++)
-            eq_part(eq_blk, 0, BLOCK_FRAMES);
-    if (fade)
-        fade_in(from < BLOCK_FRAMES ? from : 0);
+    starting = true;
+    start_block = block;
+    start_from = fade ? (from < BLOCK_FRAMES ? from : 0) : 0;
+    start_fade = fade;
+    // ready over the next frames (start_work)
+}
 
+// The start ready: the hardware starts (resuming: silence before the sample
+// it was paused at, then a fade in).
+static void hw_go(void)
+{
+    if (start_fade)
+        fade_in(start_from);
+    starting = false;
     StreamCmd c = { 0 };
     c.cmd = STREAM_CMD_START;
     c.left = (uint32_t)ring_l;
@@ -518,6 +539,55 @@ static void hw_start_at(uint32_t block, uint32_t from, bool fade)
     c.generation = generation;
     send_cmd(&c);
     running = true;
+}
+
+static int32_t step_cost(void);
+
+// Work on the start: what's left of this frame's START_SLICE, then as long as
+// the frame has time (no limit: all of it). Started when it's ready.
+static void start_work(void)
+{
+    while (starting)
+    {
+        bool owed = start_spent < start_slice;
+        if (!owed && start_exact)
+            break;
+        int32_t left = owed ? (int32_t)(start_slice - start_spent) : time_left();
+        uint32_t t0 = perf_ticks();
+        if (loaded < START_BLOCKS)
+        {
+            if (!owed && left < step_cost())
+                break;
+            if (!op_busy)
+                plan_block();
+            op_step();
+        }
+        else if (eq_was_on && eq_blk < START_EQ)
+        {
+            int n = BLOCK_FRAMES - (int)eq_off;
+            if (left != INT32_MAX)
+            {
+                int fit = left > 0 ? (int)(left / (int32_t)eq_cost) : 0;
+                if (fit < 256)
+                {
+                    if (!owed)
+                        break;
+                    fit = 256;          // what's owed: at least a piece
+                }
+                n = fit < n ? fit : n;
+            }
+            eq_part(eq_blk, eq_off, n);
+            eq_off += n;
+            if (eq_off == BLOCK_FRAMES)
+            {
+                eq_blk++;
+                eq_off = 0;
+            }
+        }
+        else
+            hw_go();
+        start_spent += perf_ticks() - t0;
+    }
 }
 
 static void hw_start(uint32_t block)
@@ -705,6 +775,17 @@ void player_limit_steps(int n)
     step_limit = n;
 }
 
+void player_start_slice(uint32_t ticks)
+{
+    start_slice = ticks ? ticks : START_SLICE;
+    start_exact = ticks != 0;
+}
+
+bool player_starting(void)
+{
+    return state == PLAYER_PLAYING && starting;
+}
+
 bool player_loading(void)
 {
     return op_busy;
@@ -714,6 +795,12 @@ void player_service(void)
 {
     if (state != PLAYER_PLAYING)
         return;
+    if (starting)
+    {
+        start_work();
+        if (starting)
+            return;                 // not yet: nothing plays
+    }
 
     uint32_t p = played;
     if (next_reached())
@@ -783,7 +870,16 @@ static uint32_t current_block(void)
 
 void player_toggle_pause(void)
 {
-    if (state == PLAYER_PLAYING)
+    if (state == PLAYER_PLAYING && starting)
+    {
+        // not started yet: paused where it would have
+        hw_stop();
+        paused_block = start_block;
+        paused_frame = start_from;
+        nxt_in = false;
+        state = PLAYER_PAUSED;
+    }
+    else if (state == PLAYER_PLAYING)
     {
         hw_stop_fade(FADE_FRAMES);
         int64_t f = song_frame_at((int64_t)played * BLOCK_FRAMES + (stop_frame < BLOCK_FRAMES ? stop_frame : 0));
@@ -862,10 +958,11 @@ void player_set_volume(uint8_t v)
 
 void player_tick(uint32_t elapsed)
 {
+    start_spent = 0;                // a new frame: its share of a start
     eq_credit += elapsed * EQ_PER_VBLANK;
     if (eq_credit > 2 * EQ_PER_VBLANK)
         eq_credit = 2 * EQ_PER_VBLANK;      // after a long frame: not all of it at once
-    if ((fade_in_len || fade_out_len) && state == PLAYER_PLAYING)
+    if ((fade_in_len || fade_out_len) && state == PLAYER_PLAYING && !starting)
     {
         // the fade: a step every frame (the ARM7 sets it right away)
         fade_in_t += elapsed;
@@ -882,13 +979,13 @@ void player_tick(uint32_t elapsed)
         tick_played = p;
         tick_frames = 0;
     }
-    else if (tick_frames < 1000)
-        tick_frames += elapsed;
+    else if (tick_frames < 1000 && !starting)
+        tick_frames += elapsed;     // (not started yet: it stays where it starts)
 }
 
 bool player_peek(int16_t *out, int n)
 {
-    if (state != PLAYER_PLAYING || n > BLOCK_FRAMES)
+    if (state != PLAYER_PLAYING || starting || n > BLOCK_FRAMES)
         return false;
     // The ARM7 reports whole blocks; within one, estimate from the frames
     // since the last report (60 frames per second).
@@ -1046,7 +1143,7 @@ void player_chime(void)
 
 int player_ring_ready(void)
 {
-    if (state != PLAYER_PLAYING)
+    if (state != PLAYER_PLAYING || starting)
         return -1;
     int n = (int)(loaded - played);
     return n < 0 ? 0 : n;

@@ -60,6 +60,10 @@ void player_service(void);
 void player_service_until(uint32_t deadline);
 // Tests: at most n optional loading steps per call of player_service_until (0: as time allows).
 void player_limit_steps(int n);
+// Tests: a start's work each frame, in ticks, and no more (0: as in the app).
+void player_start_slice(uint32_t ticks);
+// Playing, but the start isn't ready yet (nothing heard so far).
+bool player_starting(void);
 // A ring block is half loaded (its steps go on in the next calls).
 bool player_loading(void);
 

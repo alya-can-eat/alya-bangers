@@ -2389,6 +2389,39 @@ int main(int argc, char **argv)
         shot("05h_gapless_next");
         queue_set_repeat(rep_was);
     }
+    // skipping on and on (R, quickly; a start's work as slow as on the DS
+    // here: a piece a frame): each song opened, none started but the last,
+    // the one after it not opened meanwhile (half a second into a song)
+    {
+        int rep_was = queue_repeat();
+        queue_set_repeat(REPEAT_ALL);
+        run(60);
+        player_start_slice(1);
+        int hw0 = sim_hw.starts;
+        uint32_t songs0 = song_starts;
+        bool armed = false;
+        for (int i = 0; i < 5; i++)
+        {
+            press(KEY_R);
+            run(3);
+            armed |= armed_pos != -2;
+        }
+        printf("skipping on: %u songs, %d started, starting %d, armed %d\n", (unsigned)(song_starts - songs0),
+               sim_hw.starts - hw0, player_starting(), armed);
+        check(song_starts == songs0 + 5 && sim_hw.starts == hw0 && player_starting() && !armed,
+              "skipping on: 5 songs, none started yet, the one after them not opened");
+        int frames = 0;
+        for (; frames < 400 && player_starting(); frames++)
+            run(1);
+        printf("skipping on: the last one's start over %d frames\n", frames);
+        check(sim_hw.starts == hw0 + 1 && player_state() == PLAYER_PLAYING && !player_starting(),
+              "then the last one plays");
+        run(40);
+        check(armed_pos != -2 || queue_count() < 2, "half a second in: the one after it waits");
+        player_start_slice(0);
+        run(SA_STACK_TICKS + 4);
+        queue_set_repeat(rep_was);
+    }
     // the sleep timer (the crescent left of Hold): its choices rise over the player
     {
         int rep_was = queue_repeat();
@@ -2520,7 +2553,11 @@ int main(int argc, char **argv)
     player_stop();
     queue_clear();
     restore();
-    check(player_state() == PLAYER_PLAYING && app_current_track() == saved_track && sim_hw.volume == 0,
+    // (the start made ready first: the fade begins with the sound)
+    for (int i = 0; i < 60 && player_starting(); i++)
+        run(1);
+    check(player_state() == PLAYER_PLAYING && !player_starting() && app_current_track() == saved_track
+              && sim_hw.volume == 0,
           "Play on launch: launch goes on playing, from silence");
     run(START_FADE / 3);
     uint8_t v_third = sim_hw.volume;

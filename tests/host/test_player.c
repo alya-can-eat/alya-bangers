@@ -130,6 +130,7 @@ static void test_straight(const char *path, const Song *s)
 {
     char err[64];
     CHECK(player_play(path, err, sizeof(err)), "play: %s", err);
+    service();                      // (the start: made ready, then the hardware)
     CHECK(sim_hw.timer_divider == 512, "timer divider %u", sim_hw.timer_divider);
     CHECK(sim_hw.left != sim_hw.right, "two rings, also for mono (it's copied into both)");
     long next = 0;
@@ -253,8 +254,8 @@ static void test_pause_seek(const char *path, const Song *s)
     CHECK(pos == (uint32_t)((uint64_t)20 * BF * 1000 * 512 / 16756991), "pause position %lu",
           (unsigned long)pos);
     player_toggle_pause();
-    CHECK(player_state() == PLAYER_PLAYING && sim_hw.running, "resumed");
     service();
+    CHECK(player_state() == PLAYER_PLAYING && sim_hw.running, "resumed");
     CHECK(play_faded_in(s, next, 0), "after resume: block %ld, fading in", next);
     next++;
     for (int i = 0; i < 4; i++, next++)
@@ -332,6 +333,96 @@ static void test_pause_seek(const char *path, const Song *s)
     }
     player_stop();
     CHECK(player_state() == PLAYER_IDLE && !sim_hw.running, "stopped");
+}
+
+// A frame of the app with no time to spare: the start's share only.
+static void frame_no_time(void)
+{
+    player_tick(1);
+    player_service_until(perf_ticks());
+}
+
+// A start is made ready over frames that have no time to spare (here a piece
+// a frame): nothing heard before, then the song from its start, equalized.
+// Another start before it's ready (skipping on) drops it: the hardware starts
+// once, on the last. Paused before it's ready: from there on resume.
+static void test_start(const char *path, const Song *s)
+{
+    char err[64];
+    if (s->h.block_count < 12)
+        return;
+    player_start_slice(1);
+    const int8_t g[EQ_BANDS] = { 6, -3, 4 };
+    eq_set(g);
+    int starts = sim_hw.starts;
+    CHECK(player_play(path, err, sizeof(err)), "play: %s", err);
+    int frames = 0;
+    for (; frames < 2000 && sim_hw.starts == starts; frames++)
+    {
+        CHECK(player_state() == PLAYER_PLAYING && player_starting() && player_position_ms() == 0
+                  && player_ring_ready() == -1,
+              "starting: playing, nothing heard yet");
+        frame_no_time();
+    }
+    CHECK(frames > 20 && sim_hw.starts == starts + 1 && !player_starting(), "the start over %d frames", frames);
+    EqState st;
+    eq_state_reset(&st);
+    static int16_t l[3 * BF], r[3 * BF];
+    memcpy(l, s->left, sizeof(l));
+    memcpy(r, s->right, sizeof(r));
+    for (int b = 0; b < 3; b++)
+    {
+        eq_run(&st, l + b * BF, BF, 0);
+        eq_run(&st, r + b * BF, BF, 1);
+    }
+    for (int b = 0; b < 3; b++)
+    {
+        for (int k = 0; k < 7; k++)
+            frame_no_time();
+        CHECK(sim_play_block(heard_l, heard_r) && memcmp(heard_l, l + b * BF, BF * 2) == 0
+                  && memcmp(heard_r, r + b * BF, BF * 2) == 0,
+              "block %d: equalized, as run in one go", b);
+    }
+    player_stop();
+    const int8_t flat[EQ_BANDS] = { 0, 0, 0 };
+    eq_set(flat);
+
+    // skipping on: a start, a few frames, another (each song afresh)
+    starts = sim_hw.starts;
+    for (int i = 0; i < 5; i++)
+    {
+        CHECK(player_play(path, err, sizeof(err)), "play: %s", err);
+        for (int k = 0; k < 5; k++)
+            frame_no_time();
+    }
+    CHECK(sim_hw.starts == starts && player_starting(), "skipping on: nothing started yet");
+    player_seek_ms(0);
+    for (frames = 0; frames < 2000 && player_starting(); frames++)
+        frame_no_time();
+    CHECK(sim_hw.starts == starts + 1, "then started once (%d)", sim_hw.starts - starts);
+    long next = 0;
+    for (int i = 0; i < 4; i++, next++)
+    {
+        service();
+        CHECK(play_and_identify(s, next) == next, "skipped on: block %ld", next);
+    }
+
+    // paused before it's ready: where it would have started
+    player_seek_ms(player_duration_ms() / 2);
+    uint32_t at = player_position_ms();
+    frame_no_time();
+    CHECK(player_starting(), "a seek: starting");
+    player_toggle_pause();
+    CHECK(player_state() == PLAYER_PAUSED && !player_starting() && player_position_ms() == at,
+          "paused before it started: there (%lu, %lu)", (unsigned long)player_position_ms(), (unsigned long)at);
+    starts = sim_hw.starts;
+    player_start_slice(0);
+    player_toggle_pause();
+    service();
+    // (the block the seek went to: the nearest)
+    long b = (long)(((uint64_t)(player_duration_ms() / 2) * 16756991 / 512 / 1000 + BF / 2) / BF);
+    CHECK(sim_hw.starts == starts + 1 && play_faded_in(s, b, 0), "resumed: block %ld, fading in", b);
+    player_stop();
 }
 
 // ---- gapless: songs one after another in one stream, sample for sample
@@ -524,6 +615,7 @@ int main(int argc, char **argv)
             test_eq(argv[i], &s, true);
             test_pause_seek(argv[i], &s);
         }
+        test_start(argv[i], &s);
         CHECK(half_loaded > 0, "in steps, blocks were half loaded between calls (%d times)", half_loaded);
         half_loaded = 0;
         steps_mode = false;

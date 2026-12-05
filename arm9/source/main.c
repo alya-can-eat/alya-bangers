@@ -732,10 +732,18 @@ static void sa_start(SongAnim kind)
 // it without a stop; then it's taken over here like any other song change.
 static int armed_pos = -2;          // the next the player has (-2: nothing asked since it opened)
 static uint32_t armed_track = LIB_NONE;
+static uint32_t song_began;         // app.frame a song began (song_started)
+#define ARM_AFTER       15          // frames (half a second) into a song before the next one is opened
+#define ARM_NEAR_END    3000        // or less than this many ms of it left
 
 static void arm_next(void)
 {
     if (player_state() != PLAYER_PLAYING && player_state() != PLAYER_PAUSED)
+        return;
+    // not right as a song begins: skipping through songs, each would open
+    // the one after it. Half a second into it (or near its end, a short one)
+    uint32_t left = player_duration_ms() - player_position_ms();
+    if (app.frame - song_began < ARM_AFTER && left > ARM_NEAR_END)
         return;
     int p = app.sleep == SLEEP_SONG ? -1 : queue_next_pos(true);     // stopping after this one: none
     uint32_t t = p >= 0 ? queue_track(p) : LIB_NONE;
@@ -830,6 +838,7 @@ static bool open_pos(int pos, uint32_t start_ms, bool play, SongAnim anim)
         full_path(path, sizeof(path), queue_track(pos));
         if (player_open(path, start_ms, false, err, sizeof(err)))
         {
+            song_began = app.frame;     // (gapless, going on by itself: the one after it right away)
             player_set_volume(replaygain_volume());
             if (play)
                 player_toggle_pause();
