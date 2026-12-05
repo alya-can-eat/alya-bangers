@@ -114,6 +114,7 @@ u32 keysDownRepeat(void) { return keys_down; }
 void powerOn(u32 bits) {}
 void powerOff(u32 bits) {}
 bool fatInitDefault(void) { return true; }
+bool fatInit(int32_t cache_size_pages, bool set_as_default_device) { return true; }
 
 void sim_write_ppm(const char *path, const uint16_t *px)
 {

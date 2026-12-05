@@ -1447,12 +1447,6 @@ static int bg_rows;                     // rows of bg_new done
 static bool bg_fading;
 static uint32_t bg_fade_from;           // frame (30 fps) the cross-fade began
 static int16_t bg_grid[13][17][3];
-// While the player slides in or out the background fades from the plain color
-// in quarters: mixed each frame, that was most of the frame. bg_new (when it
-// isn't being made or faded in) keeps bg_cur mixed with that many quarters (0:
-// it doesn't), then only copied. Any other use of bg_new: the grid made again
-// for a new one, or the two swapped.
-static int bg_mix_k2;
 
 // Another music folder: its songs' numbers mean other songs.
 void ui_library_changed(void)
@@ -1550,7 +1544,6 @@ int ui_cover_bg_contrast(const uint16_t *cover)
 // 17 x 13 colors (one every 16 px) from 8x8 blocks of the cover, made dark.
 static void bg_grid_from(const uint16_t *cover)
 {
-    bg_mix_k2 = 0;                  // (bg_new: made from it next)
     int bgc[3];                                 // the background in 8 bit
     for (int k = 0; k < 3; k++)
     {
@@ -1643,7 +1636,6 @@ static void bg_swap(void)
     uint16_t *t = bg_cur;
     bg_cur = bg_new;
     bg_new = t;
-    bg_mix_k2 = 0;
     bg_track = bg_job;
     bg_job = LIB_NONE;
     bg_fading = false;
@@ -1735,8 +1727,6 @@ bool ui_top_tick(void)
 // player; in its fade, each step's mixing). Set by ui_draw_top_screen.
 static UiRect bg_hole;
 bool ui_bg_hole_off;                    // (the tests: drawn without it, the same)
-bool ui_bg_mix_off;                     // (the tests: mixed each time, the same)
-int ui_bg_mixes;                        // (the tests: how many times it was mixed into bg_new)
 static void draw_background_bands(const uint16_t *from, int r0, int r1, int c0, int c1, bool hole, int hx0, int hx1,
                                   int hy0, int hy1, int k, int k2);
 
@@ -1820,20 +1810,6 @@ static void draw_background(int p2)
     int k = bg_fading ? bg_drawn_k : 0;
     // sliding in from the browser: from the plain color, in quarters
     int k2 = p2 >= 256 ? 4 : p2 * 4 / 256;
-    if (k == 0 && k2 < 4 && bg_job == LIB_NONE && !bg_fading && !ui_bg_mix_off)
-    {
-        // mixed once a quarter into bg_new, then copied from it
-        if (bg_mix_k2 != k2)
-        {
-            quarters((uint32_t *)(void *)bg_new, (const uint32_t *)(const void *)bg_cur, NULL,
-                     C_BG | ((uint32_t)C_BG << 16), 4 - k2, SCREEN_W * SCREEN_H / 2);
-            bg_mix_k2 = k2;
-            ui_bg_mixes++;
-        }
-        draw_background_bands(bg_new, r0, r1, c0, c1, hole, hx0, hx1, hy0, hy1, 0, 4);
-        T->dirty = true;
-        return;
-    }
     draw_background_bands(bg_cur, r0, r1, c0, c1, hole, hx0, hx1, hy0, hy1, k, k2);
     T->dirty = true;
 }

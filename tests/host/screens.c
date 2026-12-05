@@ -344,25 +344,6 @@ static bool top_hole_like_none(void)
     return same;
 }
 
-// The top screen drawn whole as it is now (its background fading in from the
-// plain color mixed once a quarter, then copied) equals it mixed each time; it
-// stays as drawn.
-static bool top_mix_like_mixed(void)
-{
-    static uint16_t was[SCREEN_W * SCREEN_H], with[SCREEN_W * SCREEN_H];
-    Canvas *c = gfx_canvas(SCREEN_TOP);
-    memcpy(was, c->px, sizeof(was));
-    c->rows_only = false;
-    ui_draw_top();
-    memcpy(with, c->px, sizeof(with));
-    ui_bg_mix_off = true;
-    c->rows_only = false;
-    ui_draw_top();
-    ui_bg_mix_off = false;
-    bool same = memcmp(with, c->px, sizeof(with)) == 0;
-    memcpy(c->px, was, sizeof(was));
-    return same;
-}
 
 // A song change drawn in its stage's moving parts (each stage's first drawing
 // whole, as main.c does) looks like it drawn whole, all the way; frames 1 to
@@ -5601,24 +5582,15 @@ int main(int argc, char **argv)
         printf("the browser going down the usual way: the bottom drawn whole %d times\n", wholes);
     }
     {
-        // the browser sliding up and down again: the top screen's background
-        // fading out to the plain color and in again mixed once a quarter
-        int m0 = ui_bg_mixes, unlike = 0, frames = 0;
+        // the browser sliding up and down again (the top screen's background
+        // fading out to the plain color and in again): as drawn whole after
         for (int way = 0; way < 2; way++)
         {
             slide_to(way == 1);
-            for (int i = 0; i < SLIDE_TICKS + 2; i++)
-            {
-                tick(0);
-                unlike += !top_mix_like_mixed();
-                frames++;
-            }
+            run(SLIDE_TICKS + 2);
         }
-        int mixes = ui_bg_mixes - m0;
-        printf("the browser up and down: the background mixed %d times in %d frames, %d unlike mixed each time\n",
-               mixes, frames, unlike);
-        check(app.player_mode && mixes >= 2 && mixes <= 6 && unlike == 0,
-              "the browser up and down: the top screen's background mixed once a quarter, as mixed each time");
+        check(app.player_mode && screen_like_whole(SCREEN_TOP), "the browser up and down: the top screen as drawn whole");
+        run(4);     // (that asked for both screens whole)
     }
     {
         // the time jumps: the progress bar glides there, briefly, easing out;

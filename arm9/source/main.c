@@ -4588,6 +4588,7 @@ static void app_tick_all(void);
 
 // Reading ahead and the equalizer beyond what's needed get what's left of a
 // frame: until this tick (perf_ticks), with the copy to the screens before.
+#define FAT_CACHE_PAGES 64              // the card cache: 64 pages of 4 KiB (256 KiB)
 #define FRAME_BUDGET    (PERF_HZ / 1000 * 14)       // of a frame's 16.7 ms
 
 // A frame's work, measured for the debug screen.
@@ -5177,7 +5178,12 @@ int main(int argc, char **argv)
     irqSet(IRQ_VBLANK, on_vblank);
     irqEnable(IRQ_VBLANK);
 
-    if (!fatInitDefault())
+    // The card's folders and its FAT kept in RAM (only those: the music is read
+    // past this cache): opening a song finds its way through /music/<folder>/
+    // without reading big folders again, sector by sector. fatInitDefault()
+    // keeps 20 KiB, less than one big folder: a song opened in 60 to 110 ms,
+    // twice a skip (the song, then the next one's cover for Next).
+    if (!fatInit(FAT_CACHE_PAGES, true))
         fatal_screen(txt(S_NO_SD), txt(S_DLDI));
     app_init();         // no music folder: it starts all the same, the list says what to do
 
