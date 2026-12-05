@@ -57,7 +57,7 @@ For the technical side:
 
 ## Pre-release builds:
 
-There are pre-release builds in [GitHub Actions](../../actions/workflows/release.yml): open the newest run, the files are at the bottom under *Artifacts* (`nds`, `converter-Windows`, `converter-Linux`). Downloading them needs a GitHub account, and they're kept for 90 days. They are less tested than a release.
+There are pre-release builds in [GitHub Actions](../../actions/workflows/release.yml): open the newest run, the files are at the bottom under *Artifacts* (`nds`, `converter-Windows`, `converter-Linux`). Downloading them needs a GitHub account, and they're kept for 90 days. They are less tested than a release. A few select pre-releases are also available from [releases](../../releases).
 If you want to build it yourself (see [Building](docs/development.md#building)).
 
 ## Licence:
