@@ -800,6 +800,9 @@ static void take_next(void)
 // A song began: its animation, its texts from the start, its play counted anew.
 static void song_started(SongAnim anim)
 {
+    // the old title fades out on the bottom screen, the new one in (none before: just in)
+    app.title_from = sa_captured ? sa_old_track : LIB_NONE;
+    app.title_t0 = app.text_t0;
     sa_start(anim);
     touch_state();
     song_starts++;
@@ -883,6 +886,7 @@ static void previous_song(void)
         player_restart();
         song_starts++;
         app.text_t0 = app.frame;
+        app.title_from = app_current_track();      // the same title: no fade, it just starts over
         redraw = true;
         return;
     }

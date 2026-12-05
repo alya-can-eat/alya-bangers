@@ -123,6 +123,7 @@ typedef enum { SA_NONE, SA_FORWARD, SA_BACK, SA_JUMP, SA_PUT, SA_LIFT } SongAnim
 #define SA_FLY_START ((SA_OUT_TICKS * 4 + 4) / 5)
 #define SA_FLY_TICKS 18             // the new cover grows into the middle
 #define SA_B_TICKS  18              // then its record rolls out
+#define TITLE_FADE  8               // frames (30 a second) the bottom's title fades out, then in
 #define SA_TICKS    (SA_FLY_START + SA_FLY_TICKS + SA_B_TICKS)
 
 // Buttons that light up when tapped.
@@ -366,6 +367,8 @@ typedef struct {
     int key_down;               // the key under the stylus, -1: none
     uint32_t key_since;         // since when (holding: other forms, ⌫ repeats)
     uint32_t text_t0;           // the song's texts scroll from here (frames): set when a song starts
+    uint32_t title_from;        // the song shown before (its title on the bottom screen fades out first)
+    uint32_t title_t0;          // its texts' start then
     int key_flash;              // a typed key lights up until key_flash_until (frames)
     uint32_t key_flash_until;
     int im_from, im_t;          // input switch: the old layout leaves to the left (im_t counts down)

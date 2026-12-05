@@ -9,6 +9,7 @@ The cover of the song on a turning record, with a visualizer.
 - ⮟ in the bottom bar opens the player.
 - Buttons: seek bar, shuffle, previous, play/pause, next, repeat, ⓘ song info, the sleep timer, hold, ☰ queue, ⮝ back to browsing
 - Previous on the first song and Next on the last are faint and do nothing (with repeat on they go round).
+- On a song change the title at the top of the bottom screen fades out and the new one fades in, scrolling (if it's long) from its start.
 - One song goes into the next without a gap (live albums, DJ mixes): see [How playback works](how-it-works.md).
 - ⓘ: give the song stars.
 - ☰: the queue. Jump to a song, remove it or move it.

@@ -397,6 +397,19 @@ static bool top_like_whole_keep(void)
     return same;
 }
 
+// The bottom screen as drawn equals it drawn whole now; it stays as drawn.
+static bool bottom_like_whole_keep(void)
+{
+    static uint16_t was[SCREEN_W * SCREEN_H];
+    Canvas *c = gfx_canvas(SCREEN_BOTTOM);
+    memcpy(was, c->px, sizeof(was));
+    c->rows_only = false;
+    ui_draw_bottom();
+    bool same = memcmp(was, c->px, sizeof(was)) == 0;
+    memcpy(c->px, was, sizeof(was));
+    return same;
+}
+
 // How many times the top screen was drawn whole in the frames logged since `from`.
 static int top_wholes_since(uint32_t from)
 {
@@ -1409,6 +1422,29 @@ int main(int argc, char **argv)
         int w = top_wholes_since(from);
         printf("next song in the player: the top screen drawn whole %d times\n", w);
         check(w <= 10, "next song in the player: the top screen drawn whole a few times only");
+        // the title on the bottom screen: the old one fades out, the new one in
+        // (the bottom drawn in parts meanwhile, like whole), from its start
+        {
+            uint32_t was_track = app_current_track();
+            tap(78, 100);       // (back: the queue may be at its end)
+            check(app.title_from == was_track && app.title_from != app_current_track(),
+                  "another song: the old title fades out on the bottom screen");
+            int parts = 0, unlike = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                tick(0);
+                uint8_t d = perf_log[(perf_logged - 1) % PERF_LOG].draw[1];
+                if (d && d != 255)
+                {
+                    parts++;
+                    unlike += !bottom_like_whole_keep();
+                }
+            }
+            printf("the title fading on the bottom screen: %d drawings in parts, %d unlike whole\n", parts, unlike);
+            check(parts >= TITLE_FADE && unlike == 0, "the title fades in parts, like whole");
+            check(app.text_t0 > app.title_t0 && app.frame - app.text_t0 < 40, "its texts scroll from the song change on");
+            run(60);
+        }
         // then the new background fades in, in three steps, each drawn whole
         // (only its first and the new background were: the steps between
         // only where the record and the bars were drawn); back to the one

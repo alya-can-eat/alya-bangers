@@ -304,6 +304,13 @@ static int mq_add(Screen s, const Canvas *c, int x, int y, int w, const char *co
             Mq *m = &mq[s][k];
             if (m->x != x || m->y != y || m->w != w)
                 continue;
+            // another text in its box now, or one fading: it can't go on in
+            // place (it would come back as it was); it ends (mq_end)
+            bool same = m->n == n && m->tw == tw && m->hard == hard && m->base == app.frame - t && font_alpha() == 256;
+            for (int i = 0; i < n && same; i++)
+                same = m->col[i] == col[i] && strcmp(m->text[i], p[i]) == 0;
+            if (!same)
+                break;
             int x0 = x > c->lx0 ? x : c->lx0, x1 = x + w < c->lx1 ? x + w : c->lx1;
             int y0 = y > c->ly0 ? y : c->ly0, y1 = y + ROW_H < c->ly1 ? y + ROW_H : c->ly1;
             for (int j = y0; j < y1 && x1 > x0; j++)
@@ -3500,11 +3507,21 @@ static bool draw_player_area(void)
     bool anim = false;
     if (player_path() != NULL)
     {
+        // a song change: the old title fades out, the new one in, from its start
+        uint32_t u = app.frame - app.text_t0, cur = app_current_track();
+        bool change = app.title_from != cur;
+        int out = change && app.title_from != LIB_NONE ? TITLE_FADE : 0;
+        bool old = u < (uint32_t)out;
+        int alpha = !change ? 256 : (old ? 256 - (int)u * 256 / TITLE_FADE : clamp256(((int)u - out) * 256 / TITLE_FADE));
         SongText st;
-        song_text(app_current_track(), &st);
+        song_text(old ? app.title_from : cur, &st);
         const char *segs[3] = { st.artist, st.artist[0] ? " – " : "", st.title };
         const uint16_t cols[3] = { C_ACC, C_DIM, C_TEXT };
-        anim |= marquee(B, 8, 8, 240, segs, cols, 3, app.frame, true);
+        font_set_alpha(alpha);
+        anim |= marquee(B, 8, 8, 240, segs, cols, 3, app.frame - (old ? app.title_t0 : app.text_t0), true);
+        font_set_alpha(256);
+        if (alpha < 256)
+            moving_add(SCREEN_BOTTOM, 0, 4, SCREEN_W, 28);  // (not the title's own box: that's drawn in place)
     }
     else
         centered(B, 8, txt(S_NOTHING_PLAYING), C_DIM);
