@@ -1317,11 +1317,27 @@ static void song_change_parts(void)
     }
 }
 
+// Where the song change has its two covers now: the one leaving (x, while
+// a < 256) and the one growing out of Next (x, y, size; u >= 0).
+typedef struct { int a, ax, gx, gy, gs; } ScCovers;
+
+static void sc_covers(ScCovers *c)
+{
+    int u = sa_u();
+    c->a = clamp256(u * 256 / SA_OUT_TICKS);
+    c->ax = 64 - 200 * ease_in(c->a) / 256;
+    int f = ease_out(clamp256((u - SA_FLY_START) * 256 / SA_FLY_TICKS));
+    c->gx = 208 + (64 - 208) * f / 256;
+    c->gy = 44 + (24 - 44) * f / 256;
+    c->gs = 32 + 96 * f / 256;
+}
+
 static void draw_song_change(uint32_t t)
 {
     int u = sa_u();
-    int a = clamp256(u * 256 / SA_OUT_TICKS);                                    // old cover out
-    int fl = clamp256((u - SA_FLY_START) * 256 / SA_FLY_TICKS);                  // new cover in
+    ScCovers sc;
+    sc_covers(&sc);
+    int a = sc.a;                                                                // old cover out
     int b = clamp256((u - SA_FLY_START - SA_FLY_TICKS) * 256 / SA_B_TICKS);      // record out
     int rot = app.vinyl_rot / 3;
     bool back = app.sa_kind == SA_BACK;
@@ -1331,7 +1347,7 @@ static void draw_song_change(uint32_t t)
     // the song leaving: its cover slides off to the left, over its record
     if (a < 256)
     {
-        int ax = 64 - 200 * ease_in(a) / 256;
+        int ax = sc.ax;
         draw_vinyl(88, 88, ax < 64 ? ax : 64, rot);
         gfx_blit(T, ax, 24, 128, 128, role_cover(false));
     }
@@ -1361,8 +1377,7 @@ static void draw_song_change(uint32_t t)
     }
     // ... waits in the Next spot until the old cover is out of the way, then
     // grows into the middle
-    int f = ease_out(fl);
-    gfx_blit_scaled(T, 208 + (64 - 208) * f / 256, 44 + (24 - 44) * f / 256, 32 + 96 * f / 256, bc);
+    gfx_blit_scaled(T, sc.gx, sc.gy, sc.gs, bc);
 
     // its name fades out of the Next column before it sets off
     int nq = clamp256((u - SA_FLY_START / 2) * 256 / (SA_FLY_START - SA_FLY_START / 2));
@@ -1667,6 +1682,40 @@ bool ui_top_tick(void)
     return step;
 }
 
+// Where an opaque cover is drawn over the background in this drawing: the
+// background needn't be drawn there first (a third of the screen in the
+// player; in its fade, each step's mixing). Set by ui_draw_top_screen.
+static UiRect bg_hole;
+bool ui_bg_hole_off;                    // (the tests: drawn without it, the same)
+
+// The background for `words` words (two pixels each) from word `off` on.
+static void bg_span(int off, int words, int k, int k2)
+{
+    if (words <= 0)
+        return;
+    uint32_t *dst = (uint32_t *)(void *)T->px + off;
+    const uint32_t *src = (const uint32_t *)(const void *)bg_cur + off;
+    if (k > 0)
+    {
+        quarters(dst, src, (const uint32_t *)(const void *)bg_new + off, 0, k, words);
+        src = dst;
+    }
+    if (k2 < 4)
+        quarters(dst, src, NULL, C_BG | ((uint32_t)C_BG << 16), 4 - k2, words);
+    else if (src != dst)
+        memcpy(dst, src, (size_t)words * 4);
+}
+
+// Rows y0..y1, x c0..c1 (even): in one go if they're whole rows.
+static void bg_band(int y0, int y1, int c0, int c1, int k, int k2)
+{
+    if (c0 == 0 && c1 == SCREEN_W)
+        bg_span(y0 * SCREEN_W / 2, (y1 - y0) * SCREEN_W / 2, k, k2);
+    else
+        for (int y = y0; y < y1; y++)
+            bg_span((y * SCREEN_W + c0) / 2, (c1 - c0) / 2, k, k2);
+}
+
 // The background of the top screen, as ui_top_tick has it. p2: how far the
 // player layout is in (0..256).
 static void draw_background(int p2)
@@ -1677,9 +1726,25 @@ static void draw_background(int p2)
         bg_cur = malloc(SCREEN_W * SCREEN_H * 2);
         bg_new = malloc(SCREEN_W * SCREEN_H * 2);
     }
+    // the hole, inside the cover (even x: drawn two pixels at a time)
+    UiRect h = ui_bg_hole_off ? (UiRect){ 0, 0, 0, 0 } : bg_hole;
+    int hx0 = (h.x0 + 1) & ~1, hx1 = h.x1 & ~1, hy0 = h.y0, hy1 = h.y1;
+    hx0 = hx0 < 0 ? 0 : hx0;
+    hx1 = hx1 > SCREEN_W ? SCREEN_W : hx1;
+    hy0 = hy0 < 0 ? 0 : hy0;
+    hy1 = hy1 > SCREEN_H ? SCREEN_H : hy1;
+    bool hole = hx1 > hx0 && hy1 > hy0;
     if (!on || !bg_cur || !bg_new || p2 <= 0)
     {
-        gfx_fill(T, 0, 0, SCREEN_W, SCREEN_H, C_BG);
+        if (!hole)
+            gfx_fill(T, 0, 0, SCREEN_W, SCREEN_H, C_BG);
+        else
+        {
+            gfx_fill(T, 0, 0, SCREEN_W, hy0, C_BG);
+            gfx_fill(T, 0, hy1, SCREEN_W, SCREEN_H - hy1, C_BG);
+            gfx_fill(T, 0, hy0, hx0, hy1 - hy0, C_BG);
+            gfx_fill(T, hx1, hy0, SCREEN_W - hx1, hy1 - hy0, C_BG);
+        }
         return;
     }
     if (bg_track == 0xFFFFFFFEu)
@@ -1699,23 +1764,17 @@ static void draw_background(int p2)
     int k = bg_fade_k();
     // sliding in from the browser: from the plain color, in quarters
     int k2 = p2 >= 256 ? 4 : p2 * 4 / 256;
-    bool whole_rows = c0 == 0 && c1 == SCREEN_W;
-    int pieces = whole_rows ? 1 : r1 - r0;
-    int words = whole_rows ? (r1 - r0) * SCREEN_W / 2 : (c1 - c0) / 2;
-    for (int i = 0; i < pieces; i++)
+    // the hole where it meets this part
+    int y0 = hy0 > r0 ? hy0 : r0, y1 = hy1 < r1 ? hy1 : r1;
+    int x0 = hx0 > c0 ? hx0 : c0, x1 = hx1 < c1 ? hx1 : c1;
+    if (!hole || y1 <= y0 || x1 <= x0)
+        bg_band(r0, r1, c0, c1, k, k2);
+    else
     {
-        int off = ((r0 + i) * SCREEN_W + c0) / 2;
-        uint32_t *dst = (uint32_t *)(void *)T->px + off;
-        const uint32_t *src = (const uint32_t *)(const void *)bg_cur + off;
-        if (k > 0)
-        {
-            quarters(dst, src, (const uint32_t *)(const void *)bg_new + off, 0, k, words);
-            src = dst;
-        }
-        if (k2 < 4)
-            quarters(dst, src, NULL, C_BG | ((uint32_t)C_BG << 16), 4 - k2, words);
-        else if (src != dst)
-            memcpy(dst, src, (size_t)words * 4);
+        bg_band(r0, y0, c0, c1, k, k2);
+        bg_band(y0, y1, c0, x0, k, k2);
+        bg_band(y0, y1, x1, c1, k, k2);
+        bg_band(y1, r1, c0, c1, k, k2);
     }
     T->dirty = true;
 }
@@ -1790,7 +1849,30 @@ static bool ui_draw_top_screen(void)
     int p = app_slide_p256();
     int p1 = smooth256(p * 256 / 154);
     int p2 = player_p2();
+    int cover_x = 8 + 56 * p1 / 256;
+    // the opaque cover over the background: the biggest one of a song change,
+    // the one underneath on the browser's stack, else the one in its place
+    if (SA_PLAYER(app.sa_kind) && p2 >= 256)
+    {
+        ScCovers sc;
+        sc_covers(&sc);
+        int lw = (sc.ax + 128 < SCREEN_W ? sc.ax + 128 : SCREEN_W) - (sc.ax > 0 ? sc.ax : 0);
+        int gw = (sc.gx + sc.gs < SCREEN_W ? sc.gx + sc.gs : SCREEN_W) - (sc.gx > 0 ? sc.gx : 0);
+        int la = sc.a < 256 && lw > 0 ? lw * 128 : 0;           // as much of each as is on the screen
+        int ga = sa_u() >= 0 && gw > 0 ? gw * sc.gs : 0;
+        if (la > 0 && la >= ga)
+            bg_hole = (UiRect){ (int16_t)sc.ax, 24, (int16_t)(sc.ax + 128), 152 };
+        else if (ga > 0)
+            bg_hole = (UiRect){ (int16_t)sc.gx, (int16_t)sc.gy, (int16_t)(sc.gx + sc.gs), (int16_t)(sc.gy + sc.gs) };
+        else
+            bg_hole = (UiRect){ 0, 0, 0, 0 };
+    }
+    else if (SA_STACK(app.sa_kind) && p == 0)
+        bg_hole = (UiRect){ 8, 24, 136, 152 };
+    else
+        bg_hole = (UiRect){ (int16_t)cover_x, 24, (int16_t)(cover_x + 128), 152 };
     draw_background(p2);
+    bg_hole = (UiRect){ 0, 0, 0, 0 };
     header();
     bool playing = player_state() == PLAYER_PLAYING;
     // the record and the visualizer move while playing; the rest only if text scrolls
@@ -1799,7 +1881,6 @@ static bool ui_draw_top_screen(void)
     SongText st;
     song_text(app_current_track(), &st);
     const uint16_t *cover = player_cover();
-    int cover_x = 8 + 56 * p1 / 256;
     int text_alpha = 256;
 
     viz_tick(playing, p2);

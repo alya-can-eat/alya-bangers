@@ -682,6 +682,13 @@ static void sa_capture(void)
     sa_captured = true;
 }
 
+// The song change has just begun: its clock starts after the frame it began
+// in (its own tick, then the next one, which gets that frame's vblanks). That
+// frame (the song opened, read, equalized: 100 to 170 ms) counted, and the
+// first 6 to 10 vblanks were never seen: the old cover mostly gone already
+// the first time it was drawn.
+static int sa_fresh;
+
 static void sa_start(SongAnim kind)
 {
     if (!sa_captured || kind == SA_NONE)
@@ -712,6 +719,7 @@ static void sa_start(SongAnim kind)
     }
     app.sa_kind = kind;
     app.sa_t = 0;
+    sa_fresh = 2;
 }
 
 // ---- gapless: the queue's next song waits in the player, which goes on into
@@ -4584,7 +4592,10 @@ static void app_tick_all(void)
     {
         int total = SA_STACK(app.sa_kind) ? SA_STACK_TICKS
                     : (app.sa_kind == SA_JUMP ? SA_PRE_TICKS : 0) + SA_TICKS;
-        app.sa_t += (int)elapsed;
+        if (sa_fresh > 0)
+            sa_fresh--;
+        else
+            app.sa_t += (int)elapsed;
         bool layout_left = SA_STACK(app.sa_kind) ? !browse_layout() : !app.player_mode;
         if (app.sa_t >= total || layout_left)
         {

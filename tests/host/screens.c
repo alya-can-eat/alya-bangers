@@ -299,6 +299,39 @@ static bool partial_like_whole(Screen s)
     return moved && same;
 }
 
+// The top screen drawn whole as it is now, with its background left out under
+// the covers (they're drawn over it), equals it with the background drawn
+// there too; it stays as drawn.
+static bool top_hole_like_none(void)
+{
+    static uint16_t was[SCREEN_W * SCREEN_H], with[SCREEN_W * SCREEN_H];
+    Canvas *c = gfx_canvas(SCREEN_TOP);
+    memcpy(was, c->px, sizeof(was));
+    // (what's left under the covers: something they must draw over)
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        c->px[i] = 0xFC1F;
+    c->rows_only = false;
+    ui_draw_top();
+    memcpy(with, c->px, sizeof(with));
+    ui_bg_hole_off = true;
+    ui_draw_top();
+    ui_bg_hole_off = false;
+    bool same = memcmp(with, c->px, sizeof(with)) == 0;
+    if (!same)
+    {
+        int x0 = SCREEN_W, y0 = SCREEN_H, x1 = -1, y1 = -1;
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+            if (with[i] != c->px[i])
+            {
+                int x = i % SCREEN_W, y = i / SCREEN_W;
+                x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1, y0 = y < y0 ? y : y0, y1 = y > y1 ? y : y1;
+            }
+        printf("  (left out under the cover, not drawn over: x %d..%d, y %d..%d)\n", x0, x1, y0, y1);
+    }
+    memcpy(c->px, was, sizeof(was));
+    return same;
+}
+
 // A song change drawn in its stage's moving parts (each stage's first drawing
 // whole, as main.c does) looks like it drawn whole, all the way; frames 1 to
 // 3 vblanks apart.
@@ -342,6 +375,8 @@ static bool song_change_like_whole(const char *what)
         if (diff && bad++ < 3)
             printf("  (%s, t %d, stage %d: %d pixels differ, x %d..%d, y %d..%d)\n", what, t, ph, diff, x0, x1, y0,
                    y1);
+        if (!top_hole_like_none() && bad++ < 3)
+            printf("  (%s, t %d, stage %d: the background under the covers left out shows)\n", what, t, ph);
     }
     printf("%s: %d drawings in parts (%ld%% of the screen each), %d whole, %d unlike whole\n", what, n_parts,
            n_parts ? px_parts * 100 / n_parts / (SCREEN_W * SCREEN_H) : 0, wholes, bad);
@@ -1390,12 +1425,31 @@ int main(int argc, char **argv)
                 checked++;
                 wholes += d == 255;
                 unlike += !top_like_whole_keep();
+                unlike += !top_hole_like_none();
             }
         }
         printf("after a song change, the background fading in: %d drawings (%d whole), %d unlike whole\n", checked,
                wholes, unlike);
         check(checked > 10 && unlike == 0 && wholes >= 4,
               "after a song change, the background fading in: each step drawn whole, like whole all the way");
+        // to the browser and back: the cover moving, never anything left out under it
+        {
+            int bad = 0, n = 0;
+            slide_to(false);
+            for (int i = 0; i < SLIDE_TICKS + 6; i++, n++)
+            {
+                tick(0);
+                bad += !top_hole_like_none();
+            }
+            slide_to(true);
+            for (int i = 0; i < SLIDE_TICKS + 6; i++, n++)
+            {
+                tick(0);
+                bad += !top_hole_like_none();
+            }
+            printf("sliding to the browser and back: %d drawings, %d with something left out under the cover\n", n, bad);
+            check(bad == 0, "sliding: the background left out under the cover never shows");
+        }
     }
     press(KEY_START);   // pause
     run(40);
