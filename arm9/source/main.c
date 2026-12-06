@@ -1677,6 +1677,17 @@ static void kb_flash(int k)
     app.key_flash_until = app.frame + 5;
 }
 
+// A key lit or going out: only it drawn again (the screen's other drawing
+// comes from what the key changes: the query, the layout).
+static void mark_key(int i)
+{
+    kb_load();                      // (the layout as it is now)
+    if (i < 0 || i >= kb_n)
+        return;
+    const Key *k = &kb_keys[i];
+    mark_changed(SCREEN_BOTTOM, k->x - 1, KB_Y + k->y - 1, k->x + k->w + 1, KB_Y + k->y + k->h + 1);
+}
+
 static void eq_name_done(void);
 
 static void key_act(const Key *k)
@@ -1701,7 +1712,7 @@ static void key_act(const Key *k)
     case K_KANA: query_kana((int)k->cp); break;
     default: break;
     }
-    redraw = true;
+    redraw_b = true;                // (the keys; another query asks for the results too: kb_changed)
 }
 
 // The n-th of a held letter's other forms (upper case with shift), 0: none.
@@ -1828,6 +1839,7 @@ static void kb_touch_up(void)
         }
         kb_flash(app.acc_key);
         app.acc_key = -1;
+        redraw = true;              // (its forms go)
     }
     else if (app.key_down >= 0 && kb_keys[app.key_down].kind != K_BACK)
     {
@@ -1835,8 +1847,8 @@ static void kb_touch_up(void)
         kb_flash(k);
         key_act(&kb_keys[k]);
     }
+    mark_key(app.key_down);         // out (or flashing: the same key)
     app.key_down = -1;
-    redraw = true;
 }
 
 // ---- filter menu: the filters, Tags (the tags), then a filter's choices
@@ -3376,7 +3388,7 @@ static void touch_down(int x, int y)
     {
         kb_touch_down(x, y);
         tp.held = true;             // keys are handled on their own, not as taps
-        redraw = true;
+        mark_key(app.key_down);     // lit (⌫ deleting: the query asks for more)
         return;
     }
     Dropdown dd;
@@ -3480,8 +3492,16 @@ static void touch_move_on(int x, int y)
     }
     if (kb_pressing)
     {
+        int was = app.key_down, acc = app.acc_key, sel = app.acc_sel;
+        Overlay ov = app.overlay;
         kb_touch_move(x, y);
-        redraw = true;
+        if (app.acc_key != acc || app.acc_sel != sel || app.overlay != ov)
+            redraw = true;          // a letter's other forms, the input methods' list
+        else if (app.key_down != was)
+        {
+            mark_key(was);          // slid onto another key: those two
+            mark_key(app.key_down);
+        }
         return;
     }
     Dropdown dd;
@@ -4550,6 +4570,9 @@ static void bench_close(void)
     app.album = LIB_NONE;
     app.folder[0] = 0;
     app.pl = PL_FOLDERS;
+    // nothing searched (each run the same, whatever was searched before)
+    app.query[0] = 0;
+    search_filter_clear(&app.sf);
 }
 
 // Between scenes: everything closed, music playing, the browser at a tab or the player.
@@ -4571,10 +4594,7 @@ static void bench_go(int where)
     if (app.player_mode)
         slide_to(false);
     if (where == TAB_SEARCH)
-    {
-        app.query[0] = 0;
         im_switch(IM_ABC);
-    }
     show_tab((Tab)where);
     redraw = true;
 }
@@ -5217,7 +5237,12 @@ static void app_tick_all(void)
         static bool flash_was;
         bool flashing = app.frame < app.key_flash_until;
         if (flashing != flash_was)
-            redraw = true;
+        {
+            if (app.ov_vis == OV_NONE || app.ov_vis == OV_EQ_NAME)
+                mark_key(app.key_flash);    // a key's flash goes out: only it
+            else
+                redraw = true;
+        }
         flash_was = flashing;
     }
 
@@ -5488,8 +5513,10 @@ static void app_tick_all(void)
     }
     player_service_until(frame_deadline);   // what's left of the frame: reading ahead, the equalizer
     debug_save_tick();                      // and then of that, saving the debug data
-    // and of that: the library's names folded for the search, a few at a time
-    while ((int32_t)(frame_deadline - perf_ticks()) > (int32_t)(PERF_HZ / 500) && search_index_step(8))
+    // and of that: the library's names folded for the search, the smart
+    // lists counted after a play, a few at a time
+    while ((int32_t)(frame_deadline - perf_ticks()) > (int32_t)(PERF_HZ / 500)
+           && (search_index_step(8) || smart_step(32)))
         ;
 }
 

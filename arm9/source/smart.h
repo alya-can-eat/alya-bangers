@@ -32,6 +32,9 @@ typedef enum {
 // how many lists are in it).
 int smart_lists(uint32_t *ids, int *counts, int max);
 int smart_count(void);
+// The counting after a play (and each song's key), n songs at a time in a
+// frame's spare time: true while there's more (showing the lists does the rest).
+bool smart_step(int n);
 // What's in Most played: all time, then the years newest first.
 int smart_children(uint32_t group, uint32_t *ids, int max);
 int smart_size(uint32_t id);    // its songs (0: it has none); Most played: its lists

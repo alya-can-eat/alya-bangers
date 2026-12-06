@@ -5835,6 +5835,41 @@ int main(int argc, char **argv)
         }
         tap(20, 10);
         run(TAB_TICKS + 4);
+        {
+            // a key tapped: lit, held and let go drawn only where it is (the
+            // query changing asks for the rest), like whole
+            app.query[0] = 0;
+            tap(240, 10);
+            for (int i = 0; i < 120 && !kb_ready(); i++)
+                run(1);
+            run(10);
+            int kx, ky, unlike = 0;
+            check(kb_ready() && key_pos('e', K_CHAR, &kx, &ky), "(the keyboard up)");
+            uint32_t from = perf_logged;
+            sim_set_touch(kx, ky);
+            for (int i = 0; i < 6; i++)
+            {
+                tick(KEY_TOUCH);
+                if (perf_log[(perf_logged - 1) % PERF_LOG].draw[SCREEN_BOTTOM])
+                    unlike += !bottom_like_whole_keep();
+            }
+            int wb = bottom_wholes_since(from), wt = top_wholes_since(from);
+            for (int i = 0; i < 30; i++)
+            {
+                tick(0);
+                if (perf_log[(perf_logged - 1) % PERF_LOG].draw[SCREEN_BOTTOM])
+                    unlike += !bottom_like_whole_keep();
+            }
+            printf("a key held: the bottom drawn whole %d times, the top %d; %d unlike whole\n", wb, wt, unlike);
+            check(wb == 0 && wt == 0 && unlike == 0 && strcmp(app.query, "e") == 0,
+                  "a key tapped: only it drawn while held, then the query; like whole");
+            tap(240, FIELD_Y + 10);
+            run(10);
+            press(KEY_B);
+            run(KB_TICKS + 4);
+        }
+        tap(20, 10);
+        run(TAB_TICKS + 4);
         // a slide turning back: the browser going down, then up again
         slide_to(true);
         run(8);
