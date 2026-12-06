@@ -71,7 +71,11 @@ static uint16_t *cover = covers[0];     // the one playing's
 static uint16_t *nxt_cover = covers[1];
 static uint32_t nxt_cover_got;          // bytes of it read (NXT_COVER_NONE: it can't be)
 #define NXT_COVER_NONE  0xFFFFFFFFu
-#define NXT_COVER_STEP  2048            // read at a time (from the second on: whole sectors)
+#define NXT_COVER_MOST  8               // sectors read at a time at the most
+// How long a sector of it takes on this card (ticks; 0: not known yet):
+// each piece is as many sectors as fit in the frame's time left, so a slow
+// card or driver reads smaller pieces instead of making frames late.
+static uint32_t nxt_sector_ticks;
 static bool ring_mono[RING_BLOCKS];     // only mono songs (or silence) in it: the right is the left
 
 // A song being read: the one playing, or the one after it.
@@ -689,18 +693,28 @@ static void read_extras(bool was_next)
     perf_extras(perf_ticks() - t0);
 }
 
-bool player_next_cover_step(void)
+bool player_next_cover_step(uint32_t ticks)
 {
     if (nxt.f == NULL || !dsa_cover_ok(&nxt.hdr) || nxt_cover_got >= nxt.hdr.cover_size)
         return false;
+    uint32_t sectors = nxt_sector_ticks ? ticks / nxt_sector_ticks : 1;     // (the first: one, to see)
+    if (sectors == 0)
+        return false;               // not even one this frame
+    if (sectors > NXT_COVER_MOST)
+        sectors = NXT_COVER_MOST;
+    // up to a sector's end in the file: from the second piece on whole sectors
     uint32_t off = nxt.hdr.cover_offset + nxt_cover_got, left = nxt.hdr.cover_size - nxt_cover_got;
-    uint32_t n = NXT_COVER_STEP - off % NXT_COVER_STEP;
+    uint32_t n = sectors * 512 - off % 512;
     n = n < left ? n : left;
+    uint32_t t0 = perf_ticks();
     if (song_read(&nxt, (long)off, (uint8_t *)nxt_cover + nxt_cover_got, n) != n)
     {
         nxt_cover_got = NXT_COVER_NONE;
         return false;
     }
+    // a sector's time: a slower one counts at once, a quicker one a little
+    uint32_t per = (perf_ticks() - t0) / ((n + 511) / 512) + 1;
+    nxt_sector_ticks = per > nxt_sector_ticks ? per : (nxt_sector_ticks * 7 + per) / 8;
     nxt_cover_got += n;
     if (nxt_cover_got == nxt.hdr.cover_size)
         for (int i = 0; i < DSA_COVER_SIZE * DSA_COVER_SIZE; i++)

@@ -13,6 +13,7 @@
 #include "fold_tables.h"
 #include "i18n.h"
 #include "search.h"
+#include "perf.h"
 #include "stats.h"
 #include "util.h"
 
@@ -254,20 +255,33 @@ static bool ix_put(uint32_t v, int k, const char *s, bool drop_spaces)
     fold_str(s, drop_spaces, &hay);
     if (ix.used + (uint32_t)hay.n > ix.cap)
     {
-        uint32_t cap = ix.cap ? ix.cap * 2 : 16384;
-        while (cap < ix.used + (uint32_t)hay.n)
-            cap *= 2;
-        uint16_t *b = realloc(ix.b, cap * sizeof(uint16_t));
-        if (b)
-            ix.b = b;
-        uint8_t *src = b ? realloc(ix.src, cap) : NULL;
-        if (src)
-            ix.src = src;
-        uint8_t *word = src ? realloc(ix.word, cap) : NULL;
-        if (!word)
+        // twice as much room; if there's no memory for that, a quarter more
+        // (a big library with readings: the doubling could ask for more than
+        // is left while there would be enough)
+        bool done = false;
+        for (int t = 0; t < 2 && !done; t++)
+        {
+            uint32_t cap = ix.cap ? (t == 0 ? ix.cap * 2 : ix.cap + ix.cap / 4) : 16384;
+            while (cap < ix.used + (uint32_t)hay.n)
+                cap += cap / 4 + 256;
+            uint16_t *b = realloc(ix.b, cap * sizeof(uint16_t));
+            if (b)
+                ix.b = b;
+            uint8_t *src = b ? realloc(ix.src, cap) : NULL;
+            if (src)
+                ix.src = src;
+            uint8_t *word = src ? realloc(ix.word, cap) : NULL;
+            if (word)
+                ix.word = word;
+            // (what grew stays: realloc keeps the old one where it fails)
+            if (word)
+            {
+                ix.cap = cap;
+                done = true;
+            }
+        }
+        if (!done)
             return false;
-        ix.word = word;
-        ix.cap = cap;
     }
     ix.off[k][v] = ix.used;
     ix.len[k][v] = (uint8_t)hay.n;
@@ -286,6 +300,21 @@ static bool ix_put(uint32_t v, int k, const char *s, bool drop_spaces)
 
 static bool ix_failed;          // no memory for it (for this library): the long way
 static uint32_t ix_failed_fp;
+
+void search_index_info(SearchIndexInfo *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (ix_failed && ix_failed_fp == lib_fingerprint())
+        out->state = SEARCH_IX_FAILED;
+    else if (!ix.on)
+        out->state = SEARCH_IX_NONE;
+    else
+        out->state = ix.done == ix.n_values && ix.fp == lib_fingerprint() ? SEARCH_IX_READY : SEARCH_IX_MAKING;
+    out->values = ix.n_values;
+    out->done = ix.done;
+    out->letters = ix.used;
+    out->bytes = ix.cap * 4 + (ix.n_values + 1) * 9 * IX_KINDS;   // (b, src, word; off, len, mask)
+}
 
 bool search_index_step(int n)
 {
@@ -924,7 +953,41 @@ static bool match_found(const Found *fd, const SearchFilter *f, bool songs_only,
     }
 }
 
+static int run_how = -1;        // how search_do searched (-1: not at all)
+
+static int search_do(const char *query, int im, const SearchFilter *f, Item *out, SearchMark *marks, int cap);
+
+static SearchLogEntry slog[SEARCH_LOG];
+static uint32_t slog_n;
+
+uint32_t search_log_count(void)
+{
+    return slog_n;
+}
+
+const SearchLogEntry *search_log_at(uint32_t i)
+{
+    return i < slog_n && i + SEARCH_LOG >= slog_n ? &slog[i % SEARCH_LOG] : NULL;
+}
+
 int search_run(const char *query, int im, const SearchFilter *f, Item *out, SearchMark *marks, int cap)
+{
+    uint32_t t0 = perf_ticks(), done0 = ix.on ? ix.done : 0;
+    run_how = -1;
+    int n = search_do(query, im, f, out, marks, cap);
+    if (run_how >= 0 && !long_way)
+    {
+        SearchLogEntry *e = &slog[slog_n++ % SEARCH_LOG];
+        snprintf(e->q, sizeof(e->q), "%s", query);
+        e->how = (uint8_t)run_how;
+        e->rows = (uint16_t)(n < 65535 ? n : 65535);
+        e->folded = ix.on && ix.done > done0 ? ix.done - done0 : 0;
+        e->ticks = perf_ticks() - t0;
+    }
+    return n;
+}
+
+static int search_do(const char *query, int im, const SearchFilter *f, Item *out, SearchMark *marks, int cap)
 {
     if (!lib_loaded() || cap < 4)
         return 0;
@@ -951,6 +1014,7 @@ int search_run(const char *query, int im, const SearchFilter *f, Item *out, Sear
         levels_drop(k);
         from = k > 0 && sr.name.f.n > 0 ? &lv[k - 1] : NULL;
     }
+    run_how = from ? SEARCH_HOW_KEPT : use_ix ? SEARCH_HOW_INDEX : SEARCH_HOW_LONG;
 
     int max_hits = cap;
     Hit *hits = malloc(max_hits * sizeof(Hit));

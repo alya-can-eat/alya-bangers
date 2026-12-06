@@ -17,6 +17,7 @@
 #include "app.h"
 #include "debug.h"
 #include "perf.h"
+#include "search.h"
 #include "util.h"
 
 // ---- the script
@@ -195,6 +196,7 @@ typedef struct {
     uint32_t whole[2], parts[2];
     uint32_t sd_kib, eq, songs, opens, dropouts;
     uint32_t open_most, extras_most;        // 10 us
+    uint32_t slog0, slog1;                  // its searches: search_log_at(slog0 .. slog1 - 1)
     int ring_min;
     bool stopped;
 } Sum;
@@ -210,6 +212,7 @@ static struct {
     int scenes;             // begun
     bool in_scene;
     uint32_t from, drop0;   // the scene's first frame (perf_logged), perf.dropouts then
+    uint32_t slog0;         // search_log_count() then
     uint32_t started;       // perf.vblanks_total at the start
 } b = { .fd = -1 };
 
@@ -303,6 +306,8 @@ static void scene_end(bool stopped)
     s->frames = to - from;
     s->ring_min = -1;
     s->dropouts = perf.dropouts - b.drop0;
+    s->slog0 = b.slog0;
+    s->slog1 = search_log_count();
     s->open_most = (uint32_t)((uint64_t)perf.open_most * 100000 / PERF_HZ);
     s->extras_most = (uint32_t)((uint64_t)perf.extras_most * 100000 / PERF_HZ);
     for (uint32_t k = from; k < to; k++)
@@ -351,6 +356,23 @@ static void scene_end(bool stopped)
     if (s->open_most || s->extras_most)
         w(" (an open %s ms at the most; tags and cover read %s ms at the most)", ms(s->open_most), ms(s->extras_most));
     w("\n");
+    // each search: how long, how (the index, a query kept before, the long way)
+    static const char *const hows[] = { "all of it", "what a query before found", "the long way" };
+    bool any = false;
+    for (uint32_t i = s->slog0; i < s->slog1; i++)
+    {
+        const SearchLogEntry *e = search_log_at(i);
+        if (e == NULL)
+            continue;
+        w("%s\"%s\" %s ms (%u rows, %s", any ? "; " : "searched: ", e->q,
+          ms((uint32_t)((uint64_t)e->ticks * 100000 / PERF_HZ)), (unsigned)e->rows, hows[e->how < 3 ? e->how : 2]);
+        if (e->folded)
+            w(", %lu values put in the index first", (unsigned long)e->folded);
+        w(")");
+        any = true;
+    }
+    if (any)
+        w("\n");
     wstr(frames_header());
     char line[DEBUG_LINE_MAX];
     for (uint32_t k = from; k < to; k++)
@@ -531,6 +553,7 @@ static bool step(uint32_t *down, uint32_t *rep, uint32_t *held, int *tx, int *ty
             b.in_scene = true;
             b.from = perf_logged;
             b.drop0 = perf.dropouts;
+            b.slog0 = search_log_count();
             perf_most_reset();
         }
         break;

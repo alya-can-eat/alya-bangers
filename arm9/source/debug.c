@@ -29,6 +29,7 @@
 #include "perf.h"
 #include "player.h"
 #include "queue.h"
+#include "search.h"
 #include "state.h"
 #include "util.h"
 
@@ -786,6 +787,20 @@ static void now_section(uint32_t n, const int moving[2], const int own[2])
         se->play_at_start, se->pause_on_lid, se->lr_skip_lid, se->lang, se->keyboard, se->clock_12h, se->date_fmt,
         se->pl_sort, se->pride, se->brightness);
     out("library: %lu songs, %lu albums\n", (unsigned long)lib_track_count(), (unsigned long)lib_album_count());
+    {
+        SearchIndexInfo si;
+        search_index_info(&si);
+        if (si.state == SEARCH_IX_READY)
+            out("search index: ready, %lu values, %lu letters, %lu kB\n", (unsigned long)si.values,
+                (unsigned long)si.letters, (unsigned long)(si.bytes / 1000));
+        else if (si.state == SEARCH_IX_MAKING)
+            out("search index: being made, %lu of %lu values, %lu letters so far\n", (unsigned long)si.done,
+                (unsigned long)si.values, (unsigned long)si.letters);
+        else if (si.state == SEARCH_IX_FAILED)
+            out("search index: no memory for it, the search goes the long way\n");
+        else
+            out("search index: not made yet\n");
+    }
 #ifdef __NDS__
     struct mallinfo mi = mallinfo();
     uint32_t free_kb = (uint32_t)((mi.fordblks + (size_t)(getHeapLimit() - getHeapEnd())) / 1000);

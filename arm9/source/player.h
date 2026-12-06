@@ -33,9 +33,10 @@ int player_set_next(const char *path);
 // The next song's small picture (DSA_THUMB_SIZE square) from its file, as
 // it's open: 1 read, 0 it has none, -1 not open (or unreadable).
 int player_next_thumb(uint16_t *dst);
-// A piece of the next one's cover read ahead (in the frames' spare time);
-// false: nothing to do (none, or all of it read).
-bool player_next_cover_step(void);
+// A piece of the next one's cover read ahead (in the frames' spare time), as
+// much as this card reads in about ticks; false: nothing read (none to read,
+// all of it read, or not even a sector fits).
+bool player_next_cover_step(uint32_t ticks);
 // Playback has gone on into the next song: take it over (it is then the
 // song playing: its path, tags, cover, position).
 bool player_next_due(void);

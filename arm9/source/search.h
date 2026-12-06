@@ -85,6 +85,28 @@ bool search_index_step(int n);
 void search_forget(void);
 // (the tests: how many searches looked only at the last one's results)
 int search_narrowed(void);
+
+// The index's state, for the debug files and the benchmark.
+typedef struct {
+    int state;                  // SEARCH_IX_...
+    uint32_t values, done;      // the library's values, how many folded
+    uint32_t letters, bytes;    // what it holds, its memory
+} SearchIndexInfo;
+enum { SEARCH_IX_NONE, SEARCH_IX_MAKING, SEARCH_IX_READY, SEARCH_IX_FAILED };
+void search_index_info(SearchIndexInfo *out);
+
+// The last searches: the query (its start), how, the rows, how long.
+enum { SEARCH_HOW_INDEX, SEARCH_HOW_KEPT, SEARCH_HOW_LONG };
+typedef struct {
+    char q[16];
+    uint8_t how;                // SEARCH_HOW_...: all over the index, from a query kept, the long way
+    uint16_t rows;
+    uint32_t folded;            // values put in the index first (it wasn't ready)
+    uint32_t ticks;
+} SearchLogEntry;
+#define SEARCH_LOG 32
+uint32_t search_log_count(void);                    // since the start
+const SearchLogEntry *search_log_at(uint32_t i);    // i < count, among the last SEARCH_LOG (else NULL)
 // Tests: the names folded at each search, as without the index; is it made.
 void search_long_way(bool on);
 bool search_index_done(void);

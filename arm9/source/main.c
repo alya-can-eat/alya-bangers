@@ -550,8 +550,14 @@ static bool select_item(ItemKind kind, uint32_t id)
 static void search_leave(void);
 static int search_first_row(void);
 
-static void show_tab_dir(Tab t, int dir)
+// by_hand: going from list to list in the browser (a tab, into an artist,
+// a folder): then the top screen stays as it is, unless the search's results
+// may be on it or an overlay covers it.
+static void show_tab_as(Tab t, int dir, bool by_hand)
 {
+    bool top_stays = by_hand && app.tab != TAB_SEARCH && t != TAB_SEARCH && app.overlay == OV_NONE
+                     && !app.player_mode && app.slide == 0;
+    bool was = redraw;
     if (app.tab == TAB_SEARCH && t != TAB_SEARCH)
         search_leave();
     if (t == TAB_SEARCH && app.tab != TAB_SEARCH)
@@ -617,12 +623,28 @@ static void show_tab_dir(Tab t, int dir)
     if (!found && app.n_items > 1 && app.items[0].kind == ITEM_UP)
         select_index(1);
     app.sel_vis = (app.sel - app.scroll) * ROW_H;     // a new list: no gliding
-    redraw = true;
+    if (top_stays)
+    {
+        redraw = was;
+        redraw_b = true;
+    }
+    else
+        redraw = true;
+}
+
+static void show_tab_dir(Tab t, int dir)
+{
+    show_tab_as(t, dir, false);
 }
 
 static void show_tab(Tab t)
 {
     show_tab_dir(t, 0);
+}
+
+static void browse_to(Tab t, int dir)
+{
+    show_tab_as(t, dir, true);
 }
 
 static void slide_to(bool player)
@@ -1055,11 +1077,11 @@ static void activate(int i)
     case ITEM_ARTIST:
         app.artist = it->id;
         app.album = LIB_NONE;
-        show_tab(TAB_ALBUM);
+        browse_to(TAB_ALBUM, 0);
         break;
     case ITEM_ALBUM:
         app.album = it->id;
-        show_tab(TAB_TITLE);
+        browse_to(TAB_TITLE, 0);
         break;
     case ITEM_TRACK:
         play_from_list(i);
@@ -1071,16 +1093,16 @@ static void activate(int i)
         break;
     case ITEM_PLAYLISTS:
         app.pl = PL_LIST;
-        show_tab_dir(TAB_FOLDER, 1);
+        browse_to(TAB_FOLDER, 1);
         break;
     case ITEM_PLAYLIST:
         app.pl = (int)it->id;
-        show_tab_dir(TAB_FOLDER, 1);
+        browse_to(TAB_FOLDER, 1);
         break;
     case ITEM_SMART:
         app.pl = PL_OF_SMART(it->id);
         app.smart_seed = (uint32_t)time(NULL) * 2654435761u ^ app.frame;     // Never played: shuffled anew
-        show_tab_dir(TAB_FOLDER, 1);
+        browse_to(TAB_FOLDER, 1);
         break;
     case ITEM_FOLDER:
     {
@@ -1088,7 +1110,7 @@ static void activate(int i)
         lib_folder_name(it, app.folder, name, sizeof(name));
         size_t l = strlen(app.folder);
         snprintf(app.folder + l, sizeof(app.folder) - l, "%s%s", l ? "/" : "", name);
-        show_tab_dir(TAB_FOLDER, 1);
+        browse_to(TAB_FOLDER, 1);
         break;
     }
     case ITEM_UP:
@@ -1101,7 +1123,7 @@ static void activate(int i)
             bool child = PL_IS_SMART(was) && smart_is_child(PL_SMART_ID(was));
             app.pl = child ? PL_OF_SMART(SMART_ID(SMART_MOST_GROUP, 0))
                      : was >= 0 || PL_IS_SMART(was) ? PL_LIST : PL_FOLDERS;
-            show_tab_dir(TAB_FOLDER, -1);
+            browse_to(TAB_FOLDER, -1);
             if (was >= 0)
                 select_item(ITEM_PLAYLIST, (uint32_t)was);
             else if (PL_IS_SMART(was))
@@ -1115,7 +1137,7 @@ static void activate(int i)
         char left[512];
         snprintf(left, sizeof(left), "%s", slash ? slash + 1 : app.folder);
         if (slash) *slash = 0; else app.folder[0] = 0;
-        show_tab_dir(TAB_FOLDER, -1);
+        browse_to(TAB_FOLDER, -1);
         // put the selection on the folder we came from
         for (int k = 0; k < app.n_items; k++)
         {
@@ -2857,10 +2879,10 @@ static void tab_tap(int x)
                 app.artist = -1;
             else
                 app.album = LIB_NONE;
-            show_tab(app.tab);
+            browse_to(app.tab, 0);
             return;
         }
-        show_tab((Tab)i);
+        browse_to((Tab)i, 0);
         return;
     }
 }
@@ -3967,6 +3989,11 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
     // (held SELECT, START repeat: nothing to draw; the stylus and the lid
     // draw what they change themselves: touch_..., handle_lid)
     uint32_t keys = (down | (rep & ~(KEY_SELECT | KEY_START))) & ~(KEY_TOUCH | KEY_LID);
+    // Left / Right in the browser's lists: another tab (browse_to asks for
+    // what changes: not the top screen)
+    if (!app.player_mode && app.tab != TAB_SEARCH && app.overlay == OV_NONE && app.ov_vis == OV_NONE
+        && app.slide == 0)
+        keys &= ~(KEY_LEFT | KEY_RIGHT);
     ListView lv;
     if (keys & ~(KEY_UP | KEY_DOWN))
         redraw = true;
@@ -4117,7 +4144,7 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
             else
                 search_step((rep & KEY_UP) ? -step : step);
         }
-        if ((down & KEY_LEFT) && app.overlay == OV_NONE) show_tab(TAB_FOLDER);
+        if ((down & KEY_LEFT) && app.overlay == OV_NONE) browse_to(TAB_FOLDER, 0);
         if (down & KEY_A)
         {
             if (app.kb_up && !app.sel_on)
@@ -4138,8 +4165,8 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
     if (rep & KEY_UP) select_index(app.sel - step);
     if (rep & KEY_DOWN) select_index(app.sel + step);
     // left / right: the tab next to this one (no wrapping at the ends)
-    if ((down & KEY_LEFT) && app.tab > TAB_ARTIST) show_tab(app.tab - 1);
-    if ((down & KEY_RIGHT) && app.tab < TAB_SEARCH) show_tab(app.tab + 1);
+    if ((down & KEY_LEFT) && app.tab > TAB_ARTIST) browse_to(app.tab - 1, 0);
+    if ((down & KEY_RIGHT) && app.tab < TAB_SEARCH) browse_to(app.tab + 1, 0);
     if (down & KEY_A) activate(app.sel);
     if (down & KEY_Y) open_row_menu(app.sel);
     if (down & KEY_X) toggle_add_mode();
@@ -5228,24 +5255,29 @@ static void app_tick_all(void)
             app.sheet_t += app.sheet_t < sheet_target ? (int)elapsed : -(int)elapsed;
             if (app.sheet_t > SHEET_TICKS) app.sheet_t = SHEET_TICKS;
             if (app.sheet_t < 0) app.sheet_t = 0;
-            redraw = true;
+            // the keyboard up: the results only move on the top screen
+            if (app.kb_t == KB_TICKS)
+                redraw_t = true;
+            else
+                redraw = true;
         }
+        // (the keys and the accents' popup: only on the bottom screen)
         if (app.im_t > 0)
         {
             app.im_t = app.im_t > (int)elapsed ? app.im_t - (int)elapsed : 0;
-            redraw = true;
+            redraw_b = true;
         }
         if (app.acc_key >= 0 && app.acc_t < ACC_TICKS)
         {
             app.acc_t = app.acc_t + (int)elapsed > ACC_TICKS ? ACC_TICKS : app.acc_t + (int)elapsed;
-            redraw = true;
+            redraw_b = true;
         }
         if (app.acc_key >= 0 && app.acc_sel >= 0)
         {
             const Key *k = &kb_keys[app.acc_key];
             int bx, by, bw;
             kb_forms_box(k, forms_count(k), &bx, &by, &bw);
-            redraw |= glide(&app.acc_vis, bx + 2 + app.acc_sel * 25, elapsed, 1000);
+            redraw_b |= glide(&app.acc_vis, bx + 2 + app.acc_sel * 25, elapsed, 1000);
         }
         int fp_target = app.fpage >= 0 && app.fpage == app.fkind ? TAB_TICKS : 0;
         if (app.fpage_t != fp_target)
@@ -5261,16 +5293,6 @@ static void app_tick_all(void)
             if (app.chip_w[k] != w && glide(&app.chip_w[k], w, elapsed, 1000))
                 redraw = true;
         }
-        static bool flash_was;
-        bool flashing = app.frame < app.key_flash_until;
-        if (flashing != flash_was)
-        {
-            if (app.ov_vis == OV_NONE || app.ov_vis == OV_EQ_NAME)
-                mark_key(app.key_flash);    // a key's flash goes out: only it
-            else
-                redraw = true;
-        }
-        flash_was = flashing;
     }
 
     // play <-> pause shape, seek knob size
@@ -5393,6 +5415,20 @@ static void app_tick_all(void)
     if (lit_now)
         lit_id = app.press_id;
     was_lit = lit_now;
+    {
+        // a key's flash goes out: only it (with the frame it's drawn in: the
+        // drawing asks app.frame < key_flash_until)
+        static bool flash_was;
+        bool flashing = app.frame < app.key_flash_until;
+        if (flashing != flash_was)
+        {
+            if (app.ov_vis == OV_NONE || app.ov_vis == OV_EQ_NAME)
+                mark_key(app.key_flash);
+            else
+                redraw = true;
+        }
+        flash_was = flashing;
+    }
     if (app.frame / 15 != prev_frame / 15)
     {
         // the cursor blinks (the search's query, a name being typed): only
@@ -5552,11 +5588,19 @@ static void app_tick_all(void)
     }
     player_service_until(frame_deadline);   // what's left of the frame: reading ahead, the equalizer
     debug_save_tick();                      // and then of that, saving the debug data
-    // and of that: the next song's cover read ahead, the library's names
+    // and of that: the next song's cover read ahead (as much as the card
+    // reads in the time left, a millisecond to spare), the library's names
     // folded for the search, the smart lists counted after a play, a few at a time
-    while ((int32_t)(frame_deadline - perf_ticks()) > (int32_t)(PERF_HZ / 500)
-           && (player_next_cover_step() || search_index_step(8) || smart_step(32)))
-        ;
+    for (;;)
+    {
+        int32_t left = (int32_t)(frame_deadline - perf_ticks());
+        if (left <= (int32_t)(PERF_HZ / 500))
+            break;
+        if (player_next_cover_step((uint32_t)(left - (int32_t)(PERF_HZ / 1000))))
+            continue;
+        if (!search_index_step(8) && !smart_step(32))
+            break;
+    }
 }
 
 #ifndef DSPLAYER_NO_MAIN

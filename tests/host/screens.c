@@ -5965,6 +5965,24 @@ int main(int argc, char **argv)
         tap(20, 10);
         run(TAB_TICKS + 4);
         {
+            // tabs by hand (keys): the top screen stays as it is
+            check(app.tab == TAB_ARTIST && !app.player_mode && app.overlay == OV_NONE, "(the browser, Artists)");
+            run(30);
+            uint32_t from = perf_logged;
+            press(KEY_RIGHT);
+            run(TAB_TICKS + 4);
+            press(KEY_RIGHT);
+            run(TAB_TICKS + 4);
+            press(KEY_LEFT);
+            run(TAB_TICKS + 4);
+            press(KEY_LEFT);
+            run(TAB_TICKS + 4);
+            int tw = top_wholes_since(from);
+            printf("tabs by hand: the top screen drawn whole %d times\n", tw);
+            check(app.tab == TAB_ARTIST && tw <= 1 && screen_like_whole(SCREEN_TOP),
+                  "tabs by hand: the top screen stays as it is (not drawn again), like whole");
+        }
+        {
             // a key tapped: lit, held and let go drawn only where it is (the
             // query changing asks for the rest), like whole
             app.query[0] = 0;
@@ -5986,12 +6004,19 @@ int main(int argc, char **argv)
                     unlike += !bottom_like_whole_keep();
             }
             int wb = bottom_wholes_since(from), wt = top_wholes_since(from);
+            uint32_t up_from = perf_logged;
             for (int i = 0; i < 30; i++)
             {
                 tick(0);
                 if (perf_log[(perf_logged - 1) % PERF_LOG].draw[SCREEN_BOTTOM])
                     unlike += !bottom_like_whole_keep();
             }
+            // let go: the first letter, the results coming up on the top
+            // screen (not the bottom: drawn only the query and the key)
+            int up_wb = bottom_wholes_since(up_from), up_wt = top_wholes_since(up_from);
+            printf("the first letter: the results up with the bottom drawn whole %d times, the top %d\n", up_wb, up_wt);
+            check(up_wb == 0 && up_wt >= 2 && app.sheet_t == SHEET_TICKS,
+                  "the first letter: the results come up on the top screen, the bottom not drawn whole");
             printf("a key held: the bottom drawn whole %d times, the top %d; %d unlike whole\n", wb, wt, unlike);
             check(wb == 0 && wt == 0 && unlike == 0 && strcmp(app.query, "e") == 0,
                   "a key tapped: only it drawn while held, then the query; like whole");
@@ -6020,6 +6045,29 @@ int main(int argc, char **argv)
             printf("ev, ⌫, v typed: the bottom drawn whole %d times, the top %d; %d unlike whole\n", wb, wt, unlike);
             check(wb == 0 && wt >= 3 && unlike == 0 && strcmp(app.query, "ev") == 0,
                   "letters and ⌫: the bottom only where the key and the query are; like whole");
+            // another input method: the keys pushed out and in on the bottom
+            // screen; the top only drawn again for the results (once)
+            int ix, iy;
+            check(key_pos(0, K_IM, &ix, &iy), "(the input method key)");
+            from = perf_logged;
+            int im_was = app.im;
+            unlike = 0;
+            sim_set_touch(ix, iy);
+            for (int i = 0; i < IM_TICKS + 20; i++)
+            {
+                if (i == 0)
+                    tick_down(KEY_TOUCH);
+                else
+                    tick(i < 4 ? KEY_TOUCH : 0);
+                if (perf_log[(perf_logged - 1) % PERF_LOG].draw[SCREEN_TOP])
+                    unlike += !top_like_whole_keep();
+            }
+            wt = top_wholes_since(from);
+            printf("another input method: the top drawn whole %d times; %d unlike whole\n", wt, unlike);
+            check(app.im != im_was && wt <= 2 && unlike == 0,
+                  "another input method: the keys move on the bottom screen, the top drawn once for the results");
+            im_switch(im_was);
+            run(IM_TICKS + 4);
             tap(240, FIELD_Y + 10);
             run(10);
             press(KEY_B);
@@ -6129,11 +6177,14 @@ int main(int argc, char **argv)
         // the times drawn again (the knob growing and shrinking too), like
         // whole; the top screen not at all
         check(app.player_mode && app.slide == SLIDE_TICKS && player_path() != NULL, "(the player, a song)");
-        // (from its start: the song goes on meanwhile; not over a 10 s redraw)
-        player_seek_ms(0);
+        // (from its start: the song goes on meanwhile; not over a 10 s redraw
+        // (app.frame: 30 a second), waited for that first: the song could
+        // end meanwhile)
         run(90);
-        while (app.frame % 300 != 4)
+        while (app.frame % 300 != 300 - 43)       // (then 47 more: 4)
             run(1);
+        player_seek_ms(0);
+        run(94);
         int unlike = 0, frames = 0, wb = 0, wt = 0, counted = 0;
         sim_set_touch(40, 41);
         for (int i = 0; i < 60 + KNOB_TICKS + 30; i++)
@@ -6247,7 +6298,7 @@ int main(int argc, char **argv)
             bool has = f && dsa_read_header(f, &h, err, sizeof(err)) && dsa_read_cover(f, &h, want);
             if (f)
                 fclose(f);
-            bool done = !player_next_cover_step();      // (all of it read by now)
+            bool done = !player_next_cover_step(1u << 30);      // (all of it read by now)
             const uint16_t *before = player_cover();
             press(KEY_R);
             run(2);
