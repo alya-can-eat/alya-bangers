@@ -76,6 +76,8 @@ typedef enum {
     S_DEBUG_SCREEN, S_DEBUG_HINT,
     // SELECT + A: the measurements saved to a file, or not
     S_DEBUG_SAVED, S_DEBUG_NOT_SAVED,
+    // SELECT + Y: the benchmark (bench.h) starts, is saved, was stopped
+    S_BENCH_SOON, S_BENCH_SAVED, S_BENCH_STOPPED,
     // Settings › Misc › Launcher: the row with the .nds
     S_LAUNCHER_NDS,
     S_COUNT

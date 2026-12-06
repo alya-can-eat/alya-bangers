@@ -267,6 +267,8 @@ bool stats_dirty(void)
 
 bool stats_save(void)
 {
+    if (saves_frozen)
+        return false;
     char tmp[256];
     new_path(tmp, sizeof(tmp));
     if (!dirs_made)
@@ -309,6 +311,8 @@ int stats_rating(const char *rel)
 
 void stats_set_rating(const char *rel, int stars)
 {
+    if (saves_frozen)
+        return;
     if (stars > 5)
         stars = 5;
     StatRec *r = stars == STATS_UNRATED ? get(rel) : get_or_add(rel);
@@ -327,6 +331,8 @@ uint32_t stats_plays(const char *rel)
 
 void stats_count_play(const char *rel, uint32_t unix_time)
 {
+    if (saves_frozen)
+        return;
     StatRec *r = get_or_add(rel);
     if (!r)
         return;

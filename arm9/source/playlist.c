@@ -173,6 +173,8 @@ static void file_name(const char *name, char *out, size_t size)
 
 static bool save(const Playlist *p)
 {
+    if (saves_frozen)
+        return false;
     char path[400], tmp[410];
     snprintf(path, sizeof(path), "%s/%s", dir_path, p->file);
     snprintf(tmp, sizeof(tmp), "%s.new", path);
@@ -289,6 +291,8 @@ int pl_find(const char *name)
 
 int pl_create(const char *name)
 {
+    if (saves_frozen)
+        return -1;
     if (n_pls >= PL_MAX || !name[0] || pl_find(name) >= 0)
         return -1;
     Playlist *p = &pls[n_pls];
@@ -304,6 +308,8 @@ int pl_create(const char *name)
 
 int pl_add(int i, const uint32_t *tracks, int n)
 {
+    if (saves_frozen)
+        return -1;
     if (i < 0 || i >= n_pls)
         return 0;
     Playlist *p = &pls[i];
@@ -327,6 +333,8 @@ int pl_add(int i, const uint32_t *tracks, int n)
 
 void pl_remove(int i, int pos)
 {
+    if (saves_frozen)
+        return;
     if (i < 0 || i >= n_pls || pos < 0 || pos >= pls[i].n)
         return;
     Playlist *p = &pls[i];
@@ -337,6 +345,8 @@ void pl_remove(int i, int pos)
 
 void pl_move(int i, int from, int to)
 {
+    if (saves_frozen)
+        return;
     if (i < 0 || i >= n_pls || from == to || from < 0 || to < 0 || from >= pls[i].n || to >= pls[i].n)
         return;
     uint32_t *t = pls[i].tracks, x = t[from];
@@ -350,6 +360,8 @@ void pl_move(int i, int from, int to)
 
 int pl_rename(int i, const char *name)
 {
+    if (saves_frozen)
+        return -1;
     int other = pl_find(name);
     if (i < 0 || i >= n_pls || !name[0] || (other >= 0 && other != i))
         return -1;
@@ -371,6 +383,8 @@ int pl_rename(int i, const char *name)
 
 void pl_delete(int i)
 {
+    if (saves_frozen)
+        return;
     if (i < 0 || i >= n_pls)
         return;
     char path[400];

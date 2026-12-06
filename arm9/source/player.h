@@ -97,6 +97,10 @@ void player_fade_in(uint32_t vblanks);
 // the song's volume).
 void player_fade_out(uint32_t vblanks);
 
+// Silent while on (the benchmark), whatever the volume and the fades; it
+// plays on as it would.
+void player_mute(bool on);
+
 // A short two-note sound over the music (the low battery warning), on a
 // sound channel of its own: heard whether a song plays or not.
 void player_chime(void);

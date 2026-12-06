@@ -121,6 +121,8 @@ void paths_load(Paths *p)
 
 bool paths_save(const Paths *p)
 {
+    if (saves_frozen)
+        return false;
     char path[300];
     paths_file(path, sizeof(path));
     make_dirs_for(path);
@@ -257,6 +259,8 @@ bool state_load(Settings *s, Theme *t, Resume *r)
 
 bool state_save(const Settings *s, const Theme *t, const Resume *r)
 {
+    if (saves_frozen)
+        return false;
     if (!saved.dirs)
         make_dirs_for(file_path);
     saved.dirs = true;

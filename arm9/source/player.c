@@ -107,11 +107,14 @@ static uint8_t volume = 127;
 static uint32_t fade_in_len, fade_in_t;     // a fade in: its length and how far, in vblanks
 static uint32_t fade_out_len, fade_out_t;   // a fade out (it stays silent at the end)
 static uint8_t sent_volume;                 // the volume the ARM7 has
+static bool muted;                          // player_mute
 
 // The volume to play at now: during a fade in, rising like t², during a fade
 // out falling the same way back, else the song's.
 static uint8_t out_volume(void)
 {
+    if (muted)
+        return 0;
     uint32_t v = volume;
     if (fade_in_t < fade_in_len)
     {
@@ -954,6 +957,13 @@ void player_set_volume(uint8_t v)
     volume = v;
     if (state == PLAYER_PLAYING)
         send_volume();          // right away, without a stop (gapless: the next song's)
+}
+
+void player_mute(bool on)
+{
+    muted = on;
+    if (state == PLAYER_PLAYING && sent_volume != out_volume())
+        send_volume();
 }
 
 void player_tick(uint32_t elapsed)

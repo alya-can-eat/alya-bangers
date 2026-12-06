@@ -17,6 +17,7 @@
 #include <nds.h>
 
 #include "app.h"
+#include "bench.h"
 #include "boot.h"
 #include "debug.h"
 #include "default_cover.h"
@@ -1444,6 +1445,8 @@ static bool set_level_digit(const char *path, const char *after, const char *key
 
 static void launcher_brightness_save(void)
 {
+    if (saves_frozen)
+        return;                     // (later)
     launcher_bl_pending = false;
     char want = (char)('0' + (app.set.brightness - 2));
     char ini[300];
@@ -3743,15 +3746,20 @@ static void start_key(uint32_t down, uint32_t held)
 // Returns `down` with SELECT where it acts.
 // The measurements and what the app is doing to a file (debug.h), said in
 // a toast and in the debug screen's title.
-static void debug_save_now(void)
+static void moving_parts(int moving[2], int own[2])
 {
-    int moving[2], own[2];
     UiRect r[UI_MOVING_MAX];
     for (int s = 0; s < 2; s++)
     {
         moving[s] = ui_moving((Screen)s, r, UI_MOVING_MAX);
         own[s] = ui_moving_own((Screen)s);
     }
+}
+
+static void debug_save_now(void)
+{
+    int moving[2], own[2];
+    moving_parts(moving, own);
     char name[64];
     if (debug_saving())
         return;                     // (one at a time)
@@ -3775,6 +3783,8 @@ static void debug_save_tick(void)
     toast("%s", txt(r == 0 ? S_DEBUG_SAVED : S_DEBUG_NOT_SAVED));
     debug_note(r == 0 ? "saved" : "not saved", perf.vblanks_total + 180);     // 3 s
 }
+
+static void bench_start_now(void);
 
 static uint32_t select_key(uint32_t down, uint32_t held)
 {
@@ -3800,6 +3810,15 @@ static uint32_t select_key(uint32_t down, uint32_t held)
         used = true;
         down &= ~KEY_A;
         debug_save_now();
+        return down;
+    }
+    if ((down & KEY_Y) && !used)
+    {
+        // SELECT + Y: the benchmark, once the keys are let go (bench.h)
+        used = true;
+        down &= ~KEY_Y;
+        if (!debug_saving())
+            bench_start_now();
         return down;
     }
     if (!(held & KEY_SELECT))
@@ -4333,6 +4352,273 @@ static void restore(void)
     open_pos(0, r.pos_ms, play, SA_NONE);
 }
 
+// ------------------------------------------------------------------ the benchmark
+
+// What it changes (bench.h), noted when it begins and put back at its end.
+static struct {
+    Settings set;
+    Theme theme;
+    Paths paths;
+    bool bl_pending;
+    QueueEntry *q;
+    int qn, qpos, shuffle, repeat;
+    bool album_queue;
+    uint32_t track, pos_ms;
+    PlayerState st;
+    bool player_mode, kb_up;
+    Tab tab;
+    int artist, pl, sel, scroll, im, debug_at, sleep;
+    uint32_t album, sleep_until;
+    char folder[sizeof(app.folder)], query[sizeof(app.query)];
+    SearchFilter sf;
+} bw;
+
+static void bench_go(int where);
+static void bench_close(void);
+
+static bool bench_begin(void)
+{
+    // what's saved, as it is now: nothing is written while it runs
+    save_now();
+    if (stats_dirty())
+        stats_save();
+    stats_save_at = 0;
+    int n = queue_count();
+    free(bw.q);
+    bw.q = malloc((n ? n : 1) * sizeof(QueueEntry));
+    if (bw.q == NULL)
+        return false;
+    memcpy(bw.q, queue_entries(), n * sizeof(QueueEntry));
+    bw.qn = n;
+    bw.qpos = queue_pos();
+    bw.shuffle = queue_shuffle_mode();
+    bw.repeat = queue_repeat();
+    bw.album_queue = app.album_queue;
+    bw.track = app_current_track();
+    bw.pos_ms = player_position_ms();
+    bw.st = player_state();
+    bw.set = app.set;
+    bw.theme = app.theme;
+    bw.paths = app.paths;
+    bw.bl_pending = launcher_bl_pending;
+    bw.player_mode = app.player_mode;
+    bw.kb_up = app.kb_up;
+    bw.tab = app.tab;
+    bw.artist = app.artist;
+    bw.album = app.album;
+    bw.pl = app.pl;
+    bw.sel = app.sel;
+    bw.scroll = app.scroll;
+    bw.im = app.im;
+    bw.debug_at = app.debug_at;
+    bw.sleep = app.sleep;
+    bw.sleep_until = app.sleep_until;
+    memcpy(bw.folder, app.folder, sizeof(bw.folder));
+    memcpy(bw.query, app.query, sizeof(bw.query));
+    bw.sf = app.sf;
+
+    // the benchmark's own: no debug screen, no sleep timer, muted
+    app.debug_at = DEBUG_OFF;
+    debug_invalidate();
+    if (app.sleep)
+        sleep_off();
+    player_mute(true);
+    // songs to go through (a short queue: the first ones of the library after it)
+    uint32_t cur = app_current_track();
+    if (queue_count() < 8 && lib_loaded() && lib_track_count() >= 2)
+    {
+        static uint32_t t[64];
+        int k = 0;
+        if (cur != LIB_NONE)
+            t[k++] = cur;
+        for (uint32_t i = 0; i < lib_track_count() && k < 64; i++)
+            if (i != cur)
+                t[k++] = i;
+        queue_set(t, k, 0);
+    }
+    queue_set_repeat(REPEAT_ALL);   // (always a next one)
+    bench_go(TAB_ARTIST);
+    return true;
+}
+
+static void bench_end(void)
+{
+    // the settings (they don't change, but if)
+    if (memcmp(&app.set, &bw.set, sizeof(Settings)) != 0)
+    {
+        bool groups = app.set.case_sensitive != bw.set.case_sensitive;
+        app.set = bw.set;
+        i18n_lang = app.set.lang;
+        eq_set(app.set.eq_gain);
+        eq_set_output(app.set.highcut, app.set.dither);
+        systemSetBacklightLevel(app.set.brightness);
+        if (groups)
+            lib_group_artists(app.set.case_sensitive);
+    }
+    if (memcmp(&app.theme, &bw.theme, sizeof(Theme)) != 0)
+    {
+        app.theme = bw.theme;
+        palette_make(&app.theme);
+    }
+    app.paths = bw.paths;
+    launcher_bl_pending = bw.bl_pending;
+
+    // the queue, the song where it was, playing or paused
+    queue_restore(bw.q, bw.qn, bw.qpos, bw.shuffle, bw.repeat);
+    free(bw.q);
+    bw.q = NULL;
+    app.album_queue = bw.album_queue;
+    app.thumb_track = LIB_NONE;
+    app.q_sel = -1;
+    paused_by_lid = false;          // (stopped with the lid closed: it opens as it was)
+    int p = queue_pos();
+    if (bw.track == LIB_NONE || bw.st == PLAYER_IDLE || p < 0)
+        player_stop();
+    else
+    {
+        bool play = bw.st == PLAYER_PLAYING;
+        if (play)
+            player_fade_in(START_FADE);
+        open_pos(queue_track(p) == bw.track ? p : bw.qpos, bw.pos_ms, play, SA_NONE);
+    }
+    player_mute(false);
+
+    // the screens: the list it showed, where it was, the player or not
+    bench_close();
+    app.artist = bw.artist;
+    app.album = bw.album;
+    app.pl = bw.pl;
+    memcpy(app.folder, bw.folder, sizeof(bw.folder));
+    memcpy(app.query, bw.query, sizeof(bw.query));
+    app.sf = bw.sf;
+    app.im = bw.im;
+    app.im_t = 0;
+    app.kb_num = app.shift = false;
+    app.player_mode = bw.player_mode;
+    show_tab_dir(bw.tab, 0);
+    app.tab_anim = 0;
+    app.kb_up = bw.kb_up;
+    if (bw.sel < app.n_items)
+    {
+        int rows = list_rows(), max = app.n_items > rows ? app.n_items - rows : 0;
+        app.sel = bw.sel;
+        app.scroll = bw.scroll < 0 ? 0 : (bw.scroll > max ? max : bw.scroll);
+        app.sel_vis = (app.sel - app.scroll) * ROW_H;
+    }
+    slide_to(bw.player_mode);
+    app.debug_at = bw.debug_at;
+    debug_invalidate();
+    app.sleep = bw.sleep;
+    app.sleep_until = bw.sleep_until;
+    // saved as it is when it began: the next save when it would have been
+    save_at = 0;
+    last_save = ticks;
+    redraw = true;
+}
+
+// Everything closed at once, the whole library listed.
+static void bench_close(void)
+{
+    app.overlay = OV_NONE;
+    app.set_page = app.set_shown = PAGE_TOP;
+    app.page_t = 0;
+    app.eq_ask = false;
+    if (app.add_mode)
+        toggle_add_mode();
+    app.artist = -1;
+    app.album = LIB_NONE;
+    app.folder[0] = 0;
+    app.pl = PL_FOLDERS;
+}
+
+// Between scenes: everything closed, music playing, the browser at a tab or the player.
+static void bench_go(int where)
+{
+    bench_close();
+    // (paused by a scene, the queue's end, the lid)
+    if (player_state() == PLAYER_PAUSED)
+        toggle_pause();
+    else if (player_state() != PLAYER_PLAYING && queue_count() > 0)
+        open_pos(queue_pos() < 0 ? 0 : queue_pos(), 0, true, SA_NONE);
+    if (where == BENCH_PLAYER)
+    {
+        if (!app.player_mode)
+            slide_to(true);
+        redraw = true;
+        return;
+    }
+    if (app.player_mode)
+        slide_to(false);
+    if (where == TAB_SEARCH)
+    {
+        app.query[0] = 0;
+        im_switch(IM_ABC);
+    }
+    show_tab((Tab)where);
+    redraw = true;
+}
+
+static bool bench_quiet(void)
+{
+    int kb = app.tab == TAB_SEARCH && app.kb_up && app.tab_anim == 0 ? KB_TICKS : 0;
+    return app.frame >= app.toast_until && app.slide == (app.player_mode ? SLIDE_TICKS : 0) && app.tab_anim == 0
+           && app.ov_t == (app.overlay != OV_NONE ? OV_TICKS : 0) && app.sa_kind == SA_NONE && !player_starting()
+           && app.kb_t == kb && app.im_t == 0;
+}
+
+static bool bench_key_at(int what, int *x, int *y)
+{
+    if (!kb_ready())
+        return false;
+    kb_load();
+    for (int i = 0; i < kb_n; i++)
+    {
+        const Key *k = &kb_keys[i];
+        bool hit = what == BENCH_KEY_IM ? k->kind == K_IM
+                   : what == BENCH_KEY_BACK ? k->kind == K_BACK
+                   : k->kind == K_CHAR && cp_lower(k->cp) == (uint32_t)what;
+        if (hit)
+        {
+            *x = k->x + k->w / 2;
+            *y = KB_Y + k->y + k->h / 2;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void bench_near_end(uint32_t ms)
+{
+    uint32_t d = player_duration_ms();
+    if (player_path() != NULL && d > ms + 2000)
+    {
+        player_seek_ms(d - ms);
+        redraw = true;
+    }
+}
+
+static void bench_say(int what)
+{
+    static const StrId say[] = { S_BENCH_SOON, S_BENCH_SAVED, S_BENCH_STOPPED, S_DEBUG_NOT_SAVED };
+    toast("%s", txt(say[what]));
+}
+
+static const BenchHooks bench_hooks = {
+    .begin = bench_begin,
+    .end = bench_end,
+    .go = bench_go,
+    .quiet = bench_quiet,
+    .key_at = bench_key_at,
+    .near_end = bench_near_end,
+    .moving = moving_parts,
+    .say = bench_say,
+};
+
+static void bench_start_now(void)
+{
+    bench_start(&bench_hooks);
+}
+
 // ------------------------------------------------------------------ setup
 
 static void fatal_screen(const char *line1, const char *line2)
@@ -4576,7 +4862,7 @@ static void battery_look(void)
             batt_pending = true;
         }
     }
-    if (batt_pending && player_state() == PLAYER_PLAYING)
+    if (batt_pending && player_state() == PLAYER_PLAYING && !bench_on())
     {
         batt_pending = false;
         if (!app.set.batt_sound_off)
@@ -4610,6 +4896,8 @@ static void app_tick_all(void)
     battery_look();
     scanKeys();
     uint32_t down = keysDown(), rep = keysDownRepeat(), held = keysHeld();
+    int bench_x, bench_y;           // the benchmark's stylus (-1: the touch screen's)
+    bench_frame(&down, &rep, &held, &bench_x, &bench_y);
     perf_keys((uint16_t)(down | (held & KEY_TOUCH)));
     static int song_was = -2;
     static uint32_t track_was = LIB_NONE;
@@ -4635,6 +4923,8 @@ static void app_tick_all(void)
         {
             touchPosition t;
             touchRead(&t);
+            if (bench_x >= 0)
+                t.px = (u16)bench_x, t.py = (u16)bench_y;
             if (!tp.down)
                 touch_down(t.px, t.py);
             else
@@ -4660,18 +4950,22 @@ static void app_tick_all(void)
         next_song(true);
     sleep_tick();
 
-    count_plays(elapsed);
-    if (stats_save_at && ticks >= stats_save_at)
+    // (the benchmark: nothing counted or saved meanwhile, bench.h)
+    if (!bench_on())
     {
-        uint32_t t0 = perf_ticks();
-        stats_save();
-        perf_save(perf_ticks() - t0);
-        stats_save_at = 0;
+        count_plays(elapsed);
+        if (stats_save_at && ticks >= stats_save_at)
+        {
+            uint32_t t0 = perf_ticks();
+            stats_save();
+            perf_save(perf_ticks() - t0);
+            stats_save_at = 0;
+        }
+        if (save_at && ticks >= save_at)
+            save_now();
+        else if (player_state() == PLAYER_PLAYING && ticks - last_save > SAVE_EVERY)
+            save_now();
     }
-    if (save_at && ticks >= save_at)
-        save_now();
-    else if (player_state() == PLAYER_PLAYING && ticks - last_save > SAVE_EVERY)
-        save_now();
 
     // slide between browsing and the player. What slides only on the bottom
     // screen: slid_b (drawn again there, unless the hardware moves it: ui_bottom_tick)

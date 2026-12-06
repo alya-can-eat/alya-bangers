@@ -4716,7 +4716,7 @@ int main(int argc, char **argv)
             struct dirent *e;
             char newest[256] = "";
             while (d && (e = readdir(d)) != NULL)
-                if (strstr(e->d_name, ".txt") && strcmp(e->d_name, newest) > 0)
+                if (strstr(e->d_name, ".txt") && strncmp(e->d_name, "bench-", 6) != 0 && strcmp(e->d_name, newest) > 0)
                     snprintf(newest, sizeof(newest), "%s", e->d_name);       // (named by the time)
             snprintf(path, sizeof(path), "%s/%s", dir, newest);
             if (d)
@@ -4785,6 +4785,155 @@ int main(int argc, char **argv)
             printf("with the time: %d steps\n", steps);
             check(begun && r == 0 && steps <= 3 + (int)(lines * 300 / 4096) && !debug_saving(),
                   "saving with the time: a chunk a step");
+        }
+        {
+            // SELECT + Y: the benchmark goes through the app by itself, scene
+            // by scene, each written to a file; then everything is as it was
+            char dir[600];
+            snprintf(dir, sizeof(dir), "%s/debug", out_dir);
+            debug_set_dir(dir);
+            if (player_state() != PLAYER_PLAYING)
+                toggle_pause();
+            run(30);
+            for (int round = 0; round < 2; round++)
+            {
+                bool stop = round == 1;     // the second time a key stops it
+                if (stop)
+                {
+                    sleep(1);               // (another name: the next second)
+                    toggle_pause();         // (paused before: paused after)
+                    run(30);
+                }
+                Settings set0 = app.set;
+                Theme th0 = app.theme;
+                int qn0 = queue_count(), qpos0 = queue_pos(), sh0 = queue_shuffle_mode(), rp0 = queue_repeat();
+                QueueEntry *q0 = malloc((qn0 + 1) * sizeof(QueueEntry));
+                memcpy(q0, queue_entries(), qn0 * sizeof(QueueEntry));
+                uint32_t track0 = app_current_track(), pos0 = player_position_ms();
+                PlayerState st0 = player_state();
+                bool pm0 = app.player_mode;
+                Tab tab0 = app.tab;
+                int sel0 = app.sel, scroll0 = app.scroll, dbg0 = app.debug_at;
+                uint32_t stats0 = stats_changes();
+                sim_set_keys(KEY_SELECT, KEY_SELECT);
+                vblank();
+                app_tick();
+                tick(KEY_SELECT);
+                sim_set_keys(KEY_Y, KEY_SELECT | KEY_Y);
+                vblank();
+                app_tick();
+                tick(KEY_SELECT | KEY_Y);
+                check(bench_on() && !saves_frozen && app.overlay == OV_NONE && app.debug_at == dbg0,
+                      "SELECT + Y: the benchmark waits for the keys to be let go (Y does nothing else)");
+                tick(0);
+                check(bench_on() && saves_frozen && app.debug_at == DEBUG_OFF && !app.player_mode
+                      && strcmp(app.toast, txt(S_BENCH_SOON)) == 0,
+                      "let go: it begins (saved, the debug screen away, the list), a toast says to keep off");
+                // what's saved, as it is now: nothing written while it runs
+                FILE *sf = fopen(state, "rb");
+                static uint8_t saved0[65536], saved1[65536];
+                size_t n0 = sf ? fread(saved0, 1, sizeof(saved0), sf) : 0;
+                if (sf)
+                    fclose(sf);
+                int frames = 0, loud = 0, written = 0, scenes_seen = 0, was_in = 0;
+                while (bench_on() && frames < 20000)
+                {
+                    tick(0);
+                    frames++;
+                    loud += sim_hw.running && sim_hw.volume != 0;
+                    written += (perf_log[(perf_logged - 1) % PERF_LOG].events & (PERF_EV_SAVE | PERF_EV_PLAY)) != 0;
+                    uint32_t into;
+                    int in = bench_scene(&into);
+                    scenes_seen += in && in != was_in;
+                    was_in = in;
+                    if (stop && in == 6 && into == 20)
+                    {
+                        // a key in the 6th scene
+                        sim_set_keys(KEY_B, KEY_B);
+                        vblank();
+                        app_tick();
+                        tick(KEY_B);
+                    }
+                }
+                printf("benchmark: %d frames (%d s), %d scenes\n", frames, (int)(frames / 60), scenes_seen);
+                bool restored = memcmp(&app.set, &set0, sizeof(Settings)) == 0
+                                && memcmp(&app.theme, &th0, sizeof(Theme)) == 0 && queue_count() == qn0
+                                && memcmp(queue_entries(), q0, qn0 * sizeof(QueueEntry)) == 0 && queue_pos() == qpos0
+                                && queue_shuffle_mode() == sh0 && queue_repeat() == rp0
+                                && app_current_track() == track0 && app.tab == tab0 && app.sel == sel0
+                                && app.scroll == scroll0 && app.debug_at == dbg0 && stats_changes() == stats0;
+                uint32_t pos1 = player_position_ms();
+                run(SLIDE_TICKS + 10);
+                restored &= player_state() == st0 && app.player_mode == pm0 && app.slide == (pm0 ? SLIDE_TICKS : 0);
+                printf("at %lu ms, was at %lu\n", (unsigned long)pos1, (unsigned long)pos0);
+                sf = fopen(state, "rb");
+                size_t n1 = sf ? fread(saved1, 1, sizeof(saved1), sf) : 0;
+                if (sf)
+                    fclose(sf);
+                // the file: a block a scene with its frames, then the table
+                FILE *f = fopen(bench_file(), "r");
+                char line[1200];
+                int blocks = 0, rows = 0, bad_rows = 0, table = 0, in_rows = 0;
+                bool now = false, summary = false, end_ok = false, stopped_scene = false;
+                while (f && fgets(line, sizeof(line), f))
+                {
+                    if (strncmp(line, "== scene ", 9) == 0)
+                    {
+                        blocks++;
+                        stopped_scene |= strstr(line, "(stopped there)") != NULL;
+                        in_rows = 0;
+                    }
+                    now |= strncmp(line, "== now", 6) == 0;
+                    if (strncmp(line, "== summary", 10) == 0)
+                    {
+                        summary = true;
+                        in_rows = 0;
+                    }
+                    if (in_rows == 1 && line[0] != '\n')
+                    {
+                        int commas = 0;
+                        for (char *c = line; *c; c++)
+                            commas += *c == ',';
+                        rows++;
+                        bad_rows += commas != 18;
+                    }
+                    else if (in_rows == 2 && line[0] >= '1' && line[0] <= '9')
+                        table++;
+                    if (strncmp(line, "frame,time,", 11) == 0 && blocks)
+                        in_rows = 1;
+                    if (strncmp(line, "scene,name,", 11) == 0)
+                        in_rows = 2;
+                    if (line[0] == '\n')
+                        in_rows = 0;
+                    end_ok = strncmp(line, stop ? "stopped by" : "done", stop ? 10 : 4) == 0;
+                }
+                if (f)
+                    fclose(f);
+                printf("%s: %d scenes, %d frames' lines, %d in the table\n", bench_file(), blocks, rows, table);
+                if (!stop)
+                {
+                    check(!bench_on() && !saves_frozen && strcmp(app.toast, txt(S_BENCH_SAVED)) == 0 && frames < 12000,
+                          "it goes through by itself, then says it's saved");
+                    check(now && summary && end_ok && blocks == bench_scenes() && scenes_seen == bench_scenes()
+                          && table == blocks && rows > 50 * blocks && bad_rows == 0,
+                          "the file: what's going on, each scene with its frames, the table at the end");
+                    check(loud == 0, "the music muted all along");
+                }
+                else
+                {
+                    check(!bench_on() && !saves_frozen && strcmp(app.toast, txt(S_BENCH_STOPPED)) == 0
+                          && scenes_seen == 6, "a key stops it, at once");
+                    check(now && summary && end_ok && blocks == 6 && stopped_scene && table == 6 && bad_rows == 0,
+                          "the file: the scenes so far (the last one stopped there), the table");
+                }
+                check(restored && written == 0 && n0 > 0 && n1 == n0 && memcmp(saved0, saved1, n0) == 0,
+                      "nothing saved meanwhile; the settings, the queue, the song, the screens as they were");
+                check(pos1 + 100 >= pos0 && pos1 < pos0 + 1000, "the song where it was (as it opens there)");
+                free(q0);
+                tick(0);
+                run(10);
+                check(app.player_mode == pm0 && app.overlay == OV_NONE, "the key that stopped it does nothing else");
+            }
         }
         press(KEY_SELECT);
         run(SLIDE_TICKS + 4);

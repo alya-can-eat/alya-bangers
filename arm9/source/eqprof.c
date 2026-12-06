@@ -78,6 +78,8 @@ void eqp_load(void)
 
 bool eqp_save(void)
 {
+    if (saves_frozen)
+        return false;
     char tmp[256];
     new_path(tmp, sizeof(tmp));
     make_dirs_for(file_path);
@@ -114,6 +116,8 @@ const EqProfile *eqp_get(int i)
 
 int eqp_add(const char *name, const int8_t gain[EQ_BANDS])
 {
+    if (saves_frozen)
+        return -1;
     if (n_profs >= EQP_MAX)
         return -1;
     EqProfile *p = &profs[n_profs];
@@ -126,12 +130,16 @@ int eqp_add(const char *name, const int8_t gain[EQ_BANDS])
 
 void eqp_set_gain(int i, const int8_t gain[EQ_BANDS])
 {
+    if (saves_frozen)
+        return;
     if (i >= 0 && i < n_profs)
         memcpy(profs[i].gain, gain, EQ_BANDS);
 }
 
 void eqp_remove(int i)
 {
+    if (saves_frozen)
+        return;
     if (i < 0 || i >= n_profs)
         return;
     memmove(&profs[i], &profs[i + 1], (n_profs - i - 1) * sizeof(EqProfile));
@@ -140,6 +148,8 @@ void eqp_remove(int i)
 
 void eqp_move(int from, int to)
 {
+    if (saves_frozen)
+        return;
     if (from < 0 || from >= n_profs || to < 0 || to >= n_profs || from == to)
         return;
     EqProfile p = profs[from];

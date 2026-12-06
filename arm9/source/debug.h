@@ -42,6 +42,14 @@ int debug_save_step(uint32_t until);
 bool debug_saving(void);
 // Where the files go (the tests: elsewhere).
 void debug_set_dir(const char *dir);
+const char *debug_dir(void);
+// For the benchmark (bench.c): what the app is doing (the debug data's
+// "now"), into buf; a frame's line (k: its number, still in perf_log); what
+// the lines' columns mean (with the header line).
+int debug_now_text(char *buf, int cap, const int moving[2], const int own[2]);
+int debug_frame_line(char *out, uint32_t k);
+const char *debug_frames_legend(void);
+#define DEBUG_LINE_MAX 320      // the longest a frame's line can be
 // The title's note after saving ("saved", "not saved") until perf.vblanks_total is this.
 void debug_note(const char *note, uint32_t until);
 

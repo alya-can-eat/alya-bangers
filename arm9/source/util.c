@@ -205,6 +205,8 @@ uint32_t crc32(const void *data, size_t len)
     return c ^ 0xFFFFFFFFu;
 }
 
+bool saves_frozen;
+
 void make_dirs_for(const char *file_path)
 {
     char dir[256];

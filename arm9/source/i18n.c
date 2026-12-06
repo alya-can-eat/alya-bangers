@@ -238,6 +238,9 @@ static const char *const en[S_COUNT] = {
     [S_DEBUG_HINT] = "Hold SELECT: debug screen",
     [S_DEBUG_SAVED] = "Debug data saved",
     [S_DEBUG_NOT_SAVED] = "Debug data not saved",
+    [S_BENCH_SOON] = "Benchmark: 2 min, hands off",
+    [S_BENCH_SAVED] = "Benchmark saved",
+    [S_BENCH_STOPPED] = "Benchmark stopped",
     [S_LAUNCHER_NDS] = ".nds file",
 };
 
@@ -468,6 +471,9 @@ static const char *const de[S_COUNT] = {
     [S_DEBUG_HINT] = "SELECT halten: Debug-Ansicht",
     [S_DEBUG_SAVED] = "Debug-Daten gespeichert",
     [S_DEBUG_NOT_SAVED] = "Nicht gespeichert",
+    [S_BENCH_SOON] = "Benchmark: 2 Min., Finger weg",
+    [S_BENCH_SAVED] = "Benchmark gespeichert",
+    [S_BENCH_STOPPED] = "Benchmark abgebrochen",
     [S_LAUNCHER_NDS] = ".nds-Datei",
 };
 
@@ -699,6 +705,9 @@ static const char *const fr[S_COUNT] = {
     [S_DEBUG_HINT] = "Maintenir SELECT : débogage",
     [S_DEBUG_SAVED] = "Débogage enregistré",
     [S_DEBUG_NOT_SAVED] = "Débogage non enregistré",
+    [S_BENCH_SOON] = "Benchmark : 2 min, sans toucher",
+    [S_BENCH_SAVED] = "Benchmark enregistré",
+    [S_BENCH_STOPPED] = "Benchmark interrompu",
     [S_LAUNCHER_NDS] = "Fichier .nds",
 };
 
@@ -934,6 +943,9 @@ static const char *const gsw[S_COUNT] = {
     [S_DEBUG_HINT] = "SELECT hebbe: Debug-Aasicht",
     [S_DEBUG_SAVED] = "Debug-Date gspeicheret",
     [S_DEBUG_NOT_SAVED] = "Ned gspeicheret",
+    [S_BENCH_SOON] = "Benchmark: 2 Min., Finger weg",
+    [S_BENCH_SAVED] = "Benchmark gspeicheret",
+    [S_BENCH_STOPPED] = "Benchmark abbroche",
     [S_LAUNCHER_NDS] = ".nds-Datei",
 };
 

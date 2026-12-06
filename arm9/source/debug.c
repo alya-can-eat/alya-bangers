@@ -576,7 +576,7 @@ static char *put_events(char *o, uint8_t e)
 
 // The longest a frame's line can be: 7 times "42949672.95", 3 times 10
 // digits, the view's words, the letters and commas.
-#define SV_LINE 320
+#define SV_LINE DEBUG_LINE_MAX
 
 // One frame's line; its length.
 static int frame_line(char *out, uint32_t k, const PerfLog *l)
@@ -651,14 +651,20 @@ bool debug_saving(void)
     return sv.text != NULL;
 }
 
+// Text put together: into the save's buffer, or another (debug_now_text).
+static struct {
+    char *buf;
+    int len, cap;
+} ob;
+
 static void out(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    int k = vsnprintf(sv.text + sv.len, (size_t)(SV_SIZE - sv.len), fmt, ap);
+    int k = vsnprintf(ob.buf + ob.len, (size_t)(ob.cap - ob.len), fmt, ap);
     va_end(ap);
     if (k > 0)
-        sv.len = sv.len + k < SV_SIZE ? sv.len + k : SV_SIZE - 1;
+        ob.len = ob.len + k < ob.cap ? ob.len + k : ob.cap - 1;
 }
 
 // A slow card operation, if the frame has the time for one (or it has waited long enough).
@@ -733,36 +739,21 @@ int debug_save_step(uint32_t until)
     return ok ? 0 : -1;
 }
 
-bool debug_save_start(char *name, int size, const int moving[2], const int own[2])
-{
-    if (sv.text != NULL)
-        return false;
-    time_t now = time(NULL);
-    struct tm *tm = localtime(&now);
-    snprintf(name, (size_t)size, "%04d-%02d-%02d_%02d-%02d-%02d.txt", tm->tm_year + 1900, tm->tm_mon + 1,
-        tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec);
-    uint32_t n0 = perf_logged < PERF_LOG ? perf_logged : PERF_LOG;
-    PerfLog *log = malloc(n0 ? n0 * sizeof(PerfLog) : 1);
-    char *text = malloc(SV_SIZE);
-    if (log == NULL || text == NULL)
-    {
-        free(log);
-        free(text);
-        return false;
-    }
-    // the file is opened later, in a frame with the time (debug_save_step)
-    sv = (typeof(sv)){ .fd = -1, .log = log, .n = n0, .first = perf_logged - n0, .text = text,
-                       .write_ticks = PERF_HZ / 1000 * 8 };
-    snprintf(sv.path, sizeof(sv.path), "%s/%s", save_dir, name);
-    uint32_t up = (uint32_t)((uint64_t)perf.vblanks_total * 10000 / 598261);
-    uint32_t n = n0;
-    out("alya-bangers %s debug data (built %s %s)\n", APP_VERSION, __DATE__, __TIME__);
-    out("saved %04d-%02d-%02d %02d:%02d:%02d, running %lu:%02lu:%02lu, %lu frames so far (the last %lu below)\n",
-        tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec,
-        (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60),
-        (unsigned long)perf_logged, (unsigned long)n);
+// The lines of a frame (debug_frame_line), what they mean.
+static const char frames_legend[] =
+    "# time: seconds running at its end; vbl: vblanks since the one before (2 and more: missed)\n"
+    "# sd..rest: its parts in ms (copy: to the screens, at its start), all: their sum\n"
+    "# top, bottom: - not drawn, pN in N parts, W whole (a: asked for, n: animating, t: every 10 s, d: the debug screen)\n"
+    "# copied: pixels copied to the screens; ring: blocks of music ready (-1 not playing)\n"
+    "# sd_kib: read from the card; eq: samples equalized; keys: A B X Y L R s(elect) S(tart) ^ v < > T(ouch) h(inge)\n"
+    "# events: S another song, O a song opened, K a block read, W saved, P a play counted, M a list's rows moved,\n"
+    "#   H the hardware slides something on the bottom screen\n"
+    "frame,time,vbl,sd,eq,top,bottom,copy,rest,all,top,bottom,copied,ring,sd_kib,eq,keys,events,shown\n";
 
-    // what the app is doing
+// What the app is doing: the song, the queue, the settings, the library, the
+// memory, the card, the battery (n: frames logged, for what's shown).
+static void now_section(uint32_t n, const int moving[2], const int own[2])
+{
     char words[160];
     *put_view(words, n ? perf_log[(perf_logged - 1) % PERF_LOG].view : 0) = 0;
     out("\n== now\n");
@@ -801,7 +792,38 @@ bool debug_save_start(char *name, int size, const int moving[2], const int own[2
     out("card: %s\n", io_dldi_data ? io_dldi_data->friendlyName : "?");
 #endif
     out("power: battery %d%s\n", app.batt_level & 15, app.batt_level & 0x80 ? " charging" : "");
+}
 
+bool debug_save_start(char *name, int size, const int moving[2], const int own[2])
+{
+    if (sv.text != NULL)
+        return false;
+    time_t now = time(NULL);
+    struct tm *tm = localtime(&now);
+    snprintf(name, (size_t)size, "%04d-%02d-%02d_%02d-%02d-%02d.txt", tm->tm_year + 1900, tm->tm_mon + 1,
+        tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec);
+    uint32_t n0 = perf_logged < PERF_LOG ? perf_logged : PERF_LOG;
+    PerfLog *log = malloc(n0 ? n0 * sizeof(PerfLog) : 1);
+    char *text = malloc(SV_SIZE);
+    if (log == NULL || text == NULL)
+    {
+        free(log);
+        free(text);
+        return false;
+    }
+    // the file is opened later, in a frame with the time (debug_save_step)
+    sv = (typeof(sv)){ .fd = -1, .log = log, .n = n0, .first = perf_logged - n0, .text = text,
+                       .write_ticks = PERF_HZ / 1000 * 8 };
+    snprintf(sv.path, sizeof(sv.path), "%s/%s", save_dir, name);
+    uint32_t up = (uint32_t)((uint64_t)perf.vblanks_total * 10000 / 598261);
+    uint32_t n = n0;
+    ob = (typeof(ob)){ sv.text, 0, SV_SIZE };
+    out("alya-bangers %s debug data (built %s %s)\n", APP_VERSION, __DATE__, __TIME__);
+    out("saved %04d-%02d-%02d %02d:%02d:%02d, running %lu:%02lu:%02lu, %lu frames so far (the last %lu below)\n",
+        tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec,
+        (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60),
+        (unsigned long)perf_logged, (unsigned long)n);
+    now_section(n, moving, own);
     // the last whole second and since the start, as the debug screen has them
     uint32_t frames = perf.frames ? perf.frames : 1;
     uint32_t cpu = perf.vblanks ? (uint32_t)((uint64_t)perf.work * 100 / ((uint64_t)perf.vblanks * PERF_VBLANK)) : 0;
@@ -828,15 +850,32 @@ bool debug_save_start(char *name, int size, const int moving[2], const int own[2
 
     // frame by frame
     out("\n== the frames, oldest first\n");
-    out("# time: seconds running at its end; vbl: vblanks since the one before (2 and more: missed)\n"
-        "# sd..rest: its parts in ms (copy: to the screens, at its start), all: their sum\n"
-        "# top, bottom: - not drawn, pN in N parts, W whole (a: asked for, n: animating, t: every 10 s, d: the debug screen)\n"
-        "# copied: pixels copied to the screens; ring: blocks of music ready (-1 not playing)\n"
-        "# sd_kib: read from the card; eq: samples equalized; keys: A B X Y L R s(elect) S(tart) ^ v < > T(ouch) h(inge)\n"
-        "# events: S another song, O a song opened, K a block read, W saved, P a play counted, M a list's rows moved,\n"
-        "#   H the hardware slides something on the bottom screen\n");
-    out("frame,time,vbl,sd,eq,top,bottom,copy,rest,all,top,bottom,copied,ring,sd_kib,eq,keys,events,shown\n");
+    out("%s", frames_legend);
+    sv.len = ob.len;
     for (uint32_t i = 0; i < n0; i++)
         log[i] = perf_log[(perf_logged - n0 + i) % PERF_LOG];
     return true;
+}
+
+int debug_now_text(char *buf, int cap, const int moving[2], const int own[2])
+{
+    ob = (typeof(ob)){ buf, 0, cap };
+    uint32_t n = perf_logged < PERF_LOG ? perf_logged : PERF_LOG;
+    now_section(n, moving, own);
+    return ob.len;
+}
+
+int debug_frame_line(char *out, uint32_t k)
+{
+    return frame_line(out, k, &perf_log[k % PERF_LOG]);
+}
+
+const char *debug_frames_legend(void)
+{
+    return frames_legend;
+}
+
+const char *debug_dir(void)
+{
+    return save_dir;
 }

@@ -37,4 +37,10 @@ uint32_t crc32(const void *data, size_t len);
 // Make the folders on the way to a file (errors just mean they exist).
 void make_dirs_for(const char *file_path);
 
+// While true (the benchmark, bench.h), what the app keeps on the card stays
+// as it is: the state, the play counts and ratings, the equalizer's profiles,
+// the playlists, paths.txt are neither changed nor written (saving them
+// does nothing and says it failed).
+extern bool saves_frozen;
+
 #endif
