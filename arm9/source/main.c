@@ -4956,6 +4956,8 @@ static void app_tick_all(void)
     }
 
     arm_next();
+    // the equalizer changed in its menu (or the high cut and dither): heard soon
+    player_eq_quick(app.overlay == OV_EQ || (app.overlay == OV_SETTINGS && app.set_page == PAGE_SOUND));
     // before drawing only what's needed (the lid closed: nothing is drawn)
     player_service_until(lid_closed ? frame_deadline : perf_ticks());
     if (player_next_due())

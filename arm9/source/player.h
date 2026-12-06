@@ -61,6 +61,9 @@ void player_service(void);
 // The same, but reading ahead and equalizing beyond what's needed only while
 // time is left before `deadline` (perf_ticks()): what a frame has to spare.
 void player_service_until(uint32_t deadline);
+// The equalizer's menu open: it goes ahead only half a second, so a change
+// is heard that soon (otherwise as far as the music is read, about a second).
+void player_eq_quick(bool on);
 // Tests: at most n optional loading steps per call of player_service_until (0: as time allows).
 void player_limit_steps(int n);
 // Tests: a start's work each frame, in ticks, and no more (0: as in the app).

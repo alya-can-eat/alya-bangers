@@ -15,9 +15,12 @@
 // blocks and the start of the next. When playback has reached it, the caller
 // takes it over (player_next_due, player_take_next).
 //
-// The equalizer runs over the samples in the ring, in place, at most
-// EQ_LEAD blocks ahead of the one playing: reading stays up to 8 blocks
-// ahead, but a change of the equalizer is heard within half a second.
+// The equalizer runs over the samples in the ring, in place, over all that's
+// read ahead in the frames' spare time (7 blocks): then a slide or a song
+// change, which take the frames' time, needs none of it for a while. Its
+// share every frame, whatever the time, only once fewer than EQ_OWED_BELOW
+// blocks are done ahead. While its menu is open (player_eq_quick) it stays
+// EQ_LEAD_QUICK blocks ahead: a change is heard within half a second.
 //
 // Pause fades out (the ARM7 turns the volume down) and tells us the exact
 // sample it stopped at. Resume starts the hardware at that block's start, with
@@ -47,9 +50,11 @@
 #define BLOCK_FRAMES    4096
 #define BLOCK_BYTES     (BLOCK_FRAMES * 2)      // per channel
 #define RING_BYTES      (RING_BLOCKS * BLOCK_BYTES)
-#define EQ_LEAD         4                       // blocks equalized ahead of the one playing
+#define EQ_LEAD         (RING_BLOCKS - 1)       // blocks equalized ahead of the one playing
+#define EQ_LEAD_QUICK   4                       // the same, its menu open (player_eq_quick)
 #define EQ_URGENT       2                       // fewer ready: all that's missing at once
-#define EQ_PER_VBLANK   640                     // otherwise at least this many frames per vblank (playback: 548)
+#define EQ_OWED_BELOW   3                       // fewer: its share every frame, whatever the time
+#define EQ_PER_VBLANK   640                     // that share: this many frames per vblank (playback: 548)
 #define READ_NEEDED     4                       // fewer blocks ready (half a second): read now, whatever the time
 #define READ_STEP       4096                    // bytes read in one step (about 2 ms on a DSpico)
 #define FADE_FRAMES     480                     // pause and resume: 15 ms
@@ -133,6 +138,7 @@ static EqState eq_st;
 static uint32_t eq_blk, eq_off;     // the next frame to equalize: block since start, frame in it
 static bool eq_was_on;
 static uint32_t eq_credit;          // frames the equalizer may do now (EQ_PER_VBLANK a vblank)
+static uint32_t eq_lead = EQ_LEAD;  // blocks it goes ahead (player_eq_quick)
 static uint32_t eq_cost = 200;      // ticks per frame, measured (2 channels: about 6 µs)
 static bool limited;                // player_service_until: optional work only before the deadline
 static uint32_t deadline;
@@ -456,9 +462,10 @@ static void eq_ahead(void)
         eq_off = 0;
         eq_was_on = true;
     }
-    // At least a little every frame (a whole block at once, 25 ms, would make
-    // the frame late), more in the time a frame has left.
-    uint32_t target = p + 1 + EQ_LEAD < loaded ? p + 1 + EQ_LEAD : loaded;
+    // In the time a frame has left; fewer than EQ_OWED_BELOW blocks ahead, at
+    // least a little every frame (a whole block at once, 25 ms, would make the
+    // frame late).
+    uint32_t target = p + 1 + eq_lead < loaded ? p + 1 + eq_lead : loaded;
     while (eq_blk < target)
     {
         int n = BLOCK_FRAMES - eq_off;
@@ -467,7 +474,8 @@ static void eq_ahead(void)
         {
             int32_t left = time_left();
             int fit = left == INT32_MAX ? n : (left > 0 ? (int)(left / (int32_t)eq_cost) : 0);
-            int may = fit > (int)eq_credit ? fit : (int)eq_credit;
+            bool owed = eq_blk < p + 1 + EQ_OWED_BELOW;
+            int may = owed && (int)eq_credit > fit ? (int)eq_credit : fit;
             if (may < 64)
                 break;
             if (n > may)
@@ -778,10 +786,15 @@ static int32_t eq_owed(void)
 {
     if (!eq_active() || !eq_was_on)
         return 0;
-    uint32_t target = played + 1 + EQ_LEAD < loaded ? played + 1 + EQ_LEAD : loaded;
+    uint32_t target = played + 1 + EQ_OWED_BELOW < loaded ? played + 1 + EQ_OWED_BELOW : loaded;
     uint32_t left = eq_blk < target ? (target - eq_blk) * BLOCK_FRAMES - eq_off : 0;
     uint32_t n = eq_credit < left ? eq_credit : left;
     return (int32_t)(n * eq_cost);
+}
+
+void player_eq_quick(bool on)
+{
+    eq_lead = on ? EQ_LEAD_QUICK : EQ_LEAD;
 }
 
 void player_limit_steps(int n)

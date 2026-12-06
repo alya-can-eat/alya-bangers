@@ -158,11 +158,13 @@ static void test_straight(const char *path, const Song *s)
 }
 
 // With the equalizer on, what's heard is the song run through it in one
-// go; switched off, the plain song is back within the equalizer's lead.
-// tight: frames never have time to spare (the app's player_service_until):
-// only what's needed is read, the equalizer does its minimum, all the same.
-static void test_eq(const char *path, const Song *s, bool tight)
+// go; switched off, the plain song is back within the equalizer's lead (7
+// blocks; 4 with its menu open: quick). tight: frames never have time to
+// spare (the app's player_service_until): only what's needed is read, the
+// equalizer does its minimum, all the same.
+static void test_eq(const char *path, const Song *s, bool tight, bool quick)
 {
+    player_eq_quick(quick);
     char err[64];
     size_t n = (size_t)s->h.block_count * BF;
     int16_t *l = malloc(n * 2), *r = malloc(n * 2);
@@ -217,14 +219,17 @@ static void test_eq(const char *path, const Song *s, bool tight)
                 off_at = (int)b;
             }
         }
-        else if ((int)b > off_at + 1 + 4)
+        else if ((int)b > off_at + 1 + (quick ? 4 : 7))
             CHECK(plain, "block %lu: plain again after switching it off", (unsigned long)b);
+        else if (!quick && !tight && (int)b == off_at + 1 + 6)
+            CHECK(eq_ok, "with time to spare, equalized 7 blocks ahead (block %lu still as it was)", (unsigned long)b);
     }
     CHECK(off_at >= 0 || s->h.block_count <= 10, "the equalizer was switched off during the song");
     CHECK(player_underruns() == 0, "%lu dropouts with the equalizer", (unsigned long)player_underruns());
     player_stop();
     const int8_t flat[EQ_BANDS] = { 0, 0, 0 };
     eq_set(flat);
+    player_eq_quick(false);
     free(l);
     free(r);
 }
@@ -611,8 +616,9 @@ int main(int argc, char **argv)
         {
             steps_mode = m;             // whole blocks, then in steps
             test_straight(argv[i], &s);
-            test_eq(argv[i], &s, false);
-            test_eq(argv[i], &s, true);
+            test_eq(argv[i], &s, false, false);
+            test_eq(argv[i], &s, true, false);
+            test_eq(argv[i], &s, false, true);
             test_pause_seek(argv[i], &s);
         }
         test_start(argv[i], &s);
