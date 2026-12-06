@@ -1071,6 +1071,39 @@ int main(int argc, char **argv)
             uint32_t t = 0;
             play_tracks(&t, 1, 0, false, SA_NONE);
         }
+        if (!getenv("BENCH_ONLY"))
+        {
+            // (the search over the names folded once finds what the long way finds, here too)
+            static const char *qs[] = { "a", "e", "o", "n", "lo", "love", "ni", "gh", "st", "vol", "1", "night r",
+                                        "夜", "あ", "らび", "ka", "pop", "the" };
+            static const int ims[] = { IM_ABC, IM_KANA, IM_PINYIN };
+            int cap = item_cap, same = 0, total = 0;
+            Item *i2 = malloc(cap * sizeof(Item));
+            SearchMark *m2 = malloc(cap * sizeof(SearchMark));
+            for (unsigned k = 0; k < sizeof(qs) / sizeof(qs[0]); k++)
+                for (int im = 0; im < 3; im++)
+                {
+                    int a1 = search_run(qs[k], ims[im], &app.sf, app.items, app.marks, cap);
+                    search_long_way(true);
+                    int a2 = search_run(qs[k], ims[im], &app.sf, i2, m2, cap);
+                    search_long_way(false);
+                    bool ok = a1 == a2;
+                    for (int r = 0; ok && r < a1; r++)
+                        ok = app.items[r].kind == i2[r].kind && app.items[r].id == i2[r].id
+                             && app.marks[r].start == m2[r].start && app.marks[r].len == m2[r].len
+                             && app.marks[r].via == m2[r].via && app.marks[r].count == m2[r].count;
+                    if (!ok)
+                        printf("  search \"%s\" (im %d): %d rows, the long way %d\n", qs[k], ims[im], a1, a2);
+                    same += ok;
+                    total++;
+                }
+            printf("search: %d of %d searches the same as the long way\n", same, total);
+            free(i2);
+            free(m2);
+            app.n_items = 0;
+            show_tab(TAB_ARTIST);
+            run(30);
+        }
         char dir[600];
         snprintf(dir, sizeof(dir), "%s/debug", out_dir);
         debug_set_dir(dir);
@@ -3021,6 +3054,41 @@ int main(int argc, char **argv)
         check(n >= 2 && it[1].kind == ITEM_ARTIST && mk[1].len == 12, "\"luoxinghan\" too, spaces don't matter");
         n = search_run("ви", IM_CYR, &f, it, mk, item_cap);
         check(n == 3 && mk[0].count == 2, "\"ви\" finds Винил and Витор");
+        {
+            // the names folded once (the index) find just what folding them
+            // at each search found: the same rows, the same marks
+            static const struct { const char *q; int im; } qs[] = {
+                { "a", IM_ABC }, { "e", IM_ABC }, { "go", IM_ABC }, { "GOLMO", IM_ABC }, { "or", IM_ABC },
+                { "golden h", IM_ABC }, { "feat", IM_ABC }, { "らび", IM_KANA }, { "おわり", IM_KANA },
+                { "ラ", IM_KANA }, { "luo", IM_PINYIN }, { "luoxinghan", IM_PINYIN }, { "xing", IM_PINYIN },
+                { "ви", IM_CYR }, { "ива", IM_CYR }, { "1", IM_ABC }, { "vocal", IM_ABC }, { "rock", IM_ABC },
+                { "またね", IM_KANA }, { "zz", IM_ABC }, { "gö", IM_ABC },
+            };
+            static Item it2[4096];
+            static SearchMark mk2[4096];
+            int cap = item_cap < 4096 ? item_cap : 4096, same = 0, total = 0;
+            bool built = search_index_done();
+            for (unsigned k = 0; k < sizeof(qs) / sizeof(qs[0]); k++)
+                for (int in = IN_ALL; in < IN_COUNT; in++)
+                {
+                    SearchFilter g = f;
+                    g.in = (uint8_t)in;
+                    search_long_way(false);
+                    int a1 = search_run(qs[k].q, qs[k].im, &g, it, mk, cap);
+                    search_long_way(true);
+                    int a2 = search_run(qs[k].q, qs[k].im, &g, it2, mk2, cap);
+                    search_long_way(false);
+                    bool ok = a1 == a2;
+                    for (int r = 0; ok && r < a1; r++)
+                        ok = it[r].kind == it2[r].kind && it[r].id == it2[r].id && mk[r].start == mk2[r].start
+                             && mk[r].len == mk2[r].len && mk[r].via == mk2[r].via && mk[r].count == mk2[r].count;
+                    if (!ok)
+                        printf("  \"%s\" in %d: %d rows with the index, %d without\n", qs[k].q, in, a1, a2);
+                    same += ok;
+                    total++;
+                }
+            check(built && same == total, "the names folded once find what folding them each time found");
+        }
         n = search_run("kiva", IM_ABC, &f, it, mk, item_cap);
         char first[256];
         ui_item_label(&it[1], first, sizeof(first));

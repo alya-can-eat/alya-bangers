@@ -5481,6 +5481,9 @@ static void app_tick_all(void)
     }
     player_service_until(frame_deadline);   // what's left of the frame: reading ahead, the equalizer
     debug_save_tick();                      // and then of that, saving the debug data
+    // and of that: the library's names folded for the search, a few at a time
+    while ((int32_t)(frame_deadline - perf_ticks()) > (int32_t)(PERF_HZ / 500) && search_index_step(8))
+        ;
 }
 
 #ifndef DSPLAYER_NO_MAIN

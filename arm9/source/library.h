@@ -120,6 +120,8 @@ enum { SORT_NAME_UP, SORT_NAME_DOWN, SORT_THIRD, SORT_FOURTH };
 int lib_list_artists(Item *out, int sort);
 int lib_list_albums(Item *out, int group, int sort);
 int lib_list_tracks(Item *out, int group, uint32_t album, int sort, bool in_album);
+// All songs by title, then path (made once for the library; NULL: no memory).
+const uint32_t *lib_title_order(void);
 // Folder contents: dir is relative to the music root ("" = the root).
 int lib_list_folder(Item *out, const char *dir, int sort);
 // Name of a folder item inside dir, copied into buf.

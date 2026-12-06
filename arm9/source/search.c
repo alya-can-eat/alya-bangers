@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Search: see search.h. Every keystroke searches the whole library again:
-// with a few thousand names that's a few ms on the DS, and it keeps the
-// code simple (no stale results when a letter is deleted).
+// Search: see search.h. Every keystroke searches the whole library again
+// (no stale results when a letter is deleted), over the library's names
+// folded once (the index below): folding each name for each key took 140
+// to 180 ms on the DS with a library of a thousand and a half songs.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,13 +123,23 @@ static void fold_str(const char *s, bool drop_spaces, Folded *f)
 typedef struct {
     Folded f;
     bool acc[FMAX];             // typed with its accent: must be exactly this letter
+    bool any_acc;
+    uint32_t mask;              // its letters (LETTER_BIT): a name without one of them can't match
 } Query;
+
+#define LETTER_BIT(b) (1u << ((b) & 31))
 
 static void query_make(const char *s, bool drop_spaces, Query *q)
 {
     fold_str(s, drop_spaces, &q->f);
+    q->any_acc = false;
+    q->mask = 0;
     for (int i = 0; i < q->f.n; i++)
+    {
         q->acc[i] = q->f.e[i] != q->f.b[i];
+        q->any_acc |= q->acc[i];
+        q->mask |= LETTER_BIT(q->f.b[i]);
+    }
 }
 
 // Where q is in h (its first letter), the best place: the start, then a
@@ -176,9 +187,210 @@ typedef struct {
 
 static Searcher sr;
 
+// ------------------------------------------------------------ the index
+
+// Every value of the library (names, titles, tags) and its kana and pinyin
+// readings, folded once: their base letters, where words start, and which
+// character each letter came from (for the marks). Made a few values at a
+// time in the frames' spare time (search_index_step), the rest at the first
+// search if it isn't done by then. A query typed with an accent goes the
+// long way (the exact letters aren't kept).
+enum { IX_NAME, IX_KANA, IX_PINYIN, IX_KINDS };
+#define IX_NONE 0xFFFFFFFFu
+static struct {
+    uint32_t fp, n_values, done;    // the library it's for, its values, how many folded
+    bool on;                        // started (and nothing failed)
+    uint32_t *off[IX_KINDS];        // per value: its first letter (IX_NONE: none)
+    uint8_t *len[IX_KINDS];
+    uint32_t *mask[IX_KINDS];       // which letters it has (LETTER_BIT)
+    uint16_t *b;                    // the letters, all one after the other
+    uint8_t *src, *word;
+    uint32_t used, cap;
+} ix;
+
+static void ix_free(void)
+{
+    for (int k = 0; k < IX_KINDS; k++)
+    {
+        free(ix.off[k]);
+        free(ix.len[k]);
+        free(ix.mask[k]);
+    }
+    free(ix.b);
+    free(ix.src);
+    free(ix.word);
+    memset(&ix, 0, sizeof(ix));
+}
+
+static bool ix_start(void)
+{
+    ix_free();
+    ix.n_values = lib_value_count();
+    ix.fp = lib_fingerprint();
+    for (int k = 0; k < IX_KINDS; k++)
+    {
+        ix.off[k] = malloc((ix.n_values + 1) * sizeof(uint32_t));
+        ix.len[k] = malloc(ix.n_values + 1);
+        ix.mask[k] = malloc((ix.n_values + 1) * sizeof(uint32_t));
+        if (!ix.off[k] || !ix.len[k] || !ix.mask[k])
+        {
+            ix_free();
+            return false;
+        }
+    }
+    ix.on = true;
+    return true;
+}
+
+// The value's string folded, kept as kind k.
+static bool ix_put(uint32_t v, int k, const char *s, bool drop_spaces)
+{
+    ix.off[k][v] = IX_NONE;
+    ix.len[k][v] = 0;
+    ix.mask[k][v] = 0;
+    if (s == NULL)
+        return true;
+    fold_str(s, drop_spaces, &hay);
+    if (ix.used + (uint32_t)hay.n > ix.cap)
+    {
+        uint32_t cap = ix.cap ? ix.cap * 2 : 16384;
+        while (cap < ix.used + (uint32_t)hay.n)
+            cap *= 2;
+        uint16_t *b = realloc(ix.b, cap * sizeof(uint16_t));
+        if (b)
+            ix.b = b;
+        uint8_t *src = b ? realloc(ix.src, cap) : NULL;
+        if (src)
+            ix.src = src;
+        uint8_t *word = src ? realloc(ix.word, cap) : NULL;
+        if (!word)
+            return false;
+        ix.word = word;
+        ix.cap = cap;
+    }
+    ix.off[k][v] = ix.used;
+    ix.len[k][v] = (uint8_t)hay.n;
+    memcpy(ix.b + ix.used, hay.b, hay.n * sizeof(uint16_t));
+    memcpy(ix.src + ix.used, hay.src, hay.n);
+    uint32_t mask = 0;
+    for (int i = 0; i < hay.n; i++)
+    {
+        ix.word[ix.used + i] = hay.word[i];
+        mask |= LETTER_BIT(hay.b[i]);
+    }
+    ix.mask[k][v] = mask;
+    ix.used += hay.n;
+    return true;
+}
+
+static bool ix_failed;          // no memory for it (for this library): the long way
+static uint32_t ix_failed_fp;
+
+bool search_index_step(int n)
+{
+    if (!lib_loaded())
+        return false;
+    uint32_t fp = lib_fingerprint();
+    if (ix_failed && ix_failed_fp == fp)
+        return false;
+    if ((!ix.on || ix.fp != fp || ix.n_values != lib_value_count()) && !ix_start())
+    {
+        ix_failed = true;
+        ix_failed_fp = fp;
+        return false;
+    }
+    for (; n > 0 && ix.done < ix.n_values; n--)
+    {
+        uint32_t v = ix.done;
+        const char *kana = NULL, *pinyin = NULL;
+        lib_reading(v, &kana, &pinyin);
+        if (!ix_put(v, IX_NAME, lib_value(v), false) || !ix_put(v, IX_KANA, kana, false)
+            || !ix_put(v, IX_PINYIN, pinyin, true))
+        {
+            ix_free();
+            ix_failed = true;
+            ix_failed_fp = fp;
+            return false;
+        }
+        ix.done++;
+        if (ix.done == ix.n_values && ix.used && ix.used < ix.cap)
+        {
+            // done: no more room than it needs (realloc only gives back)
+            uint16_t *b = realloc(ix.b, ix.used * sizeof(uint16_t));
+            uint8_t *src = realloc(ix.src, ix.used), *word = realloc(ix.word, ix.used);
+            ix.b = b ? b : ix.b;
+            ix.src = src ? src : ix.src;
+            ix.word = word ? word : ix.word;
+            ix.cap = ix.used;
+        }
+    }
+    return ix.done < ix.n_values;
+}
+
+static bool ix_ready(void)
+{
+    while (search_index_step(256))
+        ;
+    return ix.on && ix.done == ix.n_values && ix.fp == lib_fingerprint() && ix.n_values == lib_value_count();
+}
+
+// As match_str, over value v's folded kind k.
+static bool match_ix(uint32_t v, int k, const Query *q, int *rank, SearchMark *m, int via)
+{
+    uint32_t o = ix.off[k][v];
+    int n = ix.len[k][v], qn = q->f.n;
+    if (o == IX_NONE || qn == 0 || qn > n || (q->mask & ~ix.mask[k][v]))
+        return false;
+    const uint16_t *b = ix.b + o, *qb = q->f.b;
+    uint16_t q0 = qb[0];
+    int best = -1, best_rank = 3;
+    for (int i = 0; i + qn <= n && best_rank > 0; i++)
+    {
+        if (b[i] != q0)
+            continue;
+        int j = 1;
+        while (j < qn && b[i + j] == qb[j])
+            j++;
+        if (j < qn)
+            continue;
+        int r = i == 0 ? 0 : (ix.word[o + i] ? 1 : 2);
+        if (r < best_rank)
+        {
+            best = i;
+            best_rank = r;
+        }
+    }
+    if (best < 0)
+        return false;
+    *rank = best_rank;
+    m->start = ix.src[o + best];
+    m->len = (uint8_t)(ix.src[o + best + qn - 1] - ix.src[o + best] + 1);
+    m->via = (uint8_t)via;
+    return true;
+}
+
+static bool use_ix;     // this search: over the index
+static bool long_way;   // (the tests: never, and the hits sorted all at once)
+
+void search_long_way(bool on)
+{
+    long_way = on;
+}
+
+bool search_index_done(void)
+{
+    return ix.on && ix.done == ix.n_values && ix.n_values > 0;
+}
+
 // A name (a value id, or plain text with value = LIB_NONE), and its readings.
 static bool match_value(uint32_t value, const char *text, int *rank, SearchMark *m)
 {
+    m->unused = 0;
+    m->count = 0;
+    if (use_ix && value != LIB_NONE && value < ix.n_values)
+        return match_ix(value, IX_NAME, &sr.name, rank, m, VIA_NAME)
+               || match_ix(value, IX_KANA, &sr.name, rank, m, VIA_KANA)
+               || (sr.use_pinyin && sr.pinyin.f.n && match_ix(value, IX_PINYIN, &sr.pinyin, rank, m, VIA_PINYIN));
     if (match_str(text, &sr.name, false, rank, m, VIA_NAME))
         return true;
     const char *kana, *pinyin;
@@ -506,6 +718,7 @@ static bool song_passes(uint32_t t, const SearchFilter *f)
 // ------------------------------------------------------------ results
 
 typedef struct {
+    uint64_t order;     // the section's place, the rank, the key, in one (hit())
     uint8_t rank;
     uint16_t sec;
     uint32_t key, id;
@@ -520,13 +733,53 @@ static int sec_order(int sec)
     return sec == SEC_SONGS ? 0x7FFF : sec;
 }
 
+static Hit hit(int rank, int sec, uint32_t key, uint32_t id, SearchMark m)
+{
+    uint64_t order = (uint64_t)sec_order(sec) << 40 | (uint64_t)(uint8_t)rank << 32 | key;
+    return (Hit){ order, (uint8_t)rank, (uint16_t)sec, key, id, m };
+}
+
+// By section, then rank, then key, then id (the order in one number: quicker
+// to sort a thousand of them)
 static int cmp_hits(const void *pa, const void *pb)
 {
     const Hit *a = pa, *b = pb;
-    if (a->sec != b->sec) return sec_order(a->sec) < sec_order(b->sec) ? -1 : 1;
-    if (a->rank != b->rank) return a->rank < b->rank ? -1 : 1;
-    if (a->key != b->key) return a->key < b->key ? -1 : 1;
+    if (a->order != b->order) return a->order < b->order ? -1 : 1;
     return a->id < b->id ? -1 : (a->id > b->id);
+}
+
+static int hit_class(int sec)
+{
+    return sec == SEC_ARTISTS ? 0 : sec == SEC_ALBUMS ? 1 : sec >= SEC_TAG ? 2 : 3;
+}
+
+// The hits in order (cmp_hits). They come by section (artists, albums, the
+// tags, songs); the albums by id, their key, and the songs by title, their
+// key (keyed): those only need putting in order of rank, keeping theirs.
+static void sort_hits(Hit *h, int n, bool songs_keyed)
+{
+    Hit *tmp = malloc((n ? n : 1) * sizeof(Hit));
+    for (int i = 0; i < n;)
+    {
+        int c = hit_class(h[i].sec), j = i;
+        while (j < n && hit_class(h[j].sec) == c)
+            j++;
+        if (tmp && (c == 1 || (c == 3 && songs_keyed)))
+        {
+            int count[257] = { 0 };
+            for (int k = i; k < j; k++)
+                count[h[k].rank + 1]++;
+            for (int r = 1; r < 257; r++)
+                count[r] += count[r - 1];
+            for (int k = i; k < j; k++)
+                tmp[count[h[k].rank]++] = h[k];
+            memcpy(h + i, tmp, (size_t)(j - i) * sizeof(Hit));
+        }
+        else
+            qsort(h + i, (size_t)(j - i), sizeof(Hit), cmp_hits);
+        i = j;
+    }
+    free(tmp);
 }
 
 // A song's title, or its file name without the extension (no copy when it has a title).
@@ -589,6 +842,7 @@ int search_run(const char *query, int im, const SearchFilter *f, Item *out, Sear
     query_make(query, false, &sr.name);
     query_make(query, true, &sr.pinyin);
     sr.use_pinyin = im == IM_PINYIN;
+    use_ix = !long_way && !sr.name.any_acc && !sr.pinyin.any_acc && sr.name.f.n > 0 && ix_ready();
     bool songs_only = search_songs_filtered(f);
     if (sr.name.f.n == 0 && !songs_only)
         return 0;
@@ -599,14 +853,18 @@ int search_run(const char *query, int im, const SearchFilter *f, Item *out, Sear
         return 0;
     int nh = 0, rank;
     SearchMark m;
+    const uint32_t *by_title = lib_title_order();   // (the songs come in order)
     if (songs_only)
     {
-        for (uint32_t t = 0; t < lib_track_count() && nh < max_hits; t++)
+        for (uint32_t i = 0; i < lib_track_count() && nh < max_hits; i++)
+        {
+            uint32_t t = by_title ? by_title[i] : i;
             if (song_passes(t, f) && song_matches(t, f->in, &rank, &m))
             {
                 uint32_t key = lib_track(t)->title_sort;
-                hits[nh++] = (Hit){ (uint8_t)rank, SEC_SONGS, key, t, m };
+                hits[nh++] = hit(rank, SEC_SONGS, key, t, m);
             }
+        }
     }
     else
     {
@@ -615,14 +873,14 @@ int search_run(const char *query, int im, const SearchFilter *f, Item *out, Sear
             {
                 uint32_t v = lib_group_name(g);
                 if (v != LIB_NONE && match_value(v, lib_value(v), &rank, &m))
-                    hits[nh++] = (Hit){ (uint8_t)rank, SEC_ARTISTS, v, (uint32_t)g, m };
+                    hits[nh++] = hit(rank, SEC_ARTISTS, v, (uint32_t)g, m);
             }
         if (f->in == IN_ALL || f->in == IN_ALBUMS)
             for (uint32_t a = 0; a < lib_album_count() && nh < max_hits; a++)
             {
                 uint32_t v = lib_album(a)->name;
                 if (match_value(v, lib_value(v), &rank, &m))
-                    hits[nh++] = (Hit){ (uint8_t)rank, SEC_ALBUMS, a, a, m };
+                    hits[nh++] = hit(rank, SEC_ALBUMS, a, a, m);
             }
         if (f->in == IN_ALL)
         {
@@ -633,22 +891,25 @@ int search_run(const char *query, int im, const SearchFilter *f, Item *out, Sear
                 if (match_value(tv->value, lib_value(tv->value), &rank, &m))
                 {
                     m.count = tv->count;
-                    hits[nh++] = (Hit){ (uint8_t)rank, (uint16_t)(SEC_TAG + tv->key), tv->value,
-                                        TAG_ITEM(tv->key, tv->value), m };
+                    hits[nh++] = hit(rank, SEC_TAG + tv->key, tv->value, TAG_ITEM(tv->key, tv->value), m);
                 }
             }
         }
         if (f->in == IN_ALL || f->in == IN_SONGS)
         {
             char title[256];
-            for (uint32_t t = 0; t < lib_track_count() && nh < max_hits; t++)
+            for (uint32_t i = 0; i < lib_track_count() && nh < max_hits; i++)
             {
+                uint32_t t = by_title ? by_title[i] : i;
                 if (match_value(lib_track(t)->title, title_of(t, title, sizeof(title)), &rank, &m))
-                    hits[nh++] = (Hit){ (uint8_t)rank, SEC_SONGS, lib_track(t)->title_sort, t, m };
+                    hits[nh++] = hit(rank, SEC_SONGS, lib_track(t)->title_sort, t, m);
             }
         }
     }
-    qsort(hits, nh, sizeof(Hit), cmp_hits);
+    if (long_way)
+        qsort(hits, nh, sizeof(Hit), cmp_hits);     // (the tests: as before, all at once)
+    else
+        sort_hits(hits, nh, by_title != NULL);
 
     // a header row before each section
     static const uint8_t kinds[3] = { ITEM_ARTIST, ITEM_ALBUM, ITEM_TRACK };

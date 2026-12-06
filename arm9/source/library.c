@@ -570,8 +570,12 @@ static int cmp_u32(uint32_t a, uint32_t b) { return a < b ? -1 : a > b; }
 enum { KEPT_ARTISTS, KEPT_ALBUMS, KEPT_TRACKS, KEPT_N };
 static struct { Item *items; int n, sort; bool ok; } kept[KEPT_N];
 
+static uint32_t *title_order;       // lib_title_order
+
 static void kept_forget(void)
 {
+    free(title_order);
+    title_order = NULL;
     for (int k = 0; k < KEPT_N; k++)
     {
         free(kept[k].items);
@@ -680,6 +684,27 @@ static int cmp_tracks(const void *pa, const void *pb)
     if (c == 0)
         c = cmp_u32(ia, ib);                         // path order
     return sort_mode == SORT_NAME_DOWN ? -c : c;
+}
+
+static int cmp_title_order(const void *pa, const void *pb)
+{
+    uint32_t ia = *(const uint32_t *)pa, ib = *(const uint32_t *)pb;
+    int c = cmp_u32(tracks[ia].title_sort, tracks[ib].title_sort);
+    return c ? c : cmp_u32(ia, ib);
+}
+
+const uint32_t *lib_title_order(void)
+{
+    if (title_order == NULL && n_tracks)
+    {
+        title_order = malloc(n_tracks * sizeof(uint32_t));
+        if (title_order == NULL)
+            return NULL;
+        for (uint32_t i = 0; i < n_tracks; i++)
+            title_order[i] = i;
+        qsort(title_order, n_tracks, sizeof(uint32_t), cmp_title_order);
+    }
+    return title_order;
 }
 
 int lib_list_tracks(Item *out, int group, uint32_t album, int sort, bool in_album)

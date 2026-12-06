@@ -78,6 +78,12 @@ bool search_songs_filtered(const SearchFilter *f);
 // The results for a query as list items: a header row, then its results, per
 // section. marks[i] belongs to out[i]. Nothing typed and no filter: none.
 int search_run(const char *query, int im, const SearchFilter *f, Item *out, SearchMark *marks, int cap);
+// The library's names folded for the search, n at a time (in a frame's
+// spare time): true while there's more (the first search does the rest).
+bool search_index_step(int n);
+// Tests: the names folded at each search, as without the index; is it made.
+void search_long_way(bool on);
+bool search_index_done(void);
 // The query matched the reading of this row's name: the reading, else NULL.
 const char *search_reading(const Item *it, int via);
 
