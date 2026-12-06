@@ -2407,6 +2407,8 @@ static int pride_cached = -1;
 
 static void play_button(int cy)
 {
+    if (B == gfx_canvas(SCREEN_BOTTOM))
+        btn_box[BTN_PPLAY] = (UiRect){ 128 - 25, (int16_t)(cy - 25), 128 + 26, (int16_t)(cy + 26) };   // (the morph: main.c)
     bool pressed = lit(BTN_PPLAY);
     int flag = app.set.pride;
     if (flag != PRIDE_NONE)
@@ -5152,8 +5154,8 @@ static bool draw_bottom(void)
 
     int oy = app_panel_offset();
     // (a lit button: drawn again when it goes out, main.c)
-    bool anim = (app.slide > 0 && app.slide < SLIDE_TICKS && !hw_panel) || (app.pp_t > 0 && app.pp_t < PP_TICKS)
-                || (app.knob_t > 0 && app.knob_t < KNOB_TICKS);
+    // (the play / pause morph, the knob growing: only their places, main.c)
+    bool anim = app.slide > 0 && app.slide < SLIDE_TICKS && !hw_panel;
     if (oy > 0 || hw_panel)
     {
         bool (*panel)(int) = panel_fn(app.ov_vis);

@@ -5809,6 +5809,80 @@ int main(int argc, char **argv)
         }
     }
 
+    {
+        // the seek knob dragged along the bar, and let go: only the bar and
+        // the times drawn again (the knob growing and shrinking too), like
+        // whole; the top screen not at all
+        check(app.player_mode && app.slide == SLIDE_TICKS && player_path() != NULL, "(the player, a song)");
+        // (from its start: the song goes on meanwhile; not over a 10 s redraw)
+        player_seek_ms(0);
+        run(90);
+        while (app.frame % 300 != 4)
+            run(1);
+        int unlike = 0, frames = 0, wb = 0, wt = 0, counted = 0;
+        sim_set_touch(40, 41);
+        for (int i = 0; i < 60 + KNOB_TICKS + 30; i++)
+        {
+            if (i < KNOB_TICKS + 60)
+            {
+                int x = i < KNOB_TICKS ? 40 : 40 + (200 - 40) * (i - KNOB_TICKS) / 60;
+                sim_set_touch(x, 41);
+                tick(KEY_TOUCH);
+            }
+            else
+                tick(0);
+            frames++;
+            const PerfLog *l = &perf_log[(perf_logged - 1) % PERF_LOG];
+            if (l->events & PERF_EV_PLAY)
+                counted = 4;        // (a play counted: its numbers drawn again, whole)
+            else if (counted)
+                counted--;
+            else
+            {
+                wb += l->draw[SCREEN_BOTTOM] == 255;
+                wt += l->draw[SCREEN_TOP] == 255;
+            }
+            if (l->draw[SCREEN_BOTTOM])
+                unlike += !bottom_like_whole_keep();
+        }
+        printf("the knob dragged: bottom drawn whole %d times, top %d times, %d unlike whole, in %d frames\n", wb, wt,
+               unlike, frames);
+        check(wb == 0 && wt == 0 && unlike == 0 && app.knob_t == 0,
+              "the seek knob dragged and let go: only the bar and the times drawn again, like whole");
+    }
+    {
+        // pause and play: once whole, then the button's morph only its place,
+        // in the player and in the list's bar
+        for (int k = 0; k < 4; k++)
+        {
+            if (k == 2)
+            {
+                slide_to(false);
+                run(SLIDE_TICKS + 30);
+            }
+            run(30);
+            uint32_t from = perf_logged;
+            int unlike = 0;
+            if (k < 2)
+                press(KEY_A);
+            else
+                toggle_pause();     // (the list: A is a row)
+            for (int i = 0; i < PP_TICKS + 6; i++)
+            {
+                tick(0);
+                if (perf_log[(perf_logged - 1) % PERF_LOG].draw[SCREEN_BOTTOM])
+                    unlike += !bottom_like_whole_keep();
+            }
+            int wb = bottom_wholes_since(from);
+            printf("%s %s: the bottom drawn whole %d times, %d unlike whole\n", k % 2 ? "play" : "pause",
+                   k < 2 ? "in the player" : "in the list", wb, unlike);
+            check(wb <= 1 && unlike == 0 && app.pp_t == (player_state() == PLAYER_PLAYING ? PP_TICKS : 0),
+                  "pause / play: the button's morph drawn only where it is, like whole");
+        }
+        slide_to(true);
+        run(SLIDE_TICKS + 30);
+    }
+
     if (toast_warnings)
         printf("%d toast(s) longer than their box: they scroll (see the warnings)\n", toast_warnings);
     printf("%s\n", failures ? "SOME CHECKS FAILED" : "all checks passed");

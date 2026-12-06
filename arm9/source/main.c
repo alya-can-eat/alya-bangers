@@ -3391,8 +3391,10 @@ static void touch_down(int x, int y)
     }
     else if (app.overlay == OV_NONE && oy == PANEL_DOWN && y >= 30 && y < 60 && player_path() != NULL)
     {
+        // the knob grows and follows the stylus: the bar and the times only (app_tick_all)
         app.seek_drag = true;
         app.seek_preview_ms = seek_ms_at(x);
+        return;
     }
     else if (app.overlay == OV_QUEUE && oy == PANEL_DOWN && x >= SCROLL_X && y >= 20 && y < 20 + ROWS * ROW_H)
     {
@@ -3443,6 +3445,8 @@ static void touch_move(int x, int y)
     else if (list_view(&lv) && lv.bar && (app.scroll_drag || (lv.id == LV_QUEUE && tp.x0 >= SCROLL_X))
              && tp.held == held && app.press_down == pressed && app.press_id == press_id && app.overlay == ov)
         ;                           // a list's scroll bar dragged: sync_lists draws what changed
+    else if (app.seek_drag && app.press_down == pressed && app.press_id == press_id && app.overlay == ov)
+        ;                           // the seek knob dragged: the bar and the times (app_tick_all)
     else if (any && (tp.moved != moved || tp.held != held || app.press_down != pressed || app.press_id != press_id
                      || app.overlay != ov || (tp.moved && !still)))
         redraw_b = true;
@@ -3583,6 +3587,7 @@ static void touch_up(void)
         app.seek_drag = false;
         player_seek_ms(app.seek_preview_ms);
         touch_state();
+        return;                     // (the knob shrinks where it was let go: the bar only)
     }
     else if (app.q_drag_from >= 0)
     {
@@ -5194,13 +5199,25 @@ static void app_tick_all(void)
     }
 
     // play <-> pause shape, seek knob size
+    // (only where they are: the play buttons, the knob, as last drawn; on
+    // their way in or out, drawn whole anyway)
     int pp_target = player_state() == PLAYER_PLAYING ? PP_TICKS : 0;
     if (app.pp_t != pp_target)
     {
         app.pp_t += app.pp_t < pp_target ? (int)elapsed : -(int)elapsed;
         if ((pp_target == PP_TICKS && app.pp_t > PP_TICKS) || (pp_target == 0 && app.pp_t < 0))
             app.pp_t = pp_target;
-        redraw = true;
+        UiRect r;
+        bool any = false;
+        static const int pp_ids[2] = { BTN_PLAY, BTN_PPLAY };
+        for (int i = 0; i < 2; i++)
+            if (ui_button_box(pp_ids[i], &r))
+            {
+                mark_changed(SCREEN_BOTTOM, r.x0, r.y0, r.x1, r.y1);
+                any = true;
+            }
+        if (!any)
+            redraw_b = true;
     }
     int knob_target = app.seek_drag ? KNOB_TICKS : 0;
     if (app.knob_t != knob_target)
@@ -5208,7 +5225,9 @@ static void app_tick_all(void)
         app.knob_t += app.knob_t < knob_target ? (int)elapsed : -(int)elapsed;
         if ((knob_target && app.knob_t > KNOB_TICKS) || (!knob_target && app.knob_t < 0))
             app.knob_t = knob_target;
-        redraw = true;
+        UiRect knob, times;
+        ui_bar_changed(SCREEN_BOTTOM, app.bar_f, app.bar_f, &knob, &times);
+        mark_changed(SCREEN_BOTTOM, knob.x0, knob.y0, knob.x1, knob.y1);
     }
     // the highlights in the list, the menus and the queue glide to the selection
     // (the list's: only the rows it passes; the others: the bottom screen alone)
@@ -5263,7 +5282,7 @@ static void app_tick_all(void)
     // them), the clock (the top's header, each minute); the search cursor; all
     // of it every 10 s, in case.
     static uint32_t last_f, last_sec, last_min = UINT32_MAX;
-    uint32_t pos = player_position_smooth_ms();
+    uint32_t pos = app.seek_drag ? app.seek_preview_ms : player_position_smooth_ms();     // (the time shown)
     bar_gliding = bar_tick();
     {
         Screen s = app.player_mode ? SCREEN_BOTTOM : SCREEN_TOP;
