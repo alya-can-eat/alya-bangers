@@ -3270,12 +3270,13 @@ static void draw_forms(int y0)
 }
 
 static bool draw_keys(int kb_y, bool settled);
+static bool hs_kb_on(void);
 
 // Over the page and the bar: the results moving between the screens, the keyboard.
 static bool search_layers(int oy)
 {
-    if (app.kb_t <= 0 || oy != 0)
-        return false;
+    if (app.kb_t <= 0 || oy != 0 || hs_kb_on())
+        return false;               // (the keys moved by the hardware: in its layer)
     int kb_y = SCREEN_H - (SCREEN_H - KB_Y) * ease_io(app.kb_t * 256 / KB_TICKS) / 256;
     bool anim = false;
     if (app.kb_t < KB_TICKS && app.n_items > 0)
@@ -4710,11 +4711,12 @@ static bool (*panel_fn(Overlay ov))(int)
 // else moves on the bottom screen too (or a toast shows), it's all drawn
 // the usual way.
 
-typedef enum { HS_NONE, HS_PANEL, HS_MENU, HS_FULL, HS_TABS, HS_DD, HS_PAGE } HsKind;
+typedef enum { HS_NONE, HS_PANEL, HS_MENU, HS_FULL, HS_TABS, HS_DD, HS_PAGE, HS_KB } HsKind;
 
 typedef struct {
     // the browser going up or down (the panel), a menu in the player, one
-    // over all, lists sideways, a dropdown, settings pages pushing others out
+    // over all, lists sideways, a dropdown, settings pages pushing others out,
+    // the search's keyboard (no results moving with it)
     HsKind kind;
     int key;            // which one: another is another slide
     bool in;            // coming in, else going out
@@ -4735,6 +4737,11 @@ static bool hs_on(HsKind k)
 static bool hs_tabs_on(void)
 {
     return hs_on(HS_TABS);
+}
+
+static bool hs_kb_on(void)
+{
+    return hs_on(HS_KB) && !hs_drawing;
 }
 
 static bool hs_dd_on(DdKind k)
@@ -4758,7 +4765,7 @@ static bool (*full_fn(Overlay ov))(int)
 }
 
 // The clocks of what moves on the bottom screen.
-enum { CK_SLIDE, CK_TAB, CK_OV, CK_PAGE, CK_PICK, CK_LANG, CK_CHOICE, CK_PRIDE, CK_PRESETS, CK_COUNT };
+enum { CK_SLIDE, CK_TAB, CK_OV, CK_PAGE, CK_PICK, CK_LANG, CK_CHOICE, CK_PRIDE, CK_PRESETS, CK_KB, CK_COUNT };
 
 // Something else than what the clock ck moves, moving on the bottom screen.
 static bool moving_else(int ck)
@@ -4768,12 +4775,12 @@ static bool moving_else(int ck)
         [CK_OV] = between(app.ov_t, OV_TICKS),        [CK_PAGE] = between(app.page_t, TAB_TICKS),
         [CK_PICK] = between(app.pick_t, TAB_TICKS),    [CK_LANG] = between(app.lang_t, TAB_TICKS),
         [CK_CHOICE] = between(app.choice_t, OV_TICKS), [CK_PRIDE] = between(app.pride_t, OV_TICKS),
-        [CK_PRESETS] = between(app.presets_t, OV_TICKS),
+        [CK_PRESETS] = between(app.presets_t, OV_TICKS), [CK_KB] = between(app.kb_t, KB_TICKS),
     };
     for (int i = 0; i < CK_COUNT; i++)
         if (on[i] && i != ck)
             return true;
-    return between(app.fpage_t, TAB_TICKS) || between(app.kb_t, KB_TICKS) || between(app.sheet_t, SHEET_TICKS)
+    return between(app.fpage_t, TAB_TICKS) || between(app.sheet_t, SHEET_TICKS)
            || app.im_t > 0 || (app.acc_key >= 0 && app.acc_t < ACC_TICKS);
 }
 
@@ -4822,6 +4829,9 @@ static bool hs_now(Hs *h)
     else if (app.tab_anim > 0 && !app.player_mode && app.slide == 0 && app.ov_vis == OV_NONE
              && app.tab != TAB_SEARCH && app.tab_prev != TAB_SEARCH && !moving_else(CK_TAB))
         *h = (Hs){ HS_TABS, (int)app.tab * 4 + app.tab_dir + 1, true, app.tab_anim, 0, 0, 0 };
+    else if (between(app.kb_t, KB_TICKS) && app.tab == TAB_SEARCH && !app.player_mode && app.slide == 0
+             && app.ov_vis == OV_NONE && app.n_items == 0 && app.sheet_t == 0 && !moving_else(CK_KB))
+        *h = (Hs){ HS_KB, app.kb_up, app.kb_up, app.kb_t, 0, 0, 0 };
     else if ((dd = dd_moving(&t, &open, &ck)) != DD_NONE && !moving_else(ck) && ui_dropdown(dd, &d))
         *h = (Hs){ HS_DD, (int)dd * 2 + open, open, t, (int)dd, d.from - d.y0, d.from };
     else if (app.ov_vis == OV_SETTINGS && app.ov_t == OV_TICKS)
@@ -4850,7 +4860,9 @@ static int hs_dir(const Hs *h)
 
 static int hs_max(const Hs *h)
 {
-    return h->kind == HS_PANEL ? SLIDE_TICKS : (h->kind == HS_TABS || h->kind == HS_PAGE ? TAB_TICKS : OV_TICKS);
+    return h->kind == HS_PANEL ? SLIDE_TICKS
+           : h->kind == HS_KB  ? KB_TICKS
+           : (h->kind == HS_TABS || h->kind == HS_PAGE ? TAB_TICKS : OV_TICKS);
 }
 
 // Where the layer's (0, 0) is with its clock at t (as the usual drawing has it).
@@ -4864,6 +4876,7 @@ static void hs_pos(const Hs *h, int t, int16_t *x, int16_t *y)
     case HS_MENU: *y = (int16_t)(PANEL_DOWN * (256 - p) / 256); break;
     case HS_FULL: *y = (int16_t)(SCREEN_H * (256 - p) / 256); break;
     case HS_DD: *y = (int16_t)(h->rise * (256 - p) / 256); break;
+    case HS_KB: *y = (int16_t)(SCREEN_H - (SCREEN_H - KB_Y) * ease_io(t * 256 / KB_TICKS) / 256 - KB_Y); break;   // (as search_layers)
     case HS_TABS:
     {
         int q = (TAB_TICKS - t) * 256 / TAB_TICKS;
@@ -4908,6 +4921,12 @@ static bool w_languages(int arg)
     lang_page(0, true);
     return (void)arg, false;
 }
+static bool w_keys(int arg)
+{
+    draw_keys(KB_Y, false);
+    return (void)arg, false;
+}
+static bool w_none(int arg) { return (void)arg, false; }
 
 // What fn draws (on a see-through picture: what it leaves out shows what's
 // under), its rows y0..y1 - 1, into the layer at x = half * 256: now, or (a
@@ -4981,6 +5000,18 @@ static void hs_start(const Hs *h)
         // risen (on a see-through picture), seen above where it rises from
         hs_draw(w_dd, h->sub, 0, 0, h->from, false);
         gfx_over_show(0, h->from);
+        break;
+    case HS_KB:
+        // the keys where they settle: drawn, or (going down) as the screen
+        // shows them; see-through above them (it shows as it moves down)
+        if (h->in)
+            hs_draw(w_keys, 0, 0, 0, SCREEN_H, false);
+        else
+        {
+            hs_draw(w_none, 0, 0, 0, KB_Y, false);
+            gfx_over_take(0, KB_Y, SCREEN_H);
+        }
+        gfx_over_show(KB_Y, SCREEN_H);
         break;
     case HS_PAGE:
         // [the page it was opened from | the one coming in]: the one the screen

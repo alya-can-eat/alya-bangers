@@ -459,6 +459,13 @@ static int hw_unlike(void)
         }
     if (n && getenv("HW_DIFF"))
         printf("  unlike: %d pixels in %d,%d..%d,%d\n", n, x0, y0, x1, y1);
+    if (n && getenv("HW_DIFF2"))
+        for (int i = 0, k = 0; i < SCREEN_W * SCREEN_H && k < 6; i++)
+            if (seen[i] != usual[i])
+            {
+                printf("    at %d,%d: seen %04x usual %04x\n", i % SCREEN_W, i / SCREEN_W, seen[i], usual[i]);
+                k++;
+            }
     return n;
 }
 
@@ -5809,6 +5816,25 @@ int main(int argc, char **argv)
         run(5);
         tap(20, 10);
         hw_slide("the lists sideways, again before the end", TAB_TICKS, 4, 0);
+        // the search's keyboard (no results with it): by the hardware, the top
+        // screen not drawn again
+        app.query[0] = 0;
+        tap(240, 10);
+        for (int i = 0; i < 60 && app.tab_anim > 0; i++)
+            run(1);
+        {
+            uint32_t top_from = perf_logged;
+            check(app.tab == TAB_SEARCH && app.kb_up && app.n_items == 0, "(the search, nothing typed)");
+            hw_slide("the keyboard rising", KB_TICKS, 3, 0);
+            press(KEY_B);
+            hw_slide("the keyboard going down", KB_TICKS, 3, 0);
+            int tw = top_wholes_since(top_from);
+            printf("the keyboard up and down: the top screen drawn whole %d times\n", tw);
+            check(tw <= 1 && screen_like_whole(SCREEN_TOP), "the keyboard up and down: the top screen as it was");
+            run(4);
+        }
+        tap(20, 10);
+        run(TAB_TICKS + 4);
         // a slide turning back: the browser going down, then up again
         slide_to(true);
         run(8);

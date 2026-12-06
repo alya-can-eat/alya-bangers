@@ -5164,7 +5164,12 @@ static void app_tick_all(void)
             app.kb_t += app.kb_t < kb_target ? (int)elapsed : -(int)elapsed;
             if ((kb_target && app.kb_t > KB_TICKS) || (!kb_target && app.kb_t < 0))
                 app.kb_t = kb_target;
-            redraw = true;
+            // results moving with it between the screens: both; else only the
+            // keys on the bottom screen (the hardware moves them, ui_bottom_tick)
+            if (app.n_items > 0 || app.sheet_t > 0)
+                redraw = true;
+            else
+                slid_b = true;
         }
         int sheet_target = app.tab == TAB_SEARCH && app.kb_up && search_has_content() ? SHEET_TICKS : 0;
         if (app.tab == TAB_SEARCH && !app.kb_up && app.kb_t > 0)
