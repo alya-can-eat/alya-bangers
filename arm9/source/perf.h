@@ -58,6 +58,7 @@ enum {
     PERF_EV_OPEN = 16,      // a song opened
     PERF_EV_BLOCK = 32,     // a block of music read whole
     PERF_EV_HW = 64,        // the hardware slides something on the bottom screen
+    PERF_EV_THUMB = 128,    // the Next song's picture read
 };
 typedef struct {
     uint32_t vblank;                // the vblank count at its end

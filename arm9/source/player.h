@@ -30,6 +30,9 @@ bool player_open(const char *path, uint32_t start_ms, bool play, char *err, int 
 // LATE: its start is already in the buffer, it stays the one it was.
 enum { PLAYER_NEXT_LATE = -1, PLAYER_NEXT_NONE = 0, PLAYER_NEXT_SET = 1 };
 int player_set_next(const char *path);
+// The next song's small picture (DSA_THUMB_SIZE square) from its file, as
+// it's open: 1 read, 0 it has none, -1 not open (or unreadable).
+int player_next_thumb(uint16_t *dst);
 // Playback has gone on into the next song: take it over (it is then the
 // song playing: its path, tags, cover, position).
 bool player_next_due(void);

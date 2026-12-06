@@ -5883,6 +5883,41 @@ int main(int argc, char **argv)
         run(SLIDE_TICKS + 30);
     }
 
+    {
+        // a song change: the Next picture is read from the song after it as
+        // the player opens that one anyway (half a second later), not opened
+        // a second time in the change's frame; skipping on, not at all
+        check(app.player_mode && player_path() != NULL, "(the player, a song)");
+        for (int k = 0; k < 2; k++)
+        {
+            int skips = k == 0 ? 1 : 4;
+            uint32_t from = perf_logged;
+            for (int i = 0; i < skips; i++)
+            {
+                press(KEY_R);
+                run(6);
+            }
+            uint32_t skipped = perf_logged;
+            run(ARM_AFTER * 2 + 30);
+            int thumbs = 0, with_open = 0, early = 0;
+            for (uint32_t i = from; i < perf_logged; i++)
+            {
+                uint8_t e = perf_log[i % PERF_LOG].events;
+                if (e & PERF_EV_THUMB)
+                {
+                    thumbs++;
+                    with_open += (e & PERF_EV_OPEN) != 0;
+                    early += i < skipped;
+                }
+            }
+            int np = queue_next_pos(true);
+            printf("%d song change(s): the Next picture read %d times (%d with the next song's opening, %d while skipping)\n",
+                   skips, thumbs, with_open, early);
+            check(thumbs == 1 && with_open == 1 && early == 0 && np >= 0 && app.thumb_track == queue_track(np),
+                  "a song change: the Next picture read once, from the next song as it's opened");
+        }
+    }
+
     if (toast_warnings)
         printf("%d toast(s) longer than their box: they scroll (see the warnings)\n", toast_warnings);
     printf("%s\n", failures ? "SOME CHECKS FAILED" : "all checks passed");

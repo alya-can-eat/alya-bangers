@@ -722,6 +722,17 @@ static bool next_reached(void)
     return nxt_in && (int64_t)played * BLOCK_FRAMES >= nxt0;
 }
 
+int player_next_thumb(uint16_t *dst)
+{
+    if (nxt.f == NULL || nxt_in)
+        return -1;
+    if (!(nxt.hdr.flags & DSA_FLAG_COVER))
+        return 0;
+    int ok = dsa_read_thumb(nxt.f, &nxt.hdr, dst) ? 1 : -1;
+    nxt.file_pos = -1;
+    return ok;
+}
+
 bool player_next_due(void)
 {
     return state == PLAYER_PLAYING && next_reached();

@@ -564,6 +564,7 @@ static char *put_events(char *o, uint8_t e)
     static const struct { uint8_t bit; char c; } evs[] = {
         { PERF_EV_SONG, 'S' }, { PERF_EV_OPEN, 'O' }, { PERF_EV_BLOCK, 'K' },
         { PERF_EV_SAVE, 'W' }, { PERF_EV_PLAY, 'P' }, { PERF_EV_SHIFT, 'M' }, { PERF_EV_HW, 'H' },
+        { PERF_EV_THUMB, 'N' },
     };
     char *o0 = o;
     for (unsigned j = 0; j < sizeof(evs) / sizeof(evs[0]); j++)
@@ -747,7 +748,7 @@ static const char frames_legend[] =
     "# copied: pixels copied to the screens; ring: blocks of music ready (-1 not playing)\n"
     "# sd_kib: read from the card; eq: samples equalized; keys: A B X Y L R s(elect) S(tart) ^ v < > T(ouch) h(inge)\n"
     "# events: S another song, O a song opened, K a block read, W saved, P a play counted, M a list's rows moved,\n"
-    "#   H the hardware slides something on the bottom screen\n"
+    "#   H the hardware slides something on the bottom screen, N the Next song's picture read\n"
     "frame,time,vbl,sd,eq,top,bottom,copy,rest,all,top,bottom,copied,ring,sd_kib,eq,keys,events,shown\n";
 
 // What the app is doing: the song, the queue, the settings, the library, the

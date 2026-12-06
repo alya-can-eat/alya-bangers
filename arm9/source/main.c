@@ -757,6 +757,15 @@ static void arm_next(void)
     {
         armed_pos = p;              // also when it couldn't: not tried again every frame
         armed_track = t;
+        // its picture for "Next" from there, the file open already (update_thumb)
+        int th = t != LIB_NONE && t != app.thumb_track ? player_next_thumb(app.thumb) : -1;
+        if (th >= 0)
+        {
+            app.thumb_track = t;
+            app.has_thumb = th > 0;
+            perf_event(PERF_EV_THUMB);
+            redraw_t = true;        // the top screen shows it
+        }
     }
 }
 
@@ -934,6 +943,12 @@ static void update_thumb(void)
     int np = queue_next_pos(true);
     if (np < 0 || !lib_loaded())
         return;
+    // a song just began: the player opens the one after it a moment later
+    // anyway, and its picture comes from there (arm_next), not opened twice
+    // in the song change's frame (skipping on, not at all)
+    if (armed_pos == -2 && (player_state() == PLAYER_PLAYING || player_state() == PLAYER_PAUSED)
+        && app.sleep != SLEEP_SONG)
+        return;
     uint32_t t = queue_track(np);
     if (t == app.thumb_track)
         return;
@@ -948,7 +963,8 @@ static void update_thumb(void)
     if (dsa_read_header(f, &h, err, sizeof(err)))
         app.has_thumb = dsa_read_thumb(f, &h, app.thumb);
     fclose(f);
-    redraw = true;                  // the player's top screen shows it
+    perf_event(PERF_EV_THUMB);
+    redraw_t = true;                // the top screen shows it
 }
 
 // ------------------------------------------------------------------ list actions
