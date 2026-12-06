@@ -47,18 +47,12 @@ Find your music by artist, album, song title or folder.
 - Tabs:
   - The tabs then show what you picked. Tap the name to go back to that list, the small × clears it.
   - Lists slide sideways when you switch tabs or open something, and the highlight glides from row to row.
-- Brightness has 4 levels. It starts as it was set in the DS's menu (a DS Lite says so; another DS: as it was last set here).
-  - Launchers keep a brightness of their own and set it when they start; there's no place all of them read. So the brightness set here also goes where the ones known keep theirs, if it's there (only that number; no file of theirs is made), and going back to one keeps it:
-    - akmenu-next: `/_nds/akmenunext/backlight.ini` (it makes it once the brightness is set in it; before that it starts at its level 1)
-    - Pico Launcher Enhanced: `/_pico/settings.json`, if it has a brightness saved (without, it leaves the brightness alone)
-    - Another launcher that sets one: tell us where it keeps it.
 - The add-to-queue button: turn it on, then tapping rows adds them. (An artist or album adds all of its songs.)
 - Artists that only differ in case ("KIVARA", "Kivara") are one artist. You can change that in the settings.
 - Several artists (several values in the artist tag, like Quod Libet writes them):
   - Shown together, and the song is listed under each of them.
   - In the player every name opens its own artist.
   - Names joined inside one value ("A x B") stay one artist.
-- Names are drawn with the `font.bin` the converter writes.
 - Playlists:
   - Hold a song, album, artist, folder or a tag in search › *Add to playlist* › *New playlist* or one you have. A song that's already in it isn't added twice.
   - Typing the name of one you have adds to that one.
@@ -69,3 +63,9 @@ Find your music by artist, album, song title or folder.
   - Up to 64 playlists, 4'000 songs each.
   - From the PC: `.m3u` and `.m3u8` files in your music folder go onto the card when you convert, if the card doesn't have one with that name yet. After that the card's copy is the one that counts: what you change on the DS stays, changes on the PC don't come along.
   - Kept as `.m3u` files in the music folder's `.dsmusic/playlists/`, the songs as paths below it: each music folder (Settings › Browsing) has its own. The ones from before, in `/_nds/alya-bangers/playlists/`, move there by themselves. They stay when you convert your music again; a song that's gone stays in the file, in case it comes back.
+- Brightness has 4 levels. It starts as it was set in the DS's menu (a DS Lite says so; another DS: as it was last set here).
+  - Launchers keep a brightness of their own and set it when they start; there's no place all of them read. So the brightness set here also goes where the ones known keep theirs, if it's there (only that number; no file of theirs is made), and going back to one keeps it:
+    - akmenu-next: `/_nds/akmenunext/backlight.ini` (it makes it once the brightness is set in it; before that it starts at its level 1)
+    - Pico Launcher Enhanced: `/_pico/settings.json`, if it has a brightness saved (without, it leaves the brightness alone)
+    - Another launcher that sets one: tell us where it keeps it.
+- Names are drawn with the `font.bin` the converter writes.

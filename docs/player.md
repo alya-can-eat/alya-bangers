@@ -11,7 +11,7 @@ The cover of the song on a turning record, with a visualizer.
 - Previous on the first song and Next on the last are faint and do nothing (with repeat on they go round).
 - On a song change the title at the top of the bottom screen fades out and the new one fades in, scrolling (if it's long) from its start. The times under the bar fade with it: how far in on the left, the length (or what's left) on the right.
 - When the time jumps (another song, a seek with Left / Right or the stylus), the seek bar glides there in 10 frames (about a sixth of a second) instead of jumping. Dragging the knob, it stays under the stylus.
-- One song goes into the next without a gap (live albums, DJ mixes): see [How playback works](how-it-works.md).
+- One song goes into the next without a gap (live albums, DJ mixes): see [How it works](how-it-works.md#gapless).
 - ⓘ: give the song stars.
 - ☰: the queue. Jump to a song, remove it or move it.
 - The slider button next to ⓘ: the equalizer (Bass, Mid, Treble), with your own profiles.
@@ -46,7 +46,7 @@ The cover of the song on a turning record, with a visualizer.
 - Top screen:
   - The cover on its record, turning at 33⅓ rpm
   - Visualizer, the next song, time and date
-  - The background is the cover, blurred and darkened. It's made one slice per frame and fades in once the covers settle. A very dark cover gets a lighter background so it doesn't melt into it.
+  - The background is the cover, blurred and darkened. It fades in once the covers settle. A very dark cover gets a lighter background so it doesn't melt into it. (How it's made: [How it works](how-it-works.md#drawing-the-screens).)
 - When the song changes:
   - The cover slides off over its record, the next one grows out of the Next spot and its record rolls out. Going back plays it backwards. "Next" fades out with the name under it before the cover sets off, and back in with the next one's.
   - In browse mode the covers behave like a stack, in list order.
