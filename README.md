@@ -1,5 +1,5 @@
 # alya-bangers
-Music player for the Nintendo DS
+Music player for the Nintendo DS, DS Lite
 
 <table>
 <tr>
