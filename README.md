@@ -1,7 +1,5 @@
 # alya-bangers
-Music player for the Nintendo DS, requires a flashcart. :-)
-
-Version 1.0, DS Edition.
+Music player for the Nintendo DS
 
 <table>
 <tr>
@@ -12,11 +10,6 @@ Version 1.0, DS Edition.
 </table>
 
 *The pictures show a made-up library, the artists and songs don't exist.*
-
-Put your music on the card with the converter on your PC, then listen to it on your DS: with covers, a turning record, search and your own colours.
-
-> [!WARNING]
-> I just wanted to listen to my music on my DS on a player I like (and looks really cool lol), so I vibecoded it... Expect a huge part of this repo to be AI generated/assisted. Like I said, I just want to enjoy my music. :-)
 
 ## Features:
 - Browse your music by artist, album, song or folder
@@ -68,6 +61,11 @@ For the technical side:
 
 There are pre-release builds in [GitHub Actions](../../actions/workflows/release.yml): open the newest run, the files are at the bottom under *Artifacts* (`nds`, `converter-Windows`, `converter-Linux`). Downloading them needs a GitHub account, and they're kept for 90 days. They are less tested than a release. A few select pre-releases are also available from [releases](../../releases).
 If you want to build it yourself, see [Building](docs/development.md#building).
+
+## Use of AI:
+
+> [!WARNING]
+> I just wanted to listen to my music on my DS on a player I like, so I vibecoded it... Expect a huge part of this repo to be AI generated/assisted.
 
 ## Licence:
 
