@@ -54,6 +54,28 @@ static int limit(uint32_t id, int n)
     return n < lim ? n : lim;
 }
 
+// Each song's key in the play counts (its path's hash), made once for the
+// library: counting the lists again after each play went over every path
+// (about 100 ms on the DS with a thousand and a half songs).
+static uint64_t *t_keys;
+static uint32_t t_keys_fp, t_keys_n;
+
+static uint64_t track_key(uint32_t t)
+{
+    if (t_keys == NULL || t_keys_fp != lib_fingerprint() || t_keys_n != lib_track_count())
+    {
+        free(t_keys);
+        t_keys_n = lib_track_count();
+        t_keys = malloc((t_keys_n ? t_keys_n : 1) * sizeof(uint64_t));
+        if (t_keys == NULL)
+            return stats_key(lib_path(t));
+        for (uint32_t i = 0; i < t_keys_n; i++)
+            t_keys[i] = stats_key(lib_path(i));
+        t_keys_fp = lib_fingerprint();
+    }
+    return t_keys[t];
+}
+
 static uint32_t c_changes = 0xFFFFFFFFu, c_fp;
 static uint32_t c_ids[SMART_MAX];       // all with songs: Most played's (all time, the years) too
 static int c_counts[SMART_MAX], c_n;
@@ -75,7 +97,7 @@ static void refresh(void)
         uint32_t now = (uint32_t)time(NULL);
         for (uint32_t t = 0; t < lib_track_count(); t++)
         {
-            uint64_t key = stats_key(lib_path(t));
+            uint64_t key = track_key(t);
             StatsInfo s;
             stats_info(key, &s);
             count[SMART_TOP_RATED] += s.rating >= 4;
@@ -167,7 +189,7 @@ int smart_tracks(uint32_t id, uint32_t seed, uint32_t *out, int max)
     uint32_t now = (uint32_t)time(NULL);
     for (uint32_t t = 0; t < total; t++)
     {
-        uint64_t key = stats_key(lib_path(t));
+        uint64_t key = track_key(t);
         StatsInfo s;
         stats_info(key, &s);
         Cand k = { t, 0, 0 };

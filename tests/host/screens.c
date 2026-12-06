@@ -1059,6 +1059,32 @@ int main(int argc, char **argv)
         run(30);
         return profile();
     }
+    if (argc > 3 && strcmp(argv[3], "bench") == 0)
+    {
+        // the benchmark (bench.c) on this card, as on the DS: its file in
+        // out/debug (on the host: the PC's times; under callgrind: where
+        // the work goes)
+        lang_choose(LANG_EN);
+        run(30);
+        if (queue_count() == 0 && lib_track_count() > 0)
+        {
+            uint32_t t = 0;
+            play_tracks(&t, 1, 0, false, SA_NONE);
+        }
+        char dir[600];
+        snprintf(dir, sizeof(dir), "%s/debug", out_dir);
+        debug_set_dir(dir);
+        app.set.debug_screen = 1;
+        bench_start_now();
+        int frames = 0;
+        do
+        {
+            tick(0);
+            frames++;
+        } while (bench_on() && frames < 30000);
+        printf("benchmark: %d frames, %s\n", frames, bench_file());
+        return 0;
+    }
     if (argc > 3 && strcmp(argv[3], "demo") == 0)
     {
         lang_choose(LANG_EN);

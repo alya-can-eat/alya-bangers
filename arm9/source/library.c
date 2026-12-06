@@ -41,6 +41,8 @@ static uint32_t *group_name;    // display value id
 static uint32_t *group_rank;    // first value id, for sorting
 static int *group_size;
 
+static void kept_forget(void);
+
 static uint32_t rd32(const uint8_t *p)
 {
     return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -62,6 +64,7 @@ static bool table_ok(uint32_t off, uint32_t count, uint32_t size)
 bool lib_load(const char *path, int *err)
 {
     *err = LIB_OK;
+    kept_forget();
     FILE *f = fopen(path, "rb");
     if (f == NULL)
     {
@@ -416,6 +419,7 @@ bool casefold_equal(const char *a, const char *b)
 // group of each of them.
 void lib_group_artists(bool case_sensitive)
 {
+    kept_forget();                  // (the artists differ, the library may be another)
     free(group_name);
     free(group_rank);
     free(group_size);
@@ -559,6 +563,44 @@ static bool sort_reverse;
 
 static int cmp_u32(uint32_t a, uint32_t b) { return a < b ? -1 : a > b; }
 
+// The whole lists (all artists, albums, songs), as last sorted: shown again
+// in the same order, they're copied (sorting a thousand songs took 20 to 30
+// ms on the DS, every time a tab came in). Forgotten when the library or
+// its artists' groups change.
+enum { KEPT_ARTISTS, KEPT_ALBUMS, KEPT_TRACKS, KEPT_N };
+static struct { Item *items; int n, sort; bool ok; } kept[KEPT_N];
+
+static void kept_forget(void)
+{
+    for (int k = 0; k < KEPT_N; k++)
+    {
+        free(kept[k].items);
+        kept[k].items = NULL;
+        kept[k].ok = false;
+    }
+}
+
+static bool kept_get(int k, int sort, Item *out, int *n)
+{
+    if (!kept[k].ok || kept[k].sort != sort)
+        return false;
+    memcpy(out, kept[k].items, (size_t)kept[k].n * sizeof(Item));
+    *n = kept[k].n;
+    return true;
+}
+
+static void kept_put(int k, int sort, const Item *items, int n)
+{
+    kept[k].ok = false;
+    if (n <= 0)
+        return;
+    Item *p = realloc(kept[k].items, (size_t)n * sizeof(Item));
+    if (p == NULL)
+        return;                     // (sorted again next time)
+    memcpy(p, items, (size_t)n * sizeof(Item));
+    kept[k] = (typeof(kept[k])){ p, n, sort, true };
+}
+
 static int cmp_groups(const void *pa, const void *pb)
 {
     uint32_t a = ((const Item *)pa)->id, b = ((const Item *)pb)->id;
@@ -571,11 +613,15 @@ static int cmp_groups(const void *pa, const void *pb)
 
 int lib_list_artists(Item *out, int sort)
 {
+    int n;
+    if (kept_get(KEPT_ARTISTS, sort, out, &n))
+        return n;
     for (int g = 0; g < n_groups; g++)
         out[g] = (Item){ ITEM_ARTIST, (uint32_t)g };
     sort_mode = sort;
     sort_reverse = sort == SORT_NAME_DOWN;
     qsort(out, n_groups, sizeof(Item), cmp_groups);
+    kept_put(KEPT_ARTISTS, sort, out, n_groups);
     return n_groups;
 }
 
@@ -602,6 +648,8 @@ static int cmp_albums(const void *pa, const void *pb)
 int lib_list_albums(Item *out, int group, int sort)
 {
     int n = 0;
+    if (group < 0 && kept_get(KEPT_ALBUMS, sort, out, &n))
+        return n;
     for (uint32_t i = 0; i < n_albums; i++)
     {
         bool keep = group < 0;
@@ -612,6 +660,8 @@ int lib_list_albums(Item *out, int group, int sort)
     }
     sort_mode = sort;
     qsort(out, n, sizeof(Item), cmp_albums);
+    if (group < 0)
+        kept_put(KEPT_ALBUMS, sort, out, n);
     return n;
 }
 
@@ -648,12 +698,16 @@ int lib_list_tracks(Item *out, int group, uint32_t album, int sort, bool in_albu
     }
     else
     {
+        if (group < 0 && kept_get(KEPT_TRACKS, sort, out, &n))
+            return n;
         for (uint32_t i = 0; i < n_tracks; i++)
             if (group < 0 || lib_track_in_group(i, group))
                 out[n++] = (Item){ ITEM_TRACK, i };
     }
     sort_mode = sort;
     qsort(out, n, sizeof(Item), cmp_tracks);
+    if (album == LIB_NONE && group < 0)
+        kept_put(KEPT_TRACKS, sort, out, n);
     return n;
 }
 
@@ -708,6 +762,14 @@ int lib_list_folder(Item *out, const char *dir, int sort)
 {
     size_t dl = strlen(dir);
     int n = 0, first_folder = 0;
+    // the folders found so far by their names' hash (a folder of a few
+    // hundred: each song compared with all of them took long)
+    uint32_t cap = 64;
+    while (cap < n_tracks * 2)
+        cap <<= 1;
+    int32_t *at = malloc(cap * sizeof(int32_t));
+    if (at)
+        memset(at, 0xFF, cap * sizeof(int32_t));
     for (uint32_t i = 0; i < n_tracks; i++)
     {
         const char *rest = below(i, dir, dl);
@@ -721,16 +783,32 @@ int lib_list_folder(Item *out, const char *dir, int sort)
         }
         int len = slash - rest;
         bool seen = false;
-        for (int k = n - 1; k >= first_folder && !seen; k--)
+        if (at)
         {
-            if (out[k].kind != ITEM_FOLDER)
-                continue;
-            const char *other = below(out[k].id, dir, dl);
-            seen = strncmp(other, rest, len) == 0 && other[len] == '/';
+            uint32_t h = 2166136261u;
+            for (int k = 0; k < len; k++)
+                h = (h ^ (uint8_t)rest[k]) * 16777619u;
+            uint32_t j = h & (cap - 1);
+            for (; at[j] >= 0 && !seen; j = (j + 1) & (cap - 1))
+            {
+                const char *other = below(out[at[j]].id, dir, dl);
+                seen = strncmp(other, rest, len) == 0 && other[len] == '/';
+            }
+            if (!seen)
+                at[j] = n;
         }
+        else
+            for (int k = n - 1; k >= first_folder && !seen; k--)
+            {
+                if (out[k].kind != ITEM_FOLDER)
+                    continue;
+                const char *other = below(out[k].id, dir, dl);
+                seen = strncmp(other, rest, len) == 0 && other[len] == '/';
+            }
         if (!seen)
             out[n++] = (Item){ ITEM_FOLDER, i };
     }
+    free(at);
     list_dir = dir;
     list_dir_len = dl;
     sort_reverse = sort == SORT_NAME_DOWN;
