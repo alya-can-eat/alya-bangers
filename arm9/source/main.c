@@ -58,6 +58,9 @@ static bool redraw = true;
 static bool redraw_b;
 // Only the top screen (the search results on it).
 static bool redraw_t;
+// The browser and the player slid on: the top screen drawn again, but for the
+// clock's strip while they slide (app_tick).
+static bool slid_top;
 // The bottom screen drawn before the top one (a slide by the hardware begins
 // or ends: it shows with what's under it).
 static bool bottom_first;
@@ -5045,7 +5048,7 @@ static void app_tick_all(void)
             app.slide = app.slide + step > target ? target : app.slide + step;
         else
             app.slide = app.slide - step < target ? target : app.slide - step;
-        redraw_t = true;
+        slid_top = true;
         slid_b = true;
     }
     if (app.tab_anim > 0)
@@ -5371,7 +5374,7 @@ static void app_tick_all(void)
     if (minute != last_min)
     {
         last_min = minute;
-        mark_changed(SCREEN_TOP, 0, 0, SCREEN_W, 16);
+        mark_changed(SCREEN_TOP, 0, 0, SCREEN_W, HEADER_H);
     }
     // a button lights up and goes out again (a moment after the tap): drawn
     // again then, not all the while
@@ -5468,7 +5471,7 @@ static void app_tick_all(void)
         for (int i = 0; i < changed_n[k]; i++)
             parts[k][n_parts[k]++] = changed[k][i];
     }
-    bool need_top = !hw_begun && (dirty_top || anim_top || moving[SCREEN_TOP] || changed_n[SCREEN_TOP]);
+    bool need_top = !hw_begun && (dirty_top || slid_top || anim_top || moving[SCREEN_TOP] || changed_n[SCREEN_TOP]);
     bool need_bottom = !hw_begun && (dirty_bottom || anim_bottom || moving[SCREEN_BOTTOM] || changed_n[SCREEN_BOTTOM]);
     static uint32_t debug_drawn;
     if (app.debug_at == DEBUG_TOP)
@@ -5489,9 +5492,21 @@ static void app_tick_all(void)
     {
         top_drawn = true;
         uint32_t t0 = perf_ticks();
-        bool part = !dirty_top && !anim_top && app.debug_at != DEBUG_TOP;
+        bool part = !dirty_top && !slid_top && !anim_top && app.debug_at != DEBUG_TOP;
+        // the browser and the player sliding: all of the top screen moves
+        // but the clock's strip (unless it changed: then all of it)
+        bool below_clock = !dirty_top && (slid_top || anim_top) && app.slide > 0 && app.slide < SLIDE_TICKS
+                           && app.debug_at != DEBUG_TOP && moved[SCREEN_TOP].y1 <= moved[SCREEN_TOP].y0;
+        for (int i = 0; i < changed_n[SCREEN_TOP] && below_clock; i++)
+            below_clock = changed[SCREEN_TOP][i].y0 >= HEADER_H;
+        if (below_clock)
+        {
+            part = true;
+            n_parts[SCREEN_TOP] = 1;
+            parts[SCREEN_TOP][0] = (UiRect){ 0, HEADER_H, SCREEN_W, SCREEN_H };
+        }
         perf_draw(SCREEN_TOP, part ? n_parts[SCREEN_TOP] : 0,
-                  (dirty_top ? PERF_WHY_ASKED : 0) | (anim_top ? PERF_WHY_ANIM : 0)
+                  (dirty_top || slid_top ? PERF_WHY_ASKED : 0) | (anim_top ? PERF_WHY_ANIM : 0)
                       | (every_10s[0] ? PERF_WHY_10S : 0) | (app.debug_at == DEBUG_TOP ? PERF_WHY_DEBUG : 0));
         if (!part)
             every_10s[0] = false;
@@ -5507,7 +5522,7 @@ static void app_tick_all(void)
             debug_drawn = now;
         frame_drawn[SCREEN_TOP] = app.frame;
         changed_n[SCREEN_TOP] = 0;
-        dirty_top = false;
+        dirty_top = slid_top = false;
         top_turn = false;           // (drawn besides: the bottom's, drawn next, gives it back)
     }
     if (need_bottom && (!top_drawn || top_extra || (((hw & HW_ON) || glide_bottom) && !dirty_bottom && !anim_bottom)))
@@ -5537,10 +5552,10 @@ static void app_tick_all(void)
     }
     player_service_until(frame_deadline);   // what's left of the frame: reading ahead, the equalizer
     debug_save_tick();                      // and then of that, saving the debug data
-    // and of that: the library's names folded for the search, the smart
-    // lists counted after a play, a few at a time
+    // and of that: the next song's cover read ahead, the library's names
+    // folded for the search, the smart lists counted after a play, a few at a time
     while ((int32_t)(frame_deadline - perf_ticks()) > (int32_t)(PERF_HZ / 500)
-           && (search_index_step(8) || smart_step(32)))
+           && (player_next_cover_step() || search_index_step(8) || smart_step(32)))
         ;
 }
 

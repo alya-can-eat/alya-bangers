@@ -34,6 +34,8 @@ typedef struct {
     uint32_t sd_reads_total, seeks, sd_errors;
     uint32_t block_last, block_max;         // a ring block (125 ms of music): ticks to read it
     uint32_t open_last, open_max;           // ticks to open a song (and read its start)
+    uint32_t extras_last, extras_max;       // of that: its tags and cover read
+    uint32_t open_most, extras_most;        // the longest of both since perf_most_reset (the benchmark's scenes)
     uint32_t save_last, save_max;           // ticks to write what's saved (the state, the play counts)
     uint32_t dropouts;                      // the card was too slow: a block played twice
     // the lagometer: per frame, each part in 1/10 ms (255: 25.5 ms or more)
@@ -98,6 +100,8 @@ uint32_t perf_spent(void);
 void perf_read(uint32_t asked, uint32_t got, uint32_t ticks, bool seeked);
 void perf_block(uint32_t ticks);
 void perf_open(uint32_t ticks);
+void perf_extras(uint32_t ticks);
+void perf_most_reset(void);
 void perf_save(uint32_t ticks);
 // A frame is done: the vblank count now, ticks it took in all (with
 // PERF_COPY, added before), blocks of music ready (-1: not playing).

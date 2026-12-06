@@ -34,6 +34,7 @@
 
 // ---- bottom screen layout ----
 #define TAB_H       20
+#define HEADER_H    16              // the top screen's strip with the clock
 #define ROW_H       16
 #define ROWS        9
 #define LIST_Y      20

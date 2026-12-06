@@ -63,7 +63,15 @@
 
 static int16_t ring_l[RING_BLOCKS * BLOCK_FRAMES] __attribute__((aligned(32)));
 static int16_t ring_r[RING_BLOCKS * BLOCK_FRAMES] __attribute__((aligned(32)));
-static uint16_t cover[DSA_COVER_SIZE * DSA_COVER_SIZE] __attribute__((aligned(32)));
+static uint16_t covers[2][DSA_COVER_SIZE * DSA_COVER_SIZE] __attribute__((aligned(32)));
+static uint16_t *cover = covers[0];     // the one playing's
+// The next one's, read a piece at a time in the frames' spare time once it's
+// opened (player_next_cover_step): it comes on with the song (gapless,
+// Next), not read then (32 KiB, about 20 ms on the DS).
+static uint16_t *nxt_cover = covers[1];
+static uint32_t nxt_cover_got;          // bytes of it read (NXT_COVER_NONE: it can't be)
+#define NXT_COVER_NONE  0xFFFFFFFFu
+#define NXT_COVER_STEP  2048            // read at a time (from the second on: whole sectors)
 static bool ring_mono[RING_BLOCKS];     // only mono songs (or silence) in it: the right is the left
 
 // A song being read: the one playing, or the one after it.
@@ -612,6 +620,8 @@ static void song_close(Song *s)
         fclose(s->f);
     s->f = NULL;
     s->file_pos = -1;
+    if (s == &nxt)
+        nxt_cover_got = 0;
 }
 
 static void close_file(void)
@@ -631,6 +641,8 @@ static bool song_open(Song *s, const char *path, char *err, int err_size)
     const Song *other = s == &cur ? &nxt : &cur;
     s->stage = other->stage == stages[0] ? stages[1] : stages[0];
     s->stage_block = -1;
+    if (s == &nxt)
+        nxt_cover_got = 0;
     s->f = fopen(path, "rb");
     s->file_pos = -1;
     if (s->f == NULL)
@@ -653,12 +665,47 @@ static bool song_open(Song *s, const char *path, char *err, int err_size)
     return true;
 }
 
-// The tags and the cover of the song playing.
-static void read_extras(void)
+// The song playing was the next one (cur = nxt): its cover as read ahead,
+// if all of it was.
+static bool take_next_cover(void)
 {
+    bool all = dsa_cover_ok(&cur.hdr) && nxt_cover_got == cur.hdr.cover_size;
+    nxt_cover_got = 0;
+    if (!all)
+        return false;
+    uint16_t *t = cover;
+    cover = nxt_cover;
+    nxt_cover = t;
+    return true;
+}
+
+// The tags and the cover of the song playing (was_next: it was the next one).
+static void read_extras(bool was_next)
+{
+    uint32_t t0 = perf_ticks();
     dsa_read_tags(cur.f, &cur.hdr, &tags);
-    has_cover = dsa_read_cover(cur.f, &cur.hdr, cover);
+    has_cover = (was_next && take_next_cover()) || dsa_read_cover(cur.f, &cur.hdr, cover);
     cur.file_pos = -1;
+    perf_extras(perf_ticks() - t0);
+}
+
+bool player_next_cover_step(void)
+{
+    if (nxt.f == NULL || !dsa_cover_ok(&nxt.hdr) || nxt_cover_got >= nxt.hdr.cover_size)
+        return false;
+    uint32_t off = nxt.hdr.cover_offset + nxt_cover_got, left = nxt.hdr.cover_size - nxt_cover_got;
+    uint32_t n = NXT_COVER_STEP - off % NXT_COVER_STEP;
+    n = n < left ? n : left;
+    if (song_read(&nxt, (long)off, (uint8_t *)nxt_cover + nxt_cover_got, n) != n)
+    {
+        nxt_cover_got = NXT_COVER_NONE;
+        return false;
+    }
+    nxt_cover_got += n;
+    if (nxt_cover_got == nxt.hdr.cover_size)
+        for (int i = 0; i < DSA_COVER_SIZE * DSA_COVER_SIZE; i++)
+            nxt_cover[i] |= 0x8000;     // opaque (as dsa_read_cover)
+    return true;
 }
 
 static uint32_t ms_to_block(uint32_t ms)
@@ -673,7 +720,8 @@ static uint32_t ms_to_block(uint32_t ms)
 bool player_open(const char *path, uint32_t start_ms, bool play, char *err, int err_size)
 {
     uint32_t t0 = perf_ticks();
-    if (nxt.f != NULL && strcmp(nxt.path, path) == 0)
+    bool was_next = nxt.f != NULL && strcmp(nxt.path, path) == 0;
+    if (was_next)
     {
         // the one ready as the next (gapless): taken as it is, not opened
         // again (finding it in its folders took 10 to 40 ms on the DS)
@@ -699,7 +747,7 @@ bool player_open(const char *path, uint32_t start_ms, bool play, char *err, int 
             return false;
         }
     }
-    read_extras();
+    read_extras(was_next);
 
     underruns = 0;
     uint32_t block = start_ms ? ms_to_block(start_ms) : 0;
@@ -781,7 +829,7 @@ void player_take_next(void)
     nxt.stage = free_stage;
     song0 = nxt0;
     nxt_in = false;
-    read_extras();
+    read_extras(true);
     underruns = 0;
     perf_open(perf_ticks() - t0);
 }

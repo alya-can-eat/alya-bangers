@@ -22,9 +22,12 @@ static uint8_t to5[256];                // 8 bit -> 5 bit, rounded
 // Pure hue in 8 bit: red, yellow, green, cyan, blue, magenta around the ring.
 static void hue_rgb8(int h, int *r, int *g, int *b)
 {
-    h %= CP_HUES;
-    if (h < 0)
-        h += CP_HUES;
+    if (h < 0 || h >= CP_HUES)
+    {
+        h %= CP_HUES;       // (a division: a library call in Thumb code, so only when needed)
+        if (h < 0)
+            h += CP_HUES;
+    }
     int f = h & 255;
     switch (h >> 8)
     {
@@ -71,22 +74,33 @@ Hsv cp_rgb_to_hsv(uint16_t rgb, int keep_h)
     return c;
 }
 
+// The angle of a point with 0 <= mn <= mx, 0 < mx, in CP_HUES steps:
+// 0..192 = 0..45° (atan approximated, < 0.3°).
+static int octant_angle(int mn, int mx)
+{
+    int z = mn * 1024 / mx;                                     // tan, 0..1024
+    return (192 * z + 67 * z * (1024 - z) / 1024) / 1024;
+}
+
+// The angle of (x, y), a: its octant_angle.
+static int angle_in(int x, int y, int a)
+{
+    if (abs(y) > abs(x))
+        a = 384 - a;
+    if (x < 0)
+        a = 768 - a;
+    if (y < 0)
+        a = CP_HUES - a;
+    return a >= CP_HUES ? a - CP_HUES : a;      // (0..CP_HUES: no division)
+}
+
 // Angle of (x, y) with y up, in CP_HUES steps (atan approximated, < 0.3°).
 static int angle_of(int x, int y)
 {
     if (x == 0 && y == 0)
         return 0;
     int ax = abs(x), ay = abs(y);
-    int mn = ax < ay ? ax : ay, mx = ax < ay ? ay : ax;
-    int z = mn * 1024 / mx;                                     // tan, 0..1024
-    int a = (192 * z + 67 * z * (1024 - z) / 1024) / 1024;      // 0..192 = 0..45°
-    if (ay > ax)
-        a = 384 - a;
-    if (x < 0)
-        a = 768 - a;
-    if (y < 0)
-        a = CP_HUES - a;
-    return a % CP_HUES;
+    return angle_in(x, y, octant_angle(ax < ay ? ax : ay, ax < ay ? ay : ax));
 }
 
 int cp_hue_at(int x, int y)
@@ -149,6 +163,14 @@ static void make_ring(void)
 {
     for (int i = 0; i < 256; i++)
         to5[i] = (uint8_t)((i * 31 + 127) / 255);
+    // each octant's angles once (a division each), the other seven mirror
+    // them: about 800 divisions instead of 6'400 (the Theme page's first
+    // opening took 85 ms on the DS)
+    enum { N = CP_R_OUT + 1 };
+    int16_t *oct = malloc(N * N * sizeof(int16_t));
+    if (oct)
+        for (int i = 0; i < N * N; i++)
+            oct[i] = -1;
     for (int y = 0; y < D; y++)
     {
         for (int x = 0; x < D; x++)
@@ -157,13 +179,24 @@ static void make_ring(void)
             uint16_t c = 0;
             if (d2 >= CP_R_IN * CP_R_IN && d2 <= CP_R_OUT * CP_R_OUT)
             {
+                int ax = abs(dx), ay = abs(dy), mn = ax < ay ? ax : ay, mx = ax < ay ? ay : ax;
+                int a;
+                if (oct == NULL)
+                    a = angle_of(dx, -dy);
+                else
+                {
+                    if (oct[mx * N + mn] < 0)
+                        oct[mx * N + mn] = (int16_t)octant_angle(mn, mx);
+                    a = angle_in(dx, -dy, oct[mx * N + mn]);
+                }
                 int r, g, b;
-                hue_rgb8(angle_of(dx, -dy), &r, &g, &b);
+                hue_rgb8(a, &r, &g, &b);
                 c = COLOR(to5[r], to5[g], to5[b]);
             }
             img[y * D + x] = c;
         }
     }
+    free(oct);
 }
 
 static void make_triangle(int h)
@@ -231,19 +264,20 @@ void cp_draw(Canvas *cv, int dx, Hsv c)
     }
     if (img_h != c.h)
         make_triangle(c.h);
-    for (int y = 0; y < D; y++)
+    // the columns inside the clip, worked out once
+    int x0 = cv->cx0 - (X0 + dx), x1 = cv->cx1 - (X0 + dx);
+    x0 = x0 < 0 ? 0 : x0;
+    x1 = x1 > D ? D : x1;
+    for (int y = 0; y < D && x1 > x0; y++)
     {
         int sy = Y0 + y;
         if (sy < cv->cy0 || sy >= cv->cy1)
             continue;
         const uint16_t *src = img + y * D;
-        uint16_t *dst = cv->px + sy * SCREEN_W;
-        for (int x = 0; x < D; x++)
-        {
-            int sx = X0 + dx + x;
-            if (src[x] && sx >= cv->cx0 && sx < cv->cx1)
-                dst[sx] = src[x];
-        }
+        uint16_t *dst = cv->px + sy * SCREEN_W + X0 + dx;
+        for (int x = x0; x < x1; x++)
+            if (src[x])
+                dst[x] = src[x];
     }
     // the hue on the ring, the colour in the triangle
     float a = (float)c.h * (PI2 / CP_HUES), mid = (CP_R_IN + CP_R_OUT) / 2.0f;

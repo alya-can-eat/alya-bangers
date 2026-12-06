@@ -829,9 +829,9 @@ static void clock_text(const struct tm *t, char *buf, int size)
 
 static void header(void)
 {
-    if (!gfx_rows_seen(T, 0, 16))
+    if (!gfx_rows_seen(T, 0, HEADER_H))
         return;
-    gfx_fill(T, 0, 0, SCREEN_W, 16, C_PANEL);
+    gfx_fill(T, 0, 0, SCREEN_W, HEADER_H, C_PANEL);
     time_t now = time(NULL);
     struct tm tmv;
     localtime_r(&now, &tmv);
@@ -1615,21 +1615,39 @@ static HOT void bg_rows_make(uint16_t *out, int y0, int y1)
 #define AVG(x, y) (((x) & (y)) + ((((x) ^ (y)) & 0x7BDE7BDE) >> 1))
 
 // dst = a with k quarters of b (b = NULL: the color pair bc), two pixels at a time
+// (each k, and b or bc, its own loop: no choosing per pixel)
+#define QUARTERS_LOOP(expr)                                     \
+    do                                                          \
+    {                                                           \
+        if (b)                                                  \
+            for (int i = 0; i < words; i++)                     \
+            {                                                   \
+                uint32_t x = a[i], y = b[i];                    \
+                (void)x, (void)y;                               \
+                dst[i] = (expr) | 0x80008000;                   \
+            }                                                   \
+        else                                                    \
+            for (int i = 0; i < words; i++)                     \
+            {                                                   \
+                uint32_t x = a[i], y = bc;                      \
+                (void)x, (void)y;                               \
+                dst[i] = (expr) | 0x80008000;                   \
+            }                                                   \
+    } while (0)
 static HOT void quarters(uint32_t *dst, const uint32_t *a, const uint32_t *b, uint32_t bc, int k, int words)
 {
-    for (int i = 0; i < words; i++)
-    {
-        uint32_t x = a[i], y = b ? b[i] : bc;
-        uint32_t half = AVG(x, y);
-        uint32_t r;
-        if (k <= 0) r = x;
-        else if (k == 1) r = AVG(x, half);
-        else if (k == 2) r = half;
-        else if (k == 3) r = AVG(y, half);
-        else r = y;
-        dst[i] = r | 0x80008000;
-    }
+    if (k <= 0)
+        QUARTERS_LOOP(x);
+    else if (k == 1)
+        QUARTERS_LOOP(AVG(x, AVG(x, y)));
+    else if (k == 2)
+        QUARTERS_LOOP(AVG(x, y));
+    else if (k == 3)
+        QUARTERS_LOOP(AVG(y, AVG(x, y)));
+    else
+        QUARTERS_LOOP(y);
 }
+#undef QUARTERS_LOOP
 
 static void bg_swap(void)
 {

@@ -964,9 +964,40 @@ PROF static void prof_slide_b(void) { prof_draw(); }
 PROF static void prof_slide_c(void) { prof_draw(); }
 PROF static void prof_slide_real(void) { tap(128, BAR_Y + 14); run(SLIDE_TICKS + 6); tap(128, BAR_Y + 14); run(SLIDE_TICKS + 6); }
 PROF static void prof_browse_real(void) { next_song(false); run(60); }
+PROF static void prof_slide_1(void) { prof_draw(); }
+PROF static void prof_slide_2(void) { prof_draw(); }
+PROF static void prof_slide_3(void) { prof_draw(); }
+PROF static void prof_slide_4(void) { prof_draw(); }
+static void (*const prof_slide_n[4])(void) = { prof_slide_1, prof_slide_2, prof_slide_3, prof_slide_4 };
 
 static int profile(void)
 {
+    if (getenv("PROF_ANY"))
+    {
+        // (another card: its first songs, the first one with a cover)
+        uint32_t q[6], n = 0;
+        for (uint32_t t = 0; t < lib_track_count() && n < 6; t++)
+            q[n++] = t;
+        play_tracks(q, (int)n, 0, false, SA_PUT);
+        run(60);
+        for (uint32_t k = 0; k < n && player_cover() == NULL; k++)
+        {
+            next_song(false);
+            run(60);
+        }
+        printf("cover %p\n", (void *)player_cover());
+        slide_to(true);
+        run(SLIDE_TICKS + 30);
+        for (int i = 0; i < 4; i++)
+        {
+            app.slide = SLIDE_TICKS * (i + 1) / 5;
+            prof_slide_n[i]();
+        }
+        app.slide = SLIDE_TICKS;
+        run(10);
+        prof_slide_real();
+        return 0;
+    }
     uint32_t q[6] = { demo_track("Bandcamp/Nightglass/Afterglow Arcade/03 Midnight Tram.dsa"),
                       demo_track("Bandcamp/Polar Moth/Frostbyte/01 Snowfield.dsa"),
                       demo_track("Bandcamp/Sölve/Orbit/01 Solstice.dsa"),
@@ -1709,23 +1740,32 @@ int main(int argc, char **argv)
                wholes, unlike);
         check(checked > 10 && unlike == 0 && wholes >= 4,
               "after a song change, the background fading in: each step drawn whole, like whole all the way");
-        // to the browser and back: the cover moving, never anything left out under it
+        // to the browser and back: the cover moving, never anything left out
+        // under it; drawn without the clock's strip, like whole
         {
-            int bad = 0, n = 0;
+            int bad = 0, n = 0, unlike = 0, wholes = 0;
+            uint32_t from = perf_logged;
             slide_to(false);
             for (int i = 0; i < SLIDE_TICKS + 6; i++, n++)
             {
                 tick(0);
                 bad += !top_hole_like_none();
+                if (perf_log[(perf_logged - 1) % PERF_LOG].draw[0])
+                    unlike += !top_like_whole_keep();
             }
             slide_to(true);
             for (int i = 0; i < SLIDE_TICKS + 6; i++, n++)
             {
                 tick(0);
                 bad += !top_hole_like_none();
+                if (perf_log[(perf_logged - 1) % PERF_LOG].draw[0])
+                    unlike += !top_like_whole_keep();
             }
-            printf("sliding to the browser and back: %d drawings, %d with something left out under the cover\n", n, bad);
-            check(bad == 0, "sliding: the background left out under the cover never shows");
+            wholes = top_wholes_since(from);
+            printf("sliding to the browser and back: %d drawings, %d with something left out under the cover, "
+                   "%d unlike whole, the top drawn whole %d times\n", n, bad, unlike, wholes);
+            check(bad == 0 && unlike == 0 && wholes <= 6,
+                  "sliding: the background left out under the cover never shows; but for the clock's strip, like whole");
         }
     }
     press(KEY_START);   // pause
@@ -6193,6 +6233,30 @@ int main(int argc, char **argv)
                    skips, thumbs, with_open, early);
             check(thumbs == 1 && with_open == 1 && early == 0 && np >= 0 && app.thumb_track == queue_track(np),
                   "a song change: the Next picture read once, from the next song as it's opened");
+        }
+        // its cover read ahead meanwhile, a piece each frame: Next takes it
+        // as it is (not read in the change's frame), the same as read then
+        {
+            int np = queue_next_pos(true);
+            char path[700];
+            snprintf(path, sizeof(path), "%s/%s", music_root, lib_path(queue_track(np)));
+            FILE *f = fopen(path, "rb");
+            DsaHeader h;
+            char err[64];
+            static uint16_t want[DSA_COVER_SIZE * DSA_COVER_SIZE];
+            bool has = f && dsa_read_header(f, &h, err, sizeof(err)) && dsa_read_cover(f, &h, want);
+            if (f)
+                fclose(f);
+            bool done = !player_next_cover_step();      // (all of it read by now)
+            const uint16_t *before = player_cover();
+            press(KEY_R);
+            run(2);
+            const uint16_t *now = player_cover();
+            bool same = has && now && memcmp(now, want, sizeof(want)) == 0;
+            printf("Next: its cover read ahead %s, taken %s, %s\n", done ? "all" : "not all",
+                   now != before ? "as it was" : "read again", same ? "the same as read then" : "NOT the same");
+            check(has && done && now != before && same,
+                  "Next: the cover read ahead in the frames before, taken as it is, the same as read then");
         }
     }
 

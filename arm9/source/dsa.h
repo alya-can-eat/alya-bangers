@@ -55,6 +55,8 @@ bool dsa_read_tags(FILE *f, const DsaHeader *h, DsaTags *t);
 
 // Reads the 128x128 cover (BGR555, ready for VRAM) into dst.
 bool dsa_read_cover(FILE *f, const DsaHeader *h, uint16_t *dst);
+// The file has a cover of that size (dsa_read_cover can read it).
+bool dsa_cover_ok(const DsaHeader *h);
 
 // Reads the 32x32 thumbnail into dst.
 bool dsa_read_thumb(FILE *f, const DsaHeader *h, uint16_t *dst);

@@ -194,6 +194,7 @@ typedef struct {
     uint32_t sum[PERF_PARTS], max[PERF_PARTS], all_sum, all_max;    // 10 us
     uint32_t whole[2], parts[2];
     uint32_t sd_kib, eq, songs, opens, dropouts;
+    uint32_t open_most, extras_most;        // 10 us
     int ring_min;
     bool stopped;
 } Sum;
@@ -302,6 +303,8 @@ static void scene_end(bool stopped)
     s->frames = to - from;
     s->ring_min = -1;
     s->dropouts = perf.dropouts - b.drop0;
+    s->open_most = (uint32_t)((uint64_t)perf.open_most * 100000 / PERF_HZ);
+    s->extras_most = (uint32_t)((uint64_t)perf.extras_most * 100000 / PERF_HZ);
     for (uint32_t k = from; k < to; k++)
     {
         const PerfLog *l = &perf_log[k % PERF_LOG];
@@ -342,9 +345,12 @@ static void scene_end(bool stopped)
         w(" %s %s/%s", names[p], ms(s->sum[p] / n), ms(s->max[p]));
     w("\ndrawn: top %lu whole, %lu in parts; bottom %lu whole, %lu in parts\n", (unsigned long)s->whole[0],
         (unsigned long)s->parts[0], (unsigned long)s->whole[1], (unsigned long)s->parts[1]);
-    w("music: %lu KiB read, %lu samples equalized, ring %d at the lowest, %lu dropouts; songs changed %lu, opened %lu\n",
+    w("music: %lu KiB read, %lu samples equalized, ring %d at the lowest, %lu dropouts; songs changed %lu, opened %lu",
         (unsigned long)s->sd_kib, (unsigned long)s->eq, s->ring_min, (unsigned long)s->dropouts,
         (unsigned long)s->songs, (unsigned long)s->opens);
+    if (s->open_most || s->extras_most)
+        w(" (an open %s ms at the most; tags and cover read %s ms at the most)", ms(s->open_most), ms(s->extras_most));
+    w("\n");
     wstr(frames_header());
     char line[DEBUG_LINE_MAX];
     for (uint32_t k = from; k < to; k++)
@@ -525,6 +531,7 @@ static bool step(uint32_t *down, uint32_t *rep, uint32_t *held, int *tx, int *ty
             b.in_scene = true;
             b.from = perf_logged;
             b.drop0 = perf.dropouts;
+            perf_most_reset();
         }
         break;
     case OP_DONE:

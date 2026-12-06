@@ -115,6 +115,22 @@ void perf_open(uint32_t ticks)
     perf.open_last = ticks;
     if (ticks > perf.open_max)
         perf.open_max = ticks;
+    if (ticks > perf.open_most)
+        perf.open_most = ticks;
+}
+
+void perf_extras(uint32_t ticks)
+{
+    perf.extras_last = ticks;
+    if (ticks > perf.extras_max)
+        perf.extras_max = ticks;
+    if (ticks > perf.extras_most)
+        perf.extras_most = ticks;
+}
+
+void perf_most_reset(void)
+{
+    perf.open_most = perf.extras_most = 0;
 }
 
 void perf_save(uint32_t ticks)

@@ -149,11 +149,15 @@ bool dsa_read_tags(FILE *f, const DsaHeader *h, DsaTags *t)
     return ok;
 }
 
+bool dsa_cover_ok(const DsaHeader *h)
+{
+    return (h->flags & DSA_FLAG_COVER) && h->cover_width == DSA_COVER_SIZE && h->cover_height == DSA_COVER_SIZE
+           && h->cover_size == DSA_COVER_SIZE * DSA_COVER_SIZE * 2;
+}
+
 bool dsa_read_cover(FILE *f, const DsaHeader *h, uint16_t *dst)
 {
-    if (!(h->flags & DSA_FLAG_COVER) || h->cover_width != DSA_COVER_SIZE
-        || h->cover_height != DSA_COVER_SIZE
-        || h->cover_size != DSA_COVER_SIZE * DSA_COVER_SIZE * 2)
+    if (!dsa_cover_ok(h))
         return false;
     if (fseek(f, h->cover_offset, SEEK_SET) != 0 || fread(dst, 1, h->cover_size, f) != h->cover_size)
         return false;
