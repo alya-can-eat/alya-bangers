@@ -13,6 +13,7 @@
 #include "fold_tables.h"
 #include "i18n.h"
 #include "search.h"
+#include "stats.h"
 #include "util.h"
 
 // ------------------------------------------------------------ folding
@@ -343,8 +344,8 @@ static bool match_ix(uint32_t v, int k, const Query *q, int *rank, SearchMark *m
         return false;
     const uint16_t *b = ix.b + o, *qb = q->f.b;
     uint16_t q0 = qb[0];
-    int best = -1, best_rank = 3;
-    for (int i = 0; i + qn <= n && best_rank > 0; i++)
+    int best = -1, best_rank = 3, last = n - qn;
+    for (int i = 0; i <= last; i++)
     {
         if (b[i] != q0)
             continue;
@@ -358,6 +359,8 @@ static bool match_ix(uint32_t v, int k, const Query *q, int *rank, SearchMark *m
         {
             best = i;
             best_rank = r;
+            if (r < 2)
+                break;      // (the start: only at 0; a word start after it: the first one is it)
         }
     }
     if (best < 0)
@@ -796,10 +799,20 @@ static const char *title_of(uint32_t t, char *buf, int size)
     return buf;
 }
 
+// A song's title (its file's name without one): the text only looked up
+// when it's searched as text (not over the index).
+static bool match_title(uint32_t t, int *rank, SearchMark *m)
+{
+    uint32_t v = lib_track(t)->title;
+    if (use_ix && v != LIB_NONE && v < ix.n_values)
+        return match_value(v, NULL, rank, m);
+    char title[256];
+    return match_value(v, title_of(t, title, sizeof(title)), rank, m);
+}
+
 // A song with filters on: does the query match where the search looks?
 static bool song_matches(uint32_t t, int in, int *rank, SearchMark *m)
 {
-    char title[256];
     memset(m, 0, sizeof(*m));
     if (sr.name.f.n == 0)
     {
@@ -808,7 +821,7 @@ static bool song_matches(uint32_t t, int in, int *rank, SearchMark *m)
     }
     if (in == IN_ALL || in == IN_SONGS)
     {
-        if (match_value(lib_track(t)->title, title_of(t, title, sizeof(title)), rank, m))
+        if (match_title(t, rank, m))
             return true;
     }
     SearchMark other;
@@ -835,6 +848,82 @@ static bool song_matches(uint32_t t, int in, int *rank, SearchMark *m)
     return false;
 }
 
+// The results of the queries typed so far ("l", "lo", "lov"), as they were
+// found (by section, each in its own order): a letter typed after one only
+// looks at its results again (a name with "lov" in it has "lo" in it), a
+// letter deleted at the shorter query's own; not at the whole library.
+typedef struct {
+    uint16_t sec, count;    // count: a tag's songs
+    uint32_t id;
+} Found;
+
+#define LEVELS 12
+typedef struct {
+    char q[128];
+    bool pinyin;            // its pinyin had letters (" " has none: " n" may find more)
+    int n;
+    Found *fd;
+} Level;
+
+static Level lv[LEVELS];        // each one's query starts with the one before
+static int n_lv;
+static struct {
+    int im;
+    SearchFilter f;
+    uint32_t fp, stats, groups;
+} lv_for;                       // what they were searched with
+static Found *found;            // this search's (then kept as a level)
+static int found_cap, narrowed;
+
+int search_narrowed(void)
+{
+    return narrowed;
+}
+
+static void levels_drop(int from)
+{
+    for (; n_lv > from; n_lv--)
+        free(lv[n_lv - 1].fd);
+}
+
+void search_forget(void)
+{
+    levels_drop(0);
+    free(found);
+    found = NULL;
+    found_cap = 0;
+}
+
+// A result found again: does it still match (its rank, its mark, its key)?
+static bool match_found(const Found *fd, const SearchFilter *f, bool songs_only, int *rank, SearchMark *m,
+                        uint32_t *key)
+{
+    uint32_t id = fd->id, v;
+    switch (fd->sec)
+    {
+    case SEC_ARTISTS:
+        v = lib_group_name((int)id);
+        *key = v;
+        return match_value(v, lib_value(v), rank, m);
+    case SEC_ALBUMS:
+        v = lib_album(id)->name;
+        *key = id;
+        return match_value(v, lib_value(v), rank, m);
+    case SEC_SONGS:
+        *key = lib_track(id)->title_sort;
+        if (songs_only)
+            return song_passes(id, f) && song_matches(id, f->in, rank, m);
+        return match_title(id, rank, m);
+    default:
+        v = TAG_ITEM_VALUE(id);
+        *key = v;
+        if (!match_value(v, lib_value(v), rank, m))
+            return false;
+        m->count = fd->count;
+        return true;
+    }
+}
+
 int search_run(const char *query, int im, const SearchFilter *f, Item *out, SearchMark *marks, int cap)
 {
     if (!lib_loaded() || cap < 4)
@@ -844,25 +933,67 @@ int search_run(const char *query, int im, const SearchFilter *f, Item *out, Sear
     sr.use_pinyin = im == IM_PINYIN;
     use_ix = !long_way && !sr.name.any_acc && !sr.pinyin.any_acc && sr.name.f.n > 0 && ix_ready();
     bool songs_only = search_songs_filtered(f);
+    size_t ql = strlen(query);
     if (sr.name.f.n == 0 && !songs_only)
         return 0;
+    // the shortest results to look at again: the longest query kept that
+    // this one starts with (the others go: typed after it, then deleted)
+    const Level *from = NULL;
+    if (!long_way)
+    {
+        if (n_lv && (im != lv_for.im || memcmp(f, &lv_for.f, sizeof(*f)) != 0 || lv_for.fp != lib_fingerprint()
+                     || lv_for.stats != stats_changes() || lv_for.groups != lib_groups_made()))
+            levels_drop(0);
+        int k = 0;
+        while (k < n_lv && strncmp(query, lv[k].q, strlen(lv[k].q)) == 0
+               && (strlen(lv[k].q) == ql || lv[k].pinyin || !sr.use_pinyin))
+            k++;
+        levels_drop(k);
+        from = k > 0 && sr.name.f.n > 0 ? &lv[k - 1] : NULL;
+    }
 
     int max_hits = cap;
     Hit *hits = malloc(max_hits * sizeof(Hit));
     if (hits == NULL)
         return 0;
-    int nh = 0, rank;
+    if (!long_way && found_cap < max_hits)
+    {
+        Found *fd = realloc(found, (size_t)max_hits * sizeof(Found));
+        if (fd)
+        {
+            found = fd;
+            found_cap = max_hits;
+        }
+    }
+    bool keep = !long_way && found_cap >= max_hits;     // (the long way: as if it hadn't been)
+    int nh = 0, nf = 0, rank;
     SearchMark m;
+    uint32_t key;
     const uint32_t *by_title = lib_title_order();   // (the songs come in order)
-    if (songs_only)
+#define FOUND(sec_, id_, count_) \
+    do { if (keep) found[nf++] = (Found){ (uint16_t)(sec_), (uint16_t)(count_), (id_) }; } while (0)
+    if (from)
+    {
+        narrowed++;
+        for (int i = 0; i < from->n && nh < max_hits; i++)
+        {
+            Found fd = from->fd[i];
+            if (match_found(&fd, f, songs_only, &rank, &m, &key))
+            {
+                hits[nh++] = hit(rank, fd.sec, key, fd.id, m);
+                FOUND(fd.sec, fd.id, fd.count);
+            }
+        }
+    }
+    else if (songs_only)
     {
         for (uint32_t i = 0; i < lib_track_count() && nh < max_hits; i++)
         {
             uint32_t t = by_title ? by_title[i] : i;
             if (song_passes(t, f) && song_matches(t, f->in, &rank, &m))
             {
-                uint32_t key = lib_track(t)->title_sort;
-                hits[nh++] = hit(rank, SEC_SONGS, key, t, m);
+                hits[nh++] = hit(rank, SEC_SONGS, lib_track(t)->title_sort, t, m);
+                FOUND(SEC_SONGS, t, 0);
             }
         }
     }
@@ -873,14 +1004,20 @@ int search_run(const char *query, int im, const SearchFilter *f, Item *out, Sear
             {
                 uint32_t v = lib_group_name(g);
                 if (v != LIB_NONE && match_value(v, lib_value(v), &rank, &m))
+                {
                     hits[nh++] = hit(rank, SEC_ARTISTS, v, (uint32_t)g, m);
+                    FOUND(SEC_ARTISTS, (uint32_t)g, 0);
+                }
             }
         if (f->in == IN_ALL || f->in == IN_ALBUMS)
             for (uint32_t a = 0; a < lib_album_count() && nh < max_hits; a++)
             {
                 uint32_t v = lib_album(a)->name;
                 if (match_value(v, lib_value(v), &rank, &m))
+                {
                     hits[nh++] = hit(rank, SEC_ALBUMS, a, a, m);
+                    FOUND(SEC_ALBUMS, a, 0);
+                }
             }
         if (f->in == IN_ALL)
         {
@@ -892,18 +1029,45 @@ int search_run(const char *query, int im, const SearchFilter *f, Item *out, Sear
                 {
                     m.count = tv->count;
                     hits[nh++] = hit(rank, SEC_TAG + tv->key, tv->value, TAG_ITEM(tv->key, tv->value), m);
+                    FOUND(SEC_TAG + tv->key, TAG_ITEM(tv->key, tv->value), tv->count);
                 }
             }
         }
         if (f->in == IN_ALL || f->in == IN_SONGS)
         {
-            char title[256];
             for (uint32_t i = 0; i < lib_track_count() && nh < max_hits; i++)
             {
                 uint32_t t = by_title ? by_title[i] : i;
-                if (match_value(lib_track(t)->title, title_of(t, title, sizeof(title)), &rank, &m))
+                if (match_title(t, &rank, &m))
+                {
                     hits[nh++] = hit(rank, SEC_SONGS, lib_track(t)->title_sort, t, m);
+                    FOUND(SEC_SONGS, t, 0);
+                }
             }
+        }
+    }
+#undef FOUND
+    // kept for the next letter: all of them found (none left out at
+    // max_hits), a query not kept yet
+    if (keep && nh < max_hits && ql < sizeof(lv[0].q) && n_lv < LEVELS && (n_lv == 0 || ql > strlen(lv[n_lv - 1].q)))
+    {
+        Found *fd = malloc((nf ? nf : 1) * sizeof(Found));
+        if (fd)
+        {
+            if (n_lv == 0)
+            {
+                lv_for.im = im;
+                lv_for.f = *f;
+                lv_for.fp = lib_fingerprint();
+                lv_for.stats = stats_changes();
+                lv_for.groups = lib_groups_made();
+            }
+            Level *l = &lv[n_lv++];
+            memcpy(l->q, query, ql + 1);
+            l->pinyin = sr.pinyin.f.n > 0 || sr.name.f.n == 0;
+            l->n = nf;
+            l->fd = fd;
+            memcpy(fd, found, nf * sizeof(Found));
         }
     }
     if (long_way)

@@ -83,6 +83,8 @@ uint32_t lib_find_path(const char *rel);
 // ---- artists: tracks grouped by artist value, optionally ignoring case ----
 
 void lib_group_artists(bool case_sensitive);
+// How many times the groups were made (another number: other groups).
+uint32_t lib_groups_made(void);
 int lib_group_count(void);
 // Spelling shown for a group (the most common one), LIB_NONE = "(no artist)".
 uint32_t lib_group_name(int g);

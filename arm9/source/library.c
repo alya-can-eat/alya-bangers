@@ -417,8 +417,16 @@ bool casefold_equal(const char *a, const char *b)
 
 // A song with several artists (several values of its artist tag) is in the
 // group of each of them.
+static uint32_t groups_made;
+
+uint32_t lib_groups_made(void)
+{
+    return groups_made;
+}
+
 void lib_group_artists(bool case_sensitive)
 {
+    groups_made++;
     kept_forget();                  // (the artists differ, the library may be another)
     free(group_name);
     free(group_rank);
@@ -700,9 +708,46 @@ const uint32_t *lib_title_order(void)
         title_order = malloc(n_tracks * sizeof(uint32_t));
         if (title_order == NULL)
             return NULL;
+        // by title_sort, the same ones in track order: by its digits, the
+        // lowest first, each pass keeping the order of the last (much
+        // quicker than comparing on the DS: no qsort, a few passes)
+        enum { BITS = 11, BUCKETS = 1 << BITS };
+        uint32_t *tmp = malloc(n_tracks * sizeof(uint32_t));
+        uint32_t *count = malloc(BUCKETS * sizeof(uint32_t));
+        uint32_t top = 0;
         for (uint32_t i = 0; i < n_tracks; i++)
+        {
             title_order[i] = i;
-        qsort(title_order, n_tracks, sizeof(uint32_t), cmp_title_order);
+            top |= tracks[i].title_sort;
+        }
+        if (tmp == NULL || count == NULL)
+            qsort(title_order, n_tracks, sizeof(uint32_t), cmp_title_order);
+        else
+        {
+            uint32_t *from = title_order, *to = tmp;
+            for (int shift = 0; shift < 32 && (shift == 0 || (top >> shift)); shift += BITS)
+            {
+                memset(count, 0, BUCKETS * sizeof(uint32_t));
+                for (uint32_t i = 0; i < n_tracks; i++)
+                    count[(tracks[from[i]].title_sort >> shift) & (BUCKETS - 1)]++;
+                uint32_t sum = 0;
+                for (int b = 0; b < BUCKETS; b++)
+                {
+                    uint32_t c = count[b];
+                    count[b] = sum;
+                    sum += c;
+                }
+                for (uint32_t i = 0; i < n_tracks; i++)
+                    to[count[(tracks[from[i]].title_sort >> shift) & (BUCKETS - 1)]++] = from[i];
+                uint32_t *t = from;
+                from = to;
+                to = t;
+            }
+            if (from != title_order)
+                memcpy(title_order, from, n_tracks * sizeof(uint32_t));
+        }
+        free(tmp);
+        free(count);
     }
     return title_order;
 }

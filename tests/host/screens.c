@@ -75,10 +75,11 @@ static void press(uint32_t key)
     run(2);
 }
 
+// (the stylus going down shows in the keys pressed, as on the DS)
 static void tap(int x, int y)
 {
     sim_set_touch(x, y);
-    tick(KEY_TOUCH);
+    tick_down(KEY_TOUCH);
     tick(KEY_TOUCH);
     run(2);
 }
@@ -87,7 +88,10 @@ static void hold(int x, int y, int ticks)
 {
     sim_set_touch(x, y);
     for (int i = 0; i < ticks; i++)
-        tick(KEY_TOUCH);
+        if (i == 0)
+            tick_down(KEY_TOUCH);
+        else
+            tick(KEY_TOUCH);
 }
 
 static void drag_to(int x, int y, int steps)
@@ -3062,6 +3066,27 @@ int main(int argc, char **argv)
         n = search_run("ви", IM_CYR, &f, it, mk, item_cap);
         check(n == 3 && mk[0].count == 2, "\"ви\" finds Винил and Витор");
         {
+            // the songs by title (by its digits, no comparing): each once, in
+            // title order, the same titles in track order
+            const uint32_t *to = lib_title_order();
+            uint32_t nt = lib_track_count();
+            bool sorted = to != NULL;
+            uint8_t *seen = calloc(nt, 1);
+            for (uint32_t i = 0; sorted && i < nt; i++)
+            {
+                sorted = to[i] < nt && !seen[to[i]];
+                if (sorted)
+                    seen[to[i]] = 1;
+                if (sorted && i > 0)
+                {
+                    uint32_t a = lib_track(to[i - 1])->title_sort, b = lib_track(to[i])->title_sort;
+                    sorted = a < b || (a == b && to[i - 1] < to[i]);
+                }
+            }
+            free(seen);
+            check(sorted, "the songs by title: each once, in order (the same titles in track order)");
+        }
+        {
             // the names folded once (the index) find just what folding them
             // at each search found: the same rows, the same marks
             static const struct { const char *q; int im; } qs[] = {
@@ -3095,6 +3120,70 @@ int main(int argc, char **argv)
                     total++;
                 }
             check(built && same == total, "the names folded once find what folding them each time found");
+
+            // a letter typed after the last search only looks at its results
+            // again: the same as searching it all ("lov" after "lo"; " x"
+            // after " " (pinyin: no letters yet) looks at everything)
+            static const struct { const char *q[7]; int im; } typed[] = {
+                { { "l", "lo", "lov", "love" }, IM_ABC }, { { "g", "go", "gol", "golm", "golmo" }, IM_ABC },
+                { { "l", "lo", "lov", "lo", "l", "lu", "lun" }, IM_ABC }, { { "go", "gol", "go", "gö", "göl" }, IM_ABC },
+                { { "x", "xi", "x", "xin", "xi" }, IM_PINYIN }, { { " ", " x", " ", " x" }, IM_PINYIN },
+                { { "g", "gö", "göl" }, IM_ABC }, { { "golden", "golden ", "golden h" }, IM_ABC },
+                { { "a", "a ", "a b", "a be" }, IM_ABC }, { { "ら", "らび" }, IM_KANA },
+                { { "l", "lu", "luo", "luox", "luoxinghan" }, IM_PINYIN }, { { " ", " x", " xi" }, IM_PINYIN },
+                { { "x", "xi", "xin" }, IM_PINYIN }, { { "в", "ви", "вин" }, IM_CYR }, { { "e", "ev" }, IM_ABC },
+            };
+            int narrowed = search_narrowed(), steps = 0;
+            same = total = 0;
+            for (unsigned k = 0; k < sizeof(typed) / sizeof(typed[0]); k++)
+                for (int in = IN_ALL; in <= IN_COUNT; in++)
+                {
+                    SearchFilter g = f;
+                    if (in < IN_COUNT)
+                        g.in = (uint8_t)in;
+                    else
+                        g.played = PLAYED_NEVER;    // (filters on the songs: the songs only)
+                    search_forget();
+                    for (int s = 0; s < 7 && typed[k].q[s]; s++)
+                    {
+                        int a1 = search_run(typed[k].q[s], typed[k].im, &g, it, mk, cap);
+                        search_long_way(true);
+                        int a2 = search_run(typed[k].q[s], typed[k].im, &g, it2, mk2, cap);
+                        search_long_way(false);
+                        bool ok = a1 == a2;
+                        for (int r = 0; ok && r < a1; r++)
+                            ok = it[r].kind == it2[r].kind && it[r].id == it2[r].id && mk[r].start == mk2[r].start
+                                 && mk[r].len == mk2[r].len && mk[r].via == mk2[r].via && mk[r].count == mk2[r].count;
+                        if (!ok)
+                            printf("  typed \"%s\" in %d: %d rows, all searched %d\n", typed[k].q[s], in, a1, a2);
+                        same += ok;
+                        total++;
+                        steps += s > 0;
+                    }
+                }
+            narrowed = search_narrowed() - narrowed;
+            {
+                // the artists grouped again in between (case sensitive, in
+                // the settings over the search): searched anew
+                search_forget();
+                search_run("kiv", IM_ABC, &f, it, mk, cap);
+                lib_group_artists(!app.set.case_sensitive);     // (kensei umino and Kensei Umino: one more)
+                int a1 = search_run("kiva", IM_ABC, &f, it, mk, cap);
+                search_long_way(true);
+                int a2 = search_run("kiva", IM_ABC, &f, it2, mk2, cap);
+                search_long_way(false);
+                bool ok = a1 == a2;
+                for (int r = 0; ok && r < a1; r++)
+                    ok = it[r].kind == it2[r].kind && it[r].id == it2[r].id;
+                lib_group_artists(app.set.case_sensitive);
+                same += ok;
+                total++;
+            }
+            search_forget();
+            printf("typed and deleted: %d of %d searches the same as all searched, %d of %d only again\n", same, total,
+                   narrowed, steps);
+            check(same == total && narrowed > steps * 3 / 4 && narrowed < steps,
+                  "a letter typed or deleted: only the results before again, found the same (not after \" \" in pinyin)");
         }
         n = search_run("kiva", IM_ABC, &f, it, mk, item_cap);
         char first[256];
@@ -5849,7 +5938,10 @@ int main(int argc, char **argv)
             sim_set_touch(kx, ky);
             for (int i = 0; i < 6; i++)
             {
-                tick(KEY_TOUCH);
+                if (i == 0)
+                    tick_down(KEY_TOUCH);
+                else
+                    tick(KEY_TOUCH);
                 if (perf_log[(perf_logged - 1) % PERF_LOG].draw[SCREEN_BOTTOM])
                     unlike += !bottom_like_whole_keep();
             }
@@ -5863,6 +5955,31 @@ int main(int argc, char **argv)
             printf("a key held: the bottom drawn whole %d times, the top %d; %d unlike whole\n", wb, wt, unlike);
             check(wb == 0 && wt == 0 && unlike == 0 && strcmp(app.query, "e") == 0,
                   "a key tapped: only it drawn while held, then the query; like whole");
+            // more letters and ⌫: the results on the top screen, on the
+            // bottom only the key and the query's box
+            from = perf_logged;
+            unlike = 0;
+            int bx, by;
+            check(key_pos('v', K_CHAR, &kx, &ky) && key_pos(0, K_BACK, &bx, &by), "(v and ⌫)");
+            int at[3][2] = { { kx, ky }, { bx, by }, { kx, ky } };
+            for (int k = 0; k < 3; k++)
+            {
+                sim_set_touch(at[k][0], at[k][1]);
+                for (int i = 0; i < 20; i++)
+                {
+                    if (i == 0)
+                        tick_down(KEY_TOUCH);
+                    else
+                        tick(i < 4 ? KEY_TOUCH : 0);
+                    if (perf_log[(perf_logged - 1) % PERF_LOG].draw[SCREEN_BOTTOM])
+                        unlike += !bottom_like_whole_keep();
+                }
+            }
+            wb = bottom_wholes_since(from);
+            wt = top_wholes_since(from);
+            printf("ev, ⌫, v typed: the bottom drawn whole %d times, the top %d; %d unlike whole\n", wb, wt, unlike);
+            check(wb == 0 && wt >= 3 && unlike == 0 && strcmp(app.query, "ev") == 0,
+                  "letters and ⌫: the bottom only where the key and the query are; like whole");
             tap(240, FIELD_Y + 10);
             run(10);
             press(KEY_B);
@@ -5916,6 +6033,9 @@ int main(int argc, char **argv)
                 slide_to(true);
                 run(SLIDE_TICKS + 30);
             }
+            // (not over a 10 s redraw)
+            while (app.frame % 300 > 300 - BAR_TICKS - 30)
+                run(1);
             uint32_t dur = player_duration_ms();
             if (k == 5)
                 tap(178, 100);
@@ -5982,7 +6102,10 @@ int main(int argc, char **argv)
             {
                 int x = i < KNOB_TICKS ? 40 : 40 + (200 - 40) * (i - KNOB_TICKS) / 60;
                 sim_set_touch(x, 41);
-                tick(KEY_TOUCH);
+                if (i == 0)
+                    tick_down(KEY_TOUCH);
+                else
+                    tick(KEY_TOUCH);
             }
             else
                 tick(0);

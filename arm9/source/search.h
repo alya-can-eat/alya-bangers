@@ -81,6 +81,10 @@ int search_run(const char *query, int im, const SearchFilter *f, Item *out, Sear
 // The library's names folded for the search, n at a time (in a frame's
 // spare time): true while there's more (the first search does the rest).
 bool search_index_step(int n);
+// The results kept for the next letter typed, let go (leaving the search).
+void search_forget(void);
+// (the tests: how many searches looked only at the last one's results)
+int search_narrowed(void);
 // Tests: the names folded at each search, as without the index; is it made.
 void search_long_way(bool on);
 bool search_index_done(void);

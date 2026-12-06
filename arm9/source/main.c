@@ -1492,19 +1492,37 @@ static int search_first_row(void)
 
 // New results (the query or a filter changed): from the top, no highlight
 // until the D-pad asks for it.
+static void search_refresh_as(bool query_only);
+
 static void search_refresh(void)
+{
+    search_refresh_as(false);
+}
+
+// query_only: only the query changed (typed): with the keyboard up, the
+// results are on the top screen, the bottom keeps all but the query's box.
+static void search_refresh_as(bool query_only)
 {
     // searching takes a few frames on the DS: animations go on from where they
     // were instead of jumping over that time
     uint32_t before = vblank_count;
+    bool was = redraw;
     rebuild_list();
+    redraw = was;                   // (what's drawn again: below)
     last_vblank += vblank_count - before;
     app.scroll = 0;
     app.sel = search_first_row();
     app.sel_frame = app.frame;
     app.sel_on = false;
     app.sel_vis = (app.sel - app.scroll) * ROW_H;
-    redraw = true;
+    if (query_only && app.tab == TAB_SEARCH && app.kb_up && app.kb_t == KB_TICKS && !app.player_mode
+        && app.slide == 0 && app.overlay == OV_NONE && app.ov_vis == OV_NONE)
+    {
+        redraw_t = true;
+        mark_changed(SCREEN_BOTTOM, 4, FIELD_Y, 252, FIELD_Y + 20);
+    }
+    else
+        redraw = true;
 }
 
 static bool search_has_content(void)
@@ -1518,6 +1536,7 @@ static void search_leave(void)
     app.kb_t = 0;
     app.key_down = app.acc_key = -1;
     app.shift = false;
+    search_forget();
 }
 
 static void kb_raise(void)
@@ -1584,7 +1603,7 @@ static void kb_changed(void)
     if (app.overlay == OV_EQ_NAME)
         redraw = true;
     else
-        search_refresh();
+        search_refresh_as(true);
 }
 
 // The last character typed and where it starts.
@@ -1692,15 +1711,17 @@ static void eq_name_done(void);
 
 static void key_act(const Key *k)
 {
+    bool keys = true;               // the keys change (else the query asks for what it changes: kb_changed)
     switch (k->kind)
     {
     case K_CHAR:
+        keys = app.shift;           // (upper case: lower again)
         app.shift = false;
         query_put(k->cp);
         break;
-    case K_SPACE: query_put(' '); break;
+    case K_SPACE: query_put(' '); keys = false; break;
     case K_SHIFT: app.shift = !app.shift; break;
-    case K_BACK: query_back(); break;
+    case K_BACK: query_back(); keys = false; break;
     case K_NUM: app.kb_num = !app.kb_num; app.shift = false; break;
     case K_IM: im_switch((app.im + 1) % IM_COUNT); break;
     case K_DONE:
@@ -1709,10 +1730,11 @@ static void key_act(const Key *k)
         else
             kb_lower();
         break;
-    case K_KANA: query_kana((int)k->cp); break;
+    case K_KANA: query_kana((int)k->cp); keys = false; break;
     default: break;
     }
-    redraw_b = true;                // (the keys; another query asks for the results too: kb_changed)
+    if (keys)
+        redraw_b = true;
 }
 
 // The n-th of a held letter's other forms (upper case with shift), 0: none.
@@ -3939,7 +3961,9 @@ static void handle_keys(uint32_t down, uint32_t rep, uint32_t held)
     if ((down & KEY_R) && app_can_next()) { next_song(false); flash(app.player_mode ? BTN_PNEXT : BTN_NEXT); }
     queue_follow(pos_was, true);
     start_key(down, held);
-    uint32_t keys = down | (rep & ~(KEY_SELECT | KEY_START));     // (held SELECT, START repeat: nothing to draw)
+    // (held SELECT, START repeat: nothing to draw; the stylus and the lid
+    // draw what they change themselves: touch_..., handle_lid)
+    uint32_t keys = (down | (rep & ~(KEY_SELECT | KEY_START))) & ~(KEY_TOUCH | KEY_LID);
     ListView lv;
     if (keys & ~(KEY_UP | KEY_DOWN))
         redraw = true;
