@@ -673,11 +673,31 @@ static uint32_t ms_to_block(uint32_t ms)
 bool player_open(const char *path, uint32_t start_ms, bool play, char *err, int err_size)
 {
     uint32_t t0 = perf_ticks();
-    close_file();
-    if (!song_open(&cur, path, err, err_size))
+    if (nxt.f != NULL && strcmp(nxt.path, path) == 0)
+    {
+        // the one ready as the next (gapless): taken as it is, not opened
+        // again (finding it in its folders took 10 to 40 ms on the DS)
+        hw_stop();
+        op_cancel();
+        int16_t *free_stage = cur.stage;
+        song_close(&cur);
+        cur = nxt;
+        nxt.f = NULL;
+        nxt.file_pos = -1;
+        nxt.stage = free_stage;
+        nxt.stage_block = -1;
+        nxt_in = false;
+        has_cover = false;
+        state = PLAYER_IDLE;
+    }
+    else
     {
         close_file();
-        return false;
+        if (!song_open(&cur, path, err, err_size))
+        {
+            close_file();
+            return false;
+        }
     }
     read_extras();
 

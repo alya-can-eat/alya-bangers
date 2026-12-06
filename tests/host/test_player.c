@@ -570,6 +570,30 @@ static void test_gapless(char **paths, int n)
           "armed late: the song, silence up to a block, the next (at %lu)", (unsigned long)b1);
     CHECK(sim_hw.starts == starts + 1, "no stop in between");
 
+    // skipped (R) to the one ready as the next: taken as it is, not opened
+    // again; it plays from its start, all of it
+    for (int k = 0; k < 2; k++)
+    {
+        CHECK(player_play(paths[0], err, sizeof(err)), "play: %s", err);
+        CHECK(player_set_next(paths[1]) == PLAYER_NEXT_SET, "the next armed");
+        for (int i = 0; i < 3 + k * 2; i++)
+        {
+            service();
+            sim_play_block(heard_l, heard_r);
+        }
+        CHECK(player_open(paths[1], 0, true, err, sizeof(err)), "skip to it: %s", err);
+        got_n = 0;
+        for (uint32_t i = 0; i < s[1].h.block_count + 2; i++)
+        {
+            service();
+            if (!sim_play_block(heard_l, heard_r))
+                break;
+            heard_block();
+        }
+        CHECK(heard_song(0, &s[1]) && player_set_next(NULL) != PLAYER_NEXT_LATE,
+              "skipped to the next one ready (%d blocks in): heard from its start, all of it", 3 + k * 2);
+    }
+
     player_stop();
     printf("  %s\n", failures == before ? "ok" : "FAILED");
     for (int i = 0; i < n; i++)
