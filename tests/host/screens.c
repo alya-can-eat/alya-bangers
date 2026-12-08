@@ -351,7 +351,8 @@ static bool top_hole_like_none(void)
 
 // A song change drawn in its stage's moving parts (each stage's first drawing
 // whole, as main.c does) looks like it drawn whole, all the way; frames 1 to
-// 3 vblanks apart.
+// 3 vblanks apart. How much of the screen its parts were, on average: sc_part_pct.
+static int sc_part_pct;
 static bool song_change_like_whole(const char *what)
 {
     static uint16_t part[SCREEN_W * SCREEN_H];
@@ -395,8 +396,9 @@ static bool song_change_like_whole(const char *what)
         if (!top_hole_like_none() && bad++ < 3)
             printf("  (%s, t %d, stage %d: the background under the covers left out shows)\n", what, t, ph);
     }
-    printf("%s: %d drawings in parts (%ld%% of the screen each), %d whole, %d unlike whole\n", what, n_parts,
-           n_parts ? px_parts * 100 / n_parts / (SCREEN_W * SCREEN_H) : 0, wholes, bad);
+    sc_part_pct = n_parts ? (int)(px_parts * 100 / n_parts / (SCREEN_W * SCREEN_H)) : 0;
+    printf("%s: %d drawings in parts (%d%% of the screen each), %d whole, %d unlike whole\n", what, n_parts,
+           sc_part_pct, wholes, bad);
     return n_parts > 0 && bad == 0;
 }
 
@@ -1627,6 +1629,8 @@ int main(int argc, char **argv)
         // drawn in each stage's moving parts, like whole all the way
         tap(178, 100);      // next
         check(song_change_like_whole("next song"), "next song: in parts, like whole");
+        // (the record's parts not one with the others: that took in the cover, 80 %)
+        check(sc_part_pct <= 62, "next song: its parts under two thirds of the screen");
         // "Next" fades out before the cover sets off (out of its way), back in with the record
         {
             int lit[3];
@@ -5634,11 +5638,30 @@ int main(int argc, char **argv)
                     rec = i;
                 else if (r[i].x0 < 64)
                     rec = -2;                   // (scrolling text elsewhere: parts of its own)
-            check(rec >= 0 && r[rec].x0 == 28 && r[rec].y0 == 28 && r[rec].y1 == 149,
-                  "the record's part: left of the cover, its rows");
-            // turned a bit: only pixels on the marks' radii change
+            check(rec >= 0 && r[rec].x0 == 28 && r[rec].y0 == 32 && r[rec].y1 == 161,
+                  "the record's part: left of the cover, its rows (down to below the cover)");
+            // the cover in front of it: its shadow on the record, 45 % darker
+            // at the cover's left and bottom edges, gone 8 px from them; the
+            // record (centre 92, 96; radius 64) shows 8 px below the cover.
+            // There its plain body: no label, groove, mark or rim.
             static uint16_t before[SCREEN_W * SCREEN_H];
             Canvas *t = gfx_canvas(SCREEN_TOP);
+            {
+                const uint16_t v = pal[P_VINYL], *q = t->px;
+                uint16_t edge = COLOR((int)((v & 31) * 0.55f), (int)(((v >> 5) & 31) * 0.55f), (int)(((v >> 10) & 31) * 0.55f));
+#define AT(x, y) q[(y) * SCREEN_W + (x)]
+#define SUM(c) (((c) & 31) + (((c) >> 5) & 31) + (((c) >> 10) & 31))
+                check(AT(50, 96) == v, "the record 14 px left of the cover: its own colour");
+                check(AT(63, 96) == edge && AT(92, 152) == edge,
+                      "the cover's shadow on the record: 45 % darker at its left edge and below it");
+                check(SUM(AT(63, 96)) <= SUM(AT(60, 96)) && SUM(AT(60, 96)) <= SUM(AT(57, 96))
+                          && SUM(AT(57, 96)) <= SUM(v) && SUM(AT(92, 152)) <= SUM(AT(92, 156))
+                          && SUM(AT(92, 156)) <= SUM(v) && SUM(edge) < SUM(v),
+                      "the shadow fades out away from the cover");
+#undef AT
+#undef SUM
+            }
+            // turned a bit: only pixels on the marks' radii change
             memcpy(before, t->px, sizeof(before));
             app.vinyl_rot = (app.vinyl_rot + 90) % 1080;
             app.frame += 2;
@@ -5648,6 +5671,16 @@ int main(int argc, char **argv)
                 changed_px += t->px[i] != before[i];
             printf("record turned: %d pixels changed\n", changed_px);
             check(changed_px > 20 && changed_px < 400, "the record turned: only some pixels of its marks drawn");
+            // turning all the way round, its marks drawn in place: always as
+            // drawn whole (where they pass through the cover's shadow too)
+            int unlike_turn = 0;
+            for (int k = 0; k < 72; k++)
+            {
+                app.vinyl_rot = (app.vinyl_rot + 15) % 1080;
+                draw_screen(SCREEN_TOP, 1, &r[rec]);
+                unlike_turn += !top_like_whole_keep();
+            }
+            check(unlike_turn == 0, "the record turning round in its part: as drawn whole, its shadow too");
         }
         toggle_pause();
         slide_to(false);

@@ -134,6 +134,7 @@ static void edge(Canvas *c, int x, int y, uint16_t *buf, int mode, int amount)
 // Where things move on each screen (ui_moving), from the last drawing.
 static UiRect mv[2][UI_MOVING_MAX];
 static bool mv_alone[2][UI_MOVING_MAX];     // never merged (the record's marks)
+static bool mv_apart[2][UI_MOVING_MAX];     // drawn the usual way, but never merged (moving_apart)
 static int mv_n[2];
 bool ui_again;
 
@@ -145,7 +146,8 @@ static void moving_clear(Screen s)
 
 // x is kept to even pixels (the background is copied two at a time). alone:
 // a part drawn its own way (the record's marks), never one with another.
-static void moving_put(Screen s, int x0, int y0, int x1, int y1, bool alone)
+// apart: drawn the usual way, never one with another either.
+static void moving_put_as(Screen s, int x0, int y0, int x1, int y1, bool alone, bool apart)
 {
     x0 = x0 < 0 ? 0 : x0 & ~1;
     x1 = x1 > SCREEN_W ? SCREEN_W : (x1 + 1) & ~1;
@@ -157,9 +159,10 @@ static void moving_put(Screen s, int x0, int y0, int x1, int y1, bool alone)
     for (int i = 0; i < mv_n[s]; i++)
     {
         UiRect *r = &mv[s][i];
-        if (alone || mv_alone[s][i])
+        if (alone || apart || mv_alone[s][i] || mv_apart[s][i])
         {
-            if (alone && mv_alone[s][i] && r->x0 == x0 && r->y0 == y0 && r->x1 == x1 && r->y1 == y1)
+            if (alone == mv_alone[s][i] && apart == mv_apart[s][i] && r->x0 == x0 && r->y0 == y0 && r->x1 == x1
+                && r->y1 == y1)
                 return;     // there already
             continue;
         }
@@ -175,6 +178,7 @@ static void moving_put(Screen s, int x0, int y0, int x1, int y1, bool alone)
     if (mv_n[s] < UI_MOVING_MAX)
     {
         mv_alone[s][mv_n[s]] = alone;
+        mv_apart[s][mv_n[s]] = apart;
         mv[s][mv_n[s]++] = (UiRect){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
     }
     else
@@ -189,12 +193,25 @@ static void moving_put(Screen s, int x0, int y0, int x1, int y1, bool alone)
         r->x1 = x1 > r->x1 ? x1 : r->x1;
         r->y1 = y1 > r->y1 ? y1 : r->y1;
         mv_alone[s][i] = false;
+        mv_apart[s][i] = false;
     }
+}
+
+static void moving_put(Screen s, int x0, int y0, int x1, int y1, bool alone)
+{
+    moving_put_as(s, x0, y0, x1, y1, alone, false);
 }
 
 static void moving_add(Screen s, int x0, int y0, int x1, int y1)
 {
-    moving_put(s, x0, y0, x1, y1, false);
+    moving_put_as(s, x0, y0, x1, y1, false, false);
+}
+
+// A part that would take in much that doesn't move, were it one with a part
+// near it (the song change's: the record left of the cover and below it).
+static void moving_apart(Screen s, int x0, int y0, int x1, int y1)
+{
+    moving_put_as(s, x0, y0, x1, y1, false, true);
 }
 
 int ui_moving_own(Screen s)
@@ -481,6 +498,7 @@ void ui_shifted(Screen s, int x0, int y0, int x1, int y1, int dy)
         {
             mv[s][j] = mv[s][j + 1];
             mv_alone[s][j] = mv_alone[s][j + 1];
+            mv_apart[s][j] = mv_apart[s][j + 1];
         }
         mv_n[s]--;
         i--;
@@ -975,11 +993,56 @@ static void top_progress(int y)
 
 // ---- the record: per-pixel distance and angle around its centre, computed once
 
-#define VR 60
+#define VR 64                   // the record's radius
 #define VD (2 * VR + 1)
+#define V_LABEL 21              // its centre, in the accent's colour (radius)
+#define V_GROOVE(d) ((d) == 55 || (d) == 45 || (d) == 34)
 static uint8_t *v_dist;
 static uint16_t *v_angle;
 static uint16_t v_groove[360], v_edge[360];     // their colors by angle, with the glare
+
+// The record lies behind its cover (128 px, rows 24 to 152): in the player its
+// centre is REC_DX right of the cover's left edge and REC_Y down, so it shows
+// left of the cover and a little below it. Rolling out (out: 0 behind the
+// cover .. 256 out) it starts travel px further right and at the cover's
+// middle (88), and drops into place as it rolls.
+#define REC_DX 28               // (its left edge at x = 28 in the player: the bars keep their room)
+#define REC_Y 96                // (its bottom 8 px below the cover's)
+#define COVER_Y1 152            // the cover's bottom edge
+
+static void rec_at(int cover_x, int travel, int out, int *cx, int *cy)
+{
+    *cx = cover_x + REC_DX + travel;
+    *cy = 88 + (REC_Y - 88) * out / 256;
+}
+
+// The cover's shadow on the record, so the cover is in front: darker towards
+// its left and bottom edges, 8 px wide, 45 % at the edge. What's left of the
+// colour by the squared distance to the cover (1..64), in 65536ths.
+static uint16_t v_keep[65];
+
+static void shade_table(void)
+{
+    for (int d2 = 1; d2 <= 64; d2++)
+    {
+        float t = (9.0f - sqrtf((float)d2)) / 8.0f;
+        if (t > 1.0f)
+            t = 1.0f;
+        v_keep[d2] = (uint16_t)((1.0f - 0.45f * powf(t, 1.6f)) * 65536.0f);
+    }
+}
+
+// A record pixel at (x, y), its cover's left edge at cover_x: in its shadow?
+static inline uint16_t shaded(uint16_t col, int x, int y, int cover_x)
+{
+    int ox = x < cover_x ? cover_x - x : 0, oy = y >= COVER_Y1 ? y - COVER_Y1 + 1 : 0;
+    int d2 = ox * ox + oy * oy;
+    if (d2 == 0 || d2 > 64)
+        return col;
+    uint32_t k = v_keep[d2];
+    int r = (col & 31) * k >> 16, g = ((col >> 5) & 31) * k >> 16, b = ((col >> 10) & 31) * k >> 16;
+    return COLOR(r, g, b);
+}
 
 // A soft glare on the grooves and the rim, brightest at the top left (225°).
 // Called again when the theme colors change.
@@ -1011,6 +1074,7 @@ static void vinyl_tables(void)
     if (!v_dist || !v_angle)
         return;
     vinyl_glare();
+    shade_table();
     for (int j = 0; j < VD; j++)
     {
         for (int i = 0; i < VD; i++)
@@ -1025,11 +1089,12 @@ static void vinyl_tables(void)
 }
 
 typedef struct { uint8_t r; uint16_t a, len; } Mark;
-static const Mark marks[5] = { { 52, 5, 28 }, { 37, 62, 22 }, { 47, 156, 30 }, { 32, 213, 24 }, { 42, 296, 26 } };
+static const Mark marks[5] = { { 55, 5, 28 }, { 39, 62, 22 }, { 50, 156, 30 }, { 34, 213, 24 }, { 45, 296, 26 } };
 
-// Draw the part of the record between clip_x0 and clip_x1.
+// Draw the part of the record between clip_x0 and clip_x1, rows y0 to y1,
+// its cover's shadow on it (the cover's left edge at cover_x).
 static HOT void vinyl_pixels(uint16_t *px, int cx, int cy, int y0, int y1, int clip_x0, int clip_x1, int rot,
-                             const uint8_t *dist, const uint16_t *angle)
+                             int cover_x, const uint8_t *dist, const uint16_t *angle)
 {
     const uint16_t c_vinyl = pal[P_VINYL], c_mark = pal[P_MARK];
     // which light mark sits on each radius (-1: none)
@@ -1056,9 +1121,9 @@ static HOT void vinyl_pixels(uint16_t *px, int cx, int cy, int y0, int y1, int c
             uint16_t col = c_vinyl;
             if (d == VR)
                 col = v_edge[angle[j * VD + i]];
-            else if (d <= 20)
+            else if (d <= V_LABEL)
                 col = C_ACC_DIM;
-            else if (d == 52 || d == 42 || d == 32)
+            else if (V_GROOVE(d))
                 col = v_groove[angle[j * VD + i]];
             int m = mark_at[d];
             if (m >= 0)
@@ -1068,7 +1133,8 @@ static HOT void vinyl_pixels(uint16_t *px, int cx, int cy, int y0, int y1, int c
                 if (a <= marks[m].len)
                     col = c_mark;
             }
-            line[cx - VR + i] = col;
+            int x = cx - VR + i;
+            line[x] = x >= cover_x - 8 || y >= COVER_Y1 ? shaded(col, x, y, cover_x) : col;
         }
     }
 }
@@ -1100,13 +1166,14 @@ static void vinyl_ring_make(void)
             int d = v_dist[j * VD + i];
             if (d > VR || mark_at[d] < 0)
                 continue;
-            v_ring[v_ring_n++] = (RingPx){ (uint8_t)i, (uint8_t)j, (uint8_t)mark_at[d],
-                                           (uint8_t)(d == 52 || d == 42 || d == 32), v_angle[j * VD + i] };
+            v_ring[v_ring_n++] = (RingPx){ (uint8_t)i, (uint8_t)j, (uint8_t)mark_at[d], (uint8_t)V_GROOVE(d),
+                                           v_angle[j * VD + i] };
         }
 }
 
-// The record turned: only its marks again, in place (the colors as vinyl_pixels' own).
-static HOT void vinyl_marks(uint16_t *px, int cx, int cy, int x0, int y0, int x1, int y1, int rot,
+// The record turned: only its marks again, in place (the colors as vinyl_pixels'
+// own, the cover's shadow too).
+static HOT void vinyl_marks(uint16_t *px, int cx, int cy, int x0, int y0, int x1, int y1, int rot, int cover_x,
                             const RingPx *ring, int n)
 {
     const uint16_t c_vinyl = pal[P_VINYL], c_mark = pal[P_MARK];
@@ -1122,7 +1189,7 @@ static HOT void vinyl_marks(uint16_t *px, int cx, int cy, int x0, int y0, int x1
             a += 360;
         if (a <= marks[p->m].len)
             col = c_mark;
-        px[y * SCREEN_W + x] = col;
+        px[y * SCREEN_W + x] = x >= cover_x - 8 || y >= COVER_Y1 ? shaded(col, x, y, cover_x) : col;
     }
 }
 
@@ -1130,7 +1197,9 @@ static HOT void vinyl_marks(uint16_t *px, int cx, int cy, int x0, int y0, int x1
 static int rec_cx, rec_cy, rec_clip_x1;
 static UiRect rec_part;
 
-static void draw_vinyl(int cx, int cy, int clip_x1, int rot)
+// The record at (cx, cy), its cover in front of it at cover_x (drawn after
+// it): only what shows of it, left of the cover and below it.
+static void draw_vinyl(int cx, int cy, int cover_x, int rot)
 {
     vinyl_tables();
     if (!v_dist)
@@ -1142,11 +1211,17 @@ static void draw_vinyl(int cx, int cy, int clip_x1, int rot)
         vinyl_glare();              // the theme changed
         glare_for = palette_version();
     }
-    vinyl_pixels(T->px, cx, cy, T->cy0, T->cy1, T->cx0, clip_x1 < T->cx1 ? clip_x1 : T->cx1, rot, v_dist, v_angle);
+    int c1 = cover_x + 128;
+    vinyl_pixels(T->px, cx, cy, T->cy0, T->cy1, T->cx0, cover_x < T->cx1 ? cover_x : T->cx1, rot, cover_x, v_dist,
+                 v_angle);
+    vinyl_pixels(T->px, cx, cy, T->cy0 > COVER_Y1 ? T->cy0 : COVER_Y1, T->cy1, T->cx0 > cover_x ? T->cx0 : cover_x,
+                 c1 < T->cx1 ? c1 : T->cx1, rot, cover_x, v_dist, v_angle);
     T->dirty = true;
 }
 
-// The record turns in the settled player: its part, drawn its own way (ui_draw_top).
+// The record turns in the settled player: its part, drawn its own way
+// (ui_draw_top). Only left of the cover: below it shows only the record's
+// outer 8 px, where no marks are (they stay within 55 px of its centre).
 static void record_part(void)
 {
     if (!v_ring)
@@ -1333,19 +1408,20 @@ static void song_change_parts(void)
 {
     switch (ui_song_change_phase())
     {
+    // (the record's parts apart: one with the others, they'd take in the cover)
     case 0:
     case 3:
-        moving_add(SCREEN_TOP, 0, 24, 64, 152);         // the bars, the record left of the cover
+        moving_apart(SCREEN_TOP, 0, 24, 64, REC_Y + VR + 1);        // the bars, the record left of the cover
+        moving_add(SCREEN_TOP, 0, COVER_Y1, 256, 182);  // the record below the cover, the album line
         moving_add(SCREEN_TOP, 200, 24, 256, 112);      // Next: "Next" fading in, the picture, the names
-        moving_add(SCREEN_TOP, 0, 162, 256, 182);       // the album line
         break;
     case 1:
-        moving_add(SCREEN_TOP, 0, 24, 192, 152);        // the cover leaving over its record, the bars
+        moving_apart(SCREEN_TOP, 0, 24, 192, REC_Y + VR + 1);       // the cover leaving over its record, the bars
         moving_add(SCREEN_TOP, 200, 24, 256, 112);      // "Next" and its names fading out
         moving_add(SCREEN_TOP, 0, 162, 256, 182);       // the album line fading out
         break;
     case 2:
-        moving_add(SCREEN_TOP, 0, 24, 240, 152);        // the old cover gone, the new one growing
+        moving_apart(SCREEN_TOP, 0, 24, 240, REC_Y + VR + 1);       // the old cover gone (its record too), the new one growing
         break;
     case 4:
         moving_add(SCREEN_TOP, 0, 24, 136, 152);        // the covers
@@ -1386,17 +1462,20 @@ static void draw_song_change(uint32_t t)
     font_set_alpha(256);
 
     // the song leaving: its cover slides off to the left, over its record
+    // (below the cover, the record shows only where the cover still is)
     if (a < 256)
     {
-        int ax = sc.ax;
-        draw_vinyl(88, 88, ax < 64 ? ax : 64, rot);
+        int ax = sc.ax, cx, cy;
+        rec_at(64, 0, 256, &cx, &cy);
+        draw_vinyl(cx, cy, ax < 64 ? ax : 64, rot);
         gfx_blit(T, ax, 24, 128, 128, role_cover(false));
     }
-    // the arriving song's record rolls out from behind its cover
+    // the arriving song's record rolls out from behind its cover, dropping into place
     if (b > 0)
     {
-        int travel = 40 * (256 - ease_out(b)) / 256;
-        draw_vinyl(88 + travel, 88, 64, rot + travel * 955 / 1000);
+        int travel = 40 * (256 - ease_out(b)) / 256, cx, cy;
+        rec_at(64, travel, ease_out(b), &cx, &cy);
+        draw_vinyl(cx, cy, 64, rot + travel * 955 / 1000);
     }
 
     const uint16_t *bc = role_cover(true);
@@ -1881,7 +1960,7 @@ static bool draw_top(void)
         // only the record turned there: its marks again, in place (nothing else moves in its part)
         gfx_unclip(T);
         vinyl_marks(T->px, rec_cx, rec_cy, T->cx0, T->cy0, rec_clip_x1 < T->cx1 ? rec_clip_x1 : T->cx1, T->cy1,
-                    app.vinyl_rot / 3, v_ring, v_ring_n);
+                    app.vinyl_rot / 3, rec_clip_x1, v_ring, v_ring_n);
         T->dirty = true;
         if (app.vinyl_speed > 0)
             record_part();
@@ -1967,9 +2046,9 @@ static bool ui_draw_top_screen(void)
         // paused or stopped: the bars fall back down
         draw_viz(p2);
         // rolls out (turning with the distance) when the player slides in
-        int travel = 40 * (256 - p2) / 256;
-        int vcx = cover_x + 24 + travel;
-        draw_vinyl(vcx, 88, cover_x, app.vinyl_rot / 3 + travel * 955 / 1000);
+        int travel = 40 * (256 - p2) / 256, vcx, vcy;
+        rec_at(cover_x, travel, p2, &vcx, &vcy);
+        draw_vinyl(vcx, vcy, cover_x, app.vinyl_rot / 3 + travel * 955 / 1000);
         if (p2 < 256 && (playing || app.vinyl_speed > 0 || viz_falling))
             anim = true;
         else if (p2 >= 256)
@@ -1985,7 +2064,7 @@ static bool ui_draw_top_screen(void)
                     moving_add(SCREEN_TOP, 0, VIZ_Y, VIZ_X1, VIZ_Y + VIZ_BANDS * 6);
             }
             rec_cx = vcx;
-            rec_cy = 88;
+            rec_cy = vcy;
             rec_clip_x1 = cover_x;
             if (app.vinyl_speed > 0)
                 record_part();
@@ -4954,11 +5033,12 @@ static void hs_draw(bool (*fn)(int), int arg, int half, int y0, int y1, bool str
     // what drawing notes for the screen's own drawing (its moving parts, its
     // scrolling text) stays as it was
     static UiRect mvs[UI_MOVING_MAX];
-    static bool mva[UI_MOVING_MAX];
+    static bool mva[UI_MOVING_MAX], mvp[UI_MOVING_MAX];
     int mvn = mv_n[SCREEN_BOTTOM], mqn = mq_n[SCREEN_BOTTOM];
     uint32_t mqu = mq_used[SCREEN_BOTTOM];
     memcpy(mvs, mv[SCREEN_BOTTOM], sizeof(mvs));
     memcpy(mva, mv_alone[SCREEN_BOTTOM], sizeof(mva));
+    memcpy(mvp, mv_apart[SCREEN_BOTTOM], sizeof(mvp));
     Canvas *real = B;
     B = &scratch;
     gfx_unlimit(B);
@@ -4970,6 +5050,7 @@ static void hs_draw(bool (*fn)(int), int arg, int half, int y0, int y1, bool str
     B = real;
     memcpy(mv[SCREEN_BOTTOM], mvs, sizeof(mvs));
     memcpy(mv_alone[SCREEN_BOTTOM], mva, sizeof(mva));
+    memcpy(mv_apart[SCREEN_BOTTOM], mvp, sizeof(mvp));
     mv_n[SCREEN_BOTTOM] = mvn;
     mq_n[SCREEN_BOTTOM] = mqn;
     mq_used[SCREEN_BOTTOM] = mqu;
@@ -5132,7 +5213,7 @@ void ui_bottom_usual(uint16_t *out)
     static Canvas c0;
     static uint16_t px[SCREEN_W * SCREEN_H];
     static UiRect mvs[UI_MOVING_MAX];
-    static bool mva[UI_MOVING_MAX];
+    static bool mva[UI_MOVING_MAX], mvp[UI_MOVING_MAX];
     static Mq mqs[MQ_MAX];
     static uint16_t wide[MQ_WIDE][MQ_W * ROW_H], narrow[MQ_MAX - MQ_WIDE][MQ_NARROW_W * ROW_H];
     Canvas *c = gfx_canvas(SCREEN_BOTTOM);
@@ -5140,6 +5221,7 @@ void ui_bottom_usual(uint16_t *out)
     memcpy(px, c->px, sizeof(px));
     memcpy(mvs, mv[SCREEN_BOTTOM], sizeof(mvs));
     memcpy(mva, mv_alone[SCREEN_BOTTOM], sizeof(mva));
+    memcpy(mvp, mv_apart[SCREEN_BOTTOM], sizeof(mvp));
     memcpy(mqs, mq[SCREEN_BOTTOM], sizeof(mqs));
     memcpy(wide, mq_wide[SCREEN_BOTTOM], sizeof(wide));
     memcpy(narrow, mq_narrow[SCREEN_BOTTOM], sizeof(narrow));
@@ -5159,6 +5241,7 @@ void ui_bottom_usual(uint16_t *out)
     memcpy(c->px, px, sizeof(px));
     memcpy(mv[SCREEN_BOTTOM], mvs, sizeof(mvs));
     memcpy(mv_alone[SCREEN_BOTTOM], mva, sizeof(mva));
+    memcpy(mv_apart[SCREEN_BOTTOM], mvp, sizeof(mvp));
     memcpy(mq[SCREEN_BOTTOM], mqs, sizeof(mqs));
     memcpy(mq_wide[SCREEN_BOTTOM], wide, sizeof(wide));
     memcpy(mq_narrow[SCREEN_BOTTOM], narrow, sizeof(narrow));

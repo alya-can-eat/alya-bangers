@@ -44,11 +44,11 @@ The cover of the song on a turning record, with a visualizer.
 - ⮟ in the bar: the browser slides down until only the tabs are left.
   - Seek bar (drag it), repeat (off, all, one)
 - Top screen:
-  - The cover on its record, turning at 33⅓ rpm
+  - The cover in front of its record, turning at 33⅓ rpm. The record shows left of the cover and a little below it, in the cover's shadow.
   - Visualizer, the next song, time and date
   - The background is the cover, blurred and darkened. It fades in once the covers settle. A very dark cover gets a lighter background so it doesn't melt into it. (How it's made: [How it works](how-it-works.md#drawing-the-screens).)
 - When the song changes:
-  - The cover slides off over its record, the next one grows out of the Next spot and its record rolls out. Going back plays it backwards. "Next" fades out with the name under it before the cover sets off, and back in with the next one's.
+  - The cover slides off over its record, the next one grows out of the Next spot and its record rolls out from behind it, dropping into place. Going back plays it backwards. "Next" fades out with the name under it before the cover sets off, and back in with the next one's.
   - In browse mode the covers behave like a stack, in list order.
   - The texts fade and scroll from their start for every song.
 - Paused: the record spins down and the bars of the visualizer fall.
