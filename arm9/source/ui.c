@@ -999,6 +999,7 @@ static void top_progress(int y)
 #define V_GROOVE(d) ((d) == 55 || (d) == 45 || (d) == 34)
 static uint8_t *v_dist;
 static uint16_t *v_angle;
+static uint8_t v_span[VD][2];   // each row's pixels on the record: from, to (after)
 static uint16_t v_groove[360], v_edge[360];     // their colors by angle, with the glare
 
 // The record lies behind its cover (128 px, rows 24 to 152): in the player its
@@ -1032,6 +1033,16 @@ static void shade_table(void)
     }
 }
 
+// The record's body colour in the shadow, by the squared distance (made with
+// the glare, once per theme): most shaded pixels are of its body.
+static uint16_t v_body_keep[65];
+
+static inline uint16_t keep_of(uint16_t col, uint32_t k)
+{
+    int r = (col & 31) * k >> 16, g = ((col >> 5) & 31) * k >> 16, b = ((col >> 10) & 31) * k >> 16;
+    return COLOR(r, g, b);
+}
+
 // A record pixel at (x, y), its cover's left edge at cover_x: in its shadow?
 static inline uint16_t shaded(uint16_t col, int x, int y, int cover_x)
 {
@@ -1039,9 +1050,7 @@ static inline uint16_t shaded(uint16_t col, int x, int y, int cover_x)
     int d2 = ox * ox + oy * oy;
     if (d2 == 0 || d2 > 64)
         return col;
-    uint32_t k = v_keep[d2];
-    int r = (col & 31) * k >> 16, g = ((col >> 5) & 31) * k >> 16, b = ((col >> 10) & 31) * k >> 16;
-    return COLOR(r, g, b);
+    return col == pal[P_VINYL] ? v_body_keep[d2] : keep_of(col, v_keep[d2]);
 }
 
 // The rim fades towards the record's colour on its way down from the left
@@ -1077,6 +1086,8 @@ static void vinyl_glare(void)
             v_edge[a] = gfx_mix(c_vinyl, v_edge[a], f * RIM_FADE_PCT / 100);
         }
     }
+    for (int d2 = 1; d2 <= 64; d2++)
+        v_body_keep[d2] = keep_of(c_vinyl, v_keep[d2]);
 }
 
 static void vinyl_tables(void)
@@ -1087,8 +1098,8 @@ static void vinyl_tables(void)
     v_angle = malloc(VD * VD * sizeof(uint16_t));
     if (!v_dist || !v_angle)
         return;
-    vinyl_glare();
     shade_table();
+    vinyl_glare();
     for (int j = 0; j < VD; j++)
     {
         for (int i = 0; i < VD; i++)
@@ -1099,6 +1110,14 @@ static void vinyl_tables(void)
             float a = atan2f(dy, dx) * (180.0f / 3.14159265f);
             v_angle[j * VD + i] = (uint16_t)((int)(a + 360.5f) % 360);
         }
+        // (on a row the distance grows away from the middle: one span)
+        int i = 0;
+        while (i < VD && v_dist[j * VD + i] > VR)
+            i++;
+        v_span[j][0] = (uint8_t)i;
+        while (i < VD && v_dist[j * VD + i] <= VR)
+            i++;
+        v_span[j][1] = (uint8_t)i;
     }
 }
 
@@ -1117,38 +1136,40 @@ static HOT void vinyl_pixels(uint16_t *px, int cx, int cy, int y0, int y1, int c
         mark_at[r] = -1;
     for (int m = 0; m < 5; m++)
         mark_at[marks[m].r] = m;
-    for (int j = 0; j < VD; j++)
+    // (i, j: in the record's tables; left, top: its corner on the screen)
+    int left = cx - VR, top = cy - VR;
+    int j0 = y0 - top > 0 ? y0 - top : 0, j1 = y1 - top < VD ? y1 - top : VD;
+    int i0 = clip_x0 - left > 0 ? clip_x0 - left : 0, i1 = clip_x1 - left;
+    if (i1 > VD) i1 = VD;
+    if (i1 > SCREEN_W - left) i1 = SCREEN_W - left;
+    for (int j = j0; j < j1 && i0 < i1; j++)
     {
-        int y = cy - VR + j;
-        if (y < y0 || y >= y1)
-            continue;
-        uint16_t *line = px + y * SCREEN_W;
-        int i0 = cx - VR < clip_x0 ? clip_x0 - (cx - VR) : 0;
-        int i1 = clip_x1 - (cx - VR);
-        if (i1 > VD) i1 = VD;
-        if (i1 > SCREEN_W - (cx - VR)) i1 = SCREEN_W - (cx - VR);
-        for (int i = i0; i < i1; i++)
+        int y = top + j;
+        uint16_t *line = px + y * SCREEN_W + left;
+        const uint8_t *drow = dist + j * VD;
+        const uint16_t *arow = angle + j * VD;
+        // the cover's shadow on this row: below the cover all of it, else its last 8 px left of it
+        int is = y >= COVER_Y1 ? i0 : cover_x - 8 - left;
+        int a0 = i0 > v_span[j][0] ? i0 : v_span[j][0], a1 = i1 < v_span[j][1] ? i1 : v_span[j][1];
+        for (int i = a0; i < a1; i++)
         {
-            int d = dist[j * VD + i];
-            if (d > VR)
-                continue;
+            int d = drow[i];
             uint16_t col = c_vinyl;
             if (d == VR)
-                col = v_edge[angle[j * VD + i]];
+                col = v_edge[arow[i]];
             else if (d <= V_LABEL)
                 col = C_ACC_DIM;
             else if (V_GROOVE(d))
-                col = v_groove[angle[j * VD + i]];
+                col = v_groove[arow[i]];
             int m = mark_at[d];
             if (m >= 0)
             {
-                int a = angle[j * VD + i] - marks[m].a - rot;
+                int a = arow[i] - marks[m].a - rot;
                 while (a < 0) a += 360;
                 if (a <= marks[m].len)
                     col = c_mark;
             }
-            int x = cx - VR + i;
-            line[x] = x >= cover_x - 8 || y >= COVER_Y1 ? shaded(col, x, y, cover_x) : col;
+            line[i] = i >= is ? shaded(col, left + i, y, cover_x) : col;
         }
     }
 }
