@@ -64,7 +64,7 @@ If you want to build it yourself, see [Building](docs/development.md#building).
 
 ## Use of AI:
 
-> [!WARNING]
+> [!NOTE]
 > I just wanted to listen to my music on my DS on a player I like, so I vibecoded it... Expect a huge part of this repo to be AI generated/assisted.
 
 ## Licence:
