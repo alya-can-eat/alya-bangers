@@ -5,7 +5,11 @@
 #   ./build.sh clean    remove build output
 set -e
 cd "$(dirname "$0")"
-IMAGE=skylyrac/blocksds:slim-latest
+# A fixed BlocksDS version, so a new one can't change the app unnoticed. 2.0.2
+# wakes a thread waiting for the ARM7 only at its next message (about the next
+# vblank): every card read through an ARM7 DLDI driver (the DSpico's) took a
+# frame. Change it on purpose, then run the benchmark again.
+IMAGE=skylyrac/blocksds:slim-v2.0.1
 
 if command -v podman >/dev/null 2>&1; then
     # Rootless Podman: keep-id makes the container user you.

@@ -15,7 +15,7 @@ With the official BlocksDS container. You need Podman or Docker for it.
 ./build.sh
 ```
 
-This makes `alya-bangers.nds`. The first run downloads the image, which is about 430 MB.
+This makes `alya-bangers.nds`. The first run downloads the image, which is about 430 MB. Its BlocksDS version is fixed in `build.sh` (2.0.1): a newer one can change how fast the app runs, so change it on purpose and run [the benchmark](debug.md#the-benchmark-select--y) again. 2.0.2 made every card read on the DSpico take about a frame.
 
 GitHub Actions builds it the same way for the releases (see [Releasing](#releasing)).
 
