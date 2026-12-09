@@ -5658,6 +5658,15 @@ int main(int argc, char **argv)
                           && SUM(AT(57, 96)) <= SUM(v) && SUM(AT(92, 152)) <= SUM(AT(92, 156))
                           && SUM(AT(92, 156)) <= SUM(v) && SUM(edge) < SUM(v),
                       "the shadow fades out away from the cover");
+                // the rim softer towards its end below the cover, still a line
+                // of its own: straight down (92, 160; past the shadow) closer to
+                // the record's colour, but at least half its contrast left
+#define DIST(a, b) (abs(((a) & 31) - ((b) & 31)) + abs((((a) >> 5) & 31) - (((b) >> 5) & 31)) \
+                    + abs((((a) >> 10) & 31) - (((b) >> 10) & 31)))
+                int d_rim = DIST(pal[P_RIM], v), d_end = DIST(AT(92, 160), v);
+                printf("the rim below the cover: %d of its %d steps from the record's colour\n", d_end, d_rim);
+                check(d_end < d_rim && d_end * 2 >= d_rim, "the rim softer below the cover, still a line of its own");
+#undef DIST
 #undef AT
 #undef SUM
             }

@@ -1044,11 +1044,19 @@ static inline uint16_t shaded(uint16_t col, int x, int y, int cover_x)
     return COLOR(r, g, b);
 }
 
+// The rim fades towards the record's colour on its way down from the left
+// side's middle (180°, angles clockwise from the right) to where it goes under
+// the cover's bottom edge (61°: 56 px below the centre), 45 % there: softer
+// at its end, still a line of its own.
+#define RIM_FADE_FROM 180
+#define RIM_FADE_TO 61
+#define RIM_FADE_PCT 45
+
 // A soft glare on the grooves and the rim, brightest at the top left (225°).
 // Called again when the theme colors change.
 static void vinyl_glare(void)
 {
-    const uint16_t c_edge = pal[P_RIM], c_groove = pal[P_GROOVE];
+    const uint16_t c_edge = pal[P_RIM], c_groove = pal[P_GROOVE], c_vinyl = pal[P_VINYL];
     for (int a = 0; a < 360; a++)
     {
         int d = a - 225;
@@ -1062,6 +1070,12 @@ static void vinyl_glare(void)
         }
         v_groove[a] = gfx_mix(C_GLARE, c_groove, w * 45 / 100);
         v_edge[a] = gfx_mix(C_GLARE, c_edge, w * 50 / 100);
+        if (a < RIM_FADE_FROM)
+        {
+            int f = a <= RIM_FADE_TO ? 256 : (RIM_FADE_FROM - a) * 256 / (RIM_FADE_FROM - RIM_FADE_TO);
+            f = f * f / 256 * (768 - 2 * f) / 256;     // smooth at both ends
+            v_edge[a] = gfx_mix(c_vinyl, v_edge[a], f * RIM_FADE_PCT / 100);
+        }
     }
 }
 
