@@ -67,19 +67,19 @@ make screens-run CARD=/tmp/testcard/card/music   # clicks through the UI, checks
 
 ## Releasing:
 
-Between releases the version is the next one with "pre" in front: `pre-1.1` on the DS, `1.1.dev0` for the converter (its window shows `pre-1.1` too).
+Between releases the version is the next one with "pre" in front: `pre-1.2` on the DS, `1.2.dev0` for the converter (its window shows `pre-1.2` too).
 
-1. Change the version (e.g. `pre-1.1` and `1.1.dev0` both become `1.1`) in:
+1. Change the version (e.g. `pre-1.2` and `1.2.dev0` both become `1.2`) in:
    - `arm9/source/app.h` (`APP_VERSION`, shown on the About page)
    - `alya-bangers-dsconv/src/alya_bangers_dsconv/constants.py`, `alya-bangers-dsconv/pyproject.toml`, `alya-bangers-dsconv/flake.nix` and the package's entry in `alya-bangers-dsconv/uv.lock` (the converter's window and file names)
    - the window's pictures, which show it: `tools/window_pictures.py` (how to run it is at its top)
-2. Commit that and push a tag with the same version: `git tag 1.1 && git push origin 1.1`
+2. Commit that and push a tag with the same version: `git tag 1.2 && git push origin 1.2`. Make the tag with git, not on GitHub's release page: there it only comes when the release is published, and the workflow then can't make its draft (a release with that name is there already).
 3. `.github/workflows/release.yml` then builds:
-   - `alya-bangers.nds`, with `./build.sh` in the BlocksDS container (in the release as `alya-bangers-1.1.nds`)
+   - `alya-bangers.nds`, with `./build.sh` in the BlocksDS container (in the release as `alya-bangers-1.2.nds`)
    - the converter's `.exe` and AppImage with `alya-bangers-dsconv/packaging/build.py`, which also tries both (converts a song, opens the window)
    - and puts all three into a draft release.
 4. Try that `.nds` on the DS, give the release a title, then publish it.
-5. Set the next pre-version (`pre-1.2`, `1.2.dev0`), so builds in between don't look like the release.
+5. Set the next pre-version (`pre-1.3`, `1.3.dev0`), so builds in between don't look like the release. The window's pictures stay on the release, the version people download.
 
 > [!NOTE]
 > The tag alone doesn't change the version inside the files: without step 1 the About page still says the old one.
