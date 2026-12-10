@@ -71,8 +71,8 @@ Between releases the version is the next one with "pre" in front: `pre-1.1` on t
 
 1. Change the version (e.g. `pre-1.1` and `1.1.dev0` both become `1.1`) in:
    - `arm9/source/app.h` (`APP_VERSION`, shown on the About page)
-   - `alya-bangers-dsconv/src/alya_bangers_dsconv/constants.py`, `alya-bangers-dsconv/pyproject.toml` and `alya-bangers-dsconv/flake.nix` (the converter's window and file names)
-   - the top of `README.md`
+   - `alya-bangers-dsconv/src/alya_bangers_dsconv/constants.py`, `alya-bangers-dsconv/pyproject.toml`, `alya-bangers-dsconv/flake.nix` and the package's entry in `alya-bangers-dsconv/uv.lock` (the converter's window and file names)
+   - the window's pictures, which show it: `tools/window_pictures.py` (how to run it is at its top)
 2. Commit that and push a tag with the same version: `git tag 1.1 && git push origin 1.1`
 3. `.github/workflows/release.yml` then builds:
    - `alya-bangers.nds`, with `./build.sh` in the BlocksDS container (in the release as `alya-bangers-1.1.nds`)

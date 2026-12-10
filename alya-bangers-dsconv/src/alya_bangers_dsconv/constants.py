@@ -1,6 +1,6 @@
 """Numbers shared by the converter, the index and the DS player."""
 
-__version__ = "1.1.dev0"
+__version__ = "1.1"
 
 
 def version_label(v: str = __version__) -> str:
