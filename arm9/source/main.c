@@ -120,6 +120,7 @@ static bool lid_closed, paused_by_lid;
 static int lid_fade, lid_fade_in = LID_IN;
 
 static void music_switch(const char *dir);
+static void mockup_set(bool on);
 static void launch_start(void);
 static void lang_keys(uint32_t rep, uint32_t down);
 static void lang_tap(int x, int y);
@@ -2425,7 +2426,15 @@ static void set_change(int id)
         break;
     case SET_COVER_BG: app.set.plain_bg ^= 1; break;
     case SET_LANG: lang_page_open(); return;
-    case SET_MUSIC_DIR: pick_open(PICK_MUSIC); return;
+    case SET_MUSIC_DIR:
+        if (app.mockup)
+        {
+            toast("%s", txt(S_MOCKUP_NOT_NOW));     // (its own music folder meanwhile)
+            return;
+        }
+        pick_open(PICK_MUSIC);
+        return;
+    case SET_MOCKUP: mockup_set(!app.mockup); return;
     case SET_LAUNCHER: pick_open(PICK_LAUNCHER); return;
     case SET_LAUNCH_BUTTON:
     case SET_LAUNCH_HOLD:
@@ -4449,8 +4458,9 @@ static void restore(void)
 
 // ------------------------------------------------------------------ the benchmark
 
-// What it changes (bench.h), noted when it begins and put back at its end.
-static struct {
+// What it changes (bench.h), noted when it begins and put back at its end;
+// mockup mode the same (snap_take, snap_restore).
+typedef struct {
     Settings set;
     Theme theme;
     Paths paths;
@@ -4466,51 +4476,71 @@ static struct {
     uint32_t album, sleep_until;
     char folder[sizeof(app.folder)], query[sizeof(app.query)];
     SearchFilter sf;
-} bw;
+} Snap;
+static Snap bw;     // the benchmark's
 
 static void bench_go(int where);
 static void bench_close(void);
 
-static bool bench_begin(void)
+// What's saved, as it is now (before nothing is written for a while).
+static void save_all_now(void)
 {
-    // what's saved, as it is now: nothing is written while it runs
     save_now();
     if (stats_dirty())
         stats_save();
     stats_save_at = 0;
+}
+
+// The settings, the queue, the song where it is, playing or paused, the list
+// and where it is shown, noted (false: no memory for the queue).
+static bool snap_take(Snap *s)
+{
+    Snap t;
     int n = queue_count();
-    free(bw.q);
-    bw.q = malloc((n ? n : 1) * sizeof(QueueEntry));
-    if (bw.q == NULL)
+    t.q = malloc((n ? n : 1) * sizeof(QueueEntry));
+    if (t.q == NULL)
         return false;
-    memcpy(bw.q, queue_entries(), n * sizeof(QueueEntry));
-    bw.qn = n;
-    bw.qpos = queue_pos();
-    bw.shuffle = queue_shuffle_mode();
-    bw.repeat = queue_repeat();
-    bw.album_queue = app.album_queue;
-    bw.track = app_current_track();
-    bw.pos_ms = player_position_ms();
-    bw.st = player_state();
-    bw.set = app.set;
-    bw.theme = app.theme;
-    bw.paths = app.paths;
-    bw.bl_pending = launcher_bl_pending;
-    bw.player_mode = app.player_mode;
-    bw.kb_up = app.kb_up;
-    bw.tab = app.tab;
-    bw.artist = app.artist;
-    bw.album = app.album;
-    bw.pl = app.pl;
-    bw.sel = app.sel;
-    bw.scroll = app.scroll;
-    bw.im = app.im;
-    bw.debug_at = app.debug_at;
-    bw.sleep = app.sleep;
-    bw.sleep_until = app.sleep_until;
-    memcpy(bw.folder, app.folder, sizeof(bw.folder));
-    memcpy(bw.query, app.query, sizeof(bw.query));
-    bw.sf = app.sf;
+    memcpy(t.q, queue_entries(), n * sizeof(QueueEntry));
+    t.qn = n;
+    t.qpos = queue_pos();
+    t.shuffle = queue_shuffle_mode();
+    t.repeat = queue_repeat();
+    t.album_queue = app.album_queue;
+    t.track = app_current_track();
+    t.pos_ms = player_position_ms();
+    t.st = player_state();
+    t.set = app.set;
+    t.theme = app.theme;
+    t.paths = app.paths;
+    t.bl_pending = launcher_bl_pending;
+    t.player_mode = app.player_mode;
+    t.kb_up = app.kb_up;
+    t.tab = app.tab;
+    t.artist = app.artist;
+    t.album = app.album;
+    t.pl = app.pl;
+    t.sel = app.sel;
+    t.scroll = app.scroll;
+    t.im = app.im;
+    t.debug_at = app.debug_at;
+    t.sleep = app.sleep;
+    t.sleep_until = app.sleep_until;
+    memcpy(t.folder, app.folder, sizeof(t.folder));
+    memcpy(t.query, app.query, sizeof(t.query));
+    t.sf = app.sf;
+    free(s->q);
+    *s = t;
+    return true;
+}
+
+static void snap_restore(Snap *s);
+
+static bool bench_begin(void)
+{
+    // what's saved, as it is now: nothing is written while it runs
+    save_all_now();
+    if (!snap_take(&bw))
+        return false;
 
     // the benchmark's own: no debug screen, no sleep timer, muted
     app.debug_at = DEBUG_OFF;
@@ -4538,11 +4568,20 @@ static bool bench_begin(void)
 
 static void bench_end(void)
 {
+    snap_restore(&bw);
+    player_mute(false);
+}
+
+// Everything as it was noted (the library the same as then).
+static void snap_restore(Snap *s)
+{
+    Snap t = *s;
+    s->q = NULL;
     // the settings (they don't change, but if)
-    if (memcmp(&app.set, &bw.set, sizeof(Settings)) != 0)
+    if (memcmp(&app.set, &t.set, sizeof(Settings)) != 0)
     {
-        bool groups = app.set.case_sensitive != bw.set.case_sensitive;
-        app.set = bw.set;
+        bool groups = app.set.case_sensitive != t.set.case_sensitive;
+        app.set = t.set;
         i18n_lang = app.set.lang;
         eq_set(app.set.eq_gain);
         eq_set_output(app.set.highcut, app.set.dither);
@@ -4550,61 +4589,60 @@ static void bench_end(void)
         if (groups)
             lib_group_artists(app.set.case_sensitive);
     }
-    if (memcmp(&app.theme, &bw.theme, sizeof(Theme)) != 0)
+    if (memcmp(&app.theme, &t.theme, sizeof(Theme)) != 0)
     {
-        app.theme = bw.theme;
+        app.theme = t.theme;
         palette_make(&app.theme);
     }
-    app.paths = bw.paths;
-    launcher_bl_pending = bw.bl_pending;
+    app.paths = t.paths;
+    launcher_bl_pending = t.bl_pending;
 
     // the queue, the song where it was, playing or paused
-    queue_restore(bw.q, bw.qn, bw.qpos, bw.shuffle, bw.repeat);
-    free(bw.q);
-    bw.q = NULL;
-    app.album_queue = bw.album_queue;
+    queue_restore(t.q, t.qn, t.qpos, t.shuffle, t.repeat);
+    free(t.q);
+    t.q = NULL;
+    app.album_queue = t.album_queue;
     app.thumb_track = LIB_NONE;
     app.q_sel = -1;
     paused_by_lid = false;          // (stopped with the lid closed: it opens as it was)
     int p = queue_pos();
-    if (bw.track == LIB_NONE || bw.st == PLAYER_IDLE || p < 0)
+    if (t.track == LIB_NONE || t.st == PLAYER_IDLE || p < 0)
         player_stop();
     else
     {
-        bool play = bw.st == PLAYER_PLAYING;
+        bool play = t.st == PLAYER_PLAYING;
         if (play)
             player_fade_in(START_FADE);
-        open_pos(queue_track(p) == bw.track ? p : bw.qpos, bw.pos_ms, play, SA_NONE);
+        open_pos(queue_track(p) == t.track ? p : t.qpos, t.pos_ms, play, SA_NONE);
     }
-    player_mute(false);
 
     // the screens: the list it showed, where it was, the player or not
     bench_close();
-    app.artist = bw.artist;
-    app.album = bw.album;
-    app.pl = bw.pl;
-    memcpy(app.folder, bw.folder, sizeof(bw.folder));
-    memcpy(app.query, bw.query, sizeof(bw.query));
-    app.sf = bw.sf;
-    app.im = bw.im;
+    app.artist = t.artist;
+    app.album = t.album;
+    app.pl = t.pl;
+    memcpy(app.folder, t.folder, sizeof(t.folder));
+    memcpy(app.query, t.query, sizeof(t.query));
+    app.sf = t.sf;
+    app.im = t.im;
     app.im_t = 0;
     app.kb_num = app.shift = false;
-    app.player_mode = bw.player_mode;
-    show_tab_dir(bw.tab, 0);
+    app.player_mode = t.player_mode;
+    show_tab_dir(t.tab, 0);
     app.tab_anim = 0;
-    app.kb_up = bw.kb_up;
-    if (bw.sel < app.n_items)
+    app.kb_up = t.kb_up;
+    if (t.sel < app.n_items)
     {
         int rows = list_rows(), max = app.n_items > rows ? app.n_items - rows : 0;
-        app.sel = bw.sel;
-        app.scroll = bw.scroll < 0 ? 0 : (bw.scroll > max ? max : bw.scroll);
+        app.sel = t.sel;
+        app.scroll = t.scroll < 0 ? 0 : (t.scroll > max ? max : t.scroll);
         app.sel_vis = (app.sel - app.scroll) * ROW_H;
     }
-    slide_to(bw.player_mode);
-    app.debug_at = bw.debug_at;
+    slide_to(t.player_mode);
+    app.debug_at = t.debug_at;
     debug_invalidate();
-    app.sleep = bw.sleep;
-    app.sleep_until = bw.sleep_until;
+    app.sleep = t.sleep;
+    app.sleep_until = t.sleep_until;
     // saved as it is when it began: the next save when it would have been
     save_at = 0;
     last_save = ticks;
@@ -4786,19 +4824,16 @@ static void load_library(void)
     app.n_items = 0;
 }
 
-// Another music folder (checked: it has a library.idx), right away: what
-// played stops, the settings close and the lists start over at its artists.
-static void music_switch(const char *dir)
+// The library of the music folder dir from now on: what played stops, the
+// queue is empty, the lists start over (its playlists too).
+static void library_now(const char *dir)
 {
     char d[sizeof(music_root)];
     snprintf(d, sizeof(d), "%s", dir);
     player_stop();
     queue_clear();
-    stats_save();
     lib_unload();
     snprintf(music_root, sizeof(music_root), "%s", d);
-    snprintf(app.paths.music, sizeof(app.paths.music), "%s", d);
-    paths_save(&app.paths);
     load_library();
     lib_group_artists(app.set.case_sensitive);
     apply_weighting();
@@ -4816,9 +4851,112 @@ static void music_switch(const char *dir)
     search_filter_clear(&app.sf);
     app.fpage = app.fkind = app.fbase = -1;
     pl_load();
+}
+
+// Another music folder (checked: it has a library.idx), right away: what
+// played stops, the settings close and the lists start over at its artists.
+static void music_switch(const char *dir)
+{
+    char d[sizeof(music_root)];
+    snprintf(d, sizeof(d), "%s", dir);
+    stats_save();
+    snprintf(app.paths.music, sizeof(app.paths.music), "%s", d);
+    paths_save(&app.paths);
+    library_now(d);
     show_tab(TAB_ARTIST);
     toast(txt(S_MUSIC_NOW), path_basename(d));
     save_now();
+}
+
+// ------------------------------------------------------------------ mockup mode
+
+// Settings › Misc › Mockup mode: a made-up library for pictures (the
+// converter writes it into the music folder: .dsmusic/mockup), muted, with
+// made-up ratings and plays. Nothing is saved meanwhile (a restart: as it
+// was before); off, everything is as it was.
+static Snap mw;
+static char mock_back[sizeof(music_root)];  // the music folder to go back to
+
+static void mock_dir(char *out, int size)
+{
+    snprintf(out, size, "%s/.dsmusic/mockup", music_root[0] ? music_root : "/music");
+}
+
+// Made-up ratings and plays for its songs (the same each time): the stars,
+// the smart playlists and the plays on the info page aren't empty.
+static void mockup_stats(void)
+{
+    time_t now = time(NULL);
+    struct tm tm = *localtime(&now);
+    int year = tm.tm_year + 1900, yday = tm.tm_yday;
+    for (uint32_t t = 0; t < lib_track_count(); t++)
+    {
+        const char *rel = lib_path(t);
+        uint32_t h = 2166136261u;
+        for (const char *p = rel; *p; p++)
+            h = (h ^ (uint8_t)*p) * 16777619u;
+        h ^= h >> 15;
+        h *= 0x2C1B3C6Du;
+        h ^= h >> 12;
+        static const int8_t stars[10] = { STATS_UNRATED, STATS_UNRATED, STATS_UNRATED, 2, 3, 3, 4, 4, 5, 5 };
+        int years[3] = { year, year - 1, year - 2 };
+        uint32_t plays[3] = { 0, 0, 0 };
+        if ((h >> 4) % 6 != 0)              // a sixth never played
+        {
+            plays[0] = (h >> 8) % 3 ? 1 + (h >> 10) % 40 : 0;
+            plays[1] = (h >> 16) % 2 ? (h >> 17) % 30 : 0;
+            plays[2] = (h >> 22) % 3 == 0 ? 1 + (h >> 24) % 20 : 0;
+            if (!plays[0] && !plays[1] && !plays[2])
+                plays[1] = 1 + (h >> 26) % 9;
+        }
+        // last played: this year if it has plays then (some a while ago), else the year before
+        uint32_t days = plays[0] ? (h >> 5) % (yday + 1) : yday + 1 + (h >> 5) % 365;
+        stats_pretend(rel, stars[h % 10], years, plays, 3, (uint32_t)now - days * 86400u - (h >> 3) % 86400u);
+    }
+}
+
+static void mockup_set(bool on)
+{
+    if (on == app.mockup)
+        return;
+    if (on)
+    {
+        char dir[300], idx[340];
+        mock_dir(dir, sizeof(dir));
+        snprintf(idx, sizeof(idx), "%s/.dsmusic/library.idx", dir);
+        FILE *f = fopen(idx, "rb");
+        if (!f)
+        {
+            toast("%s", txt(S_MOCKUP_NONE));
+            return;
+        }
+        fclose(f);
+        save_all_now();
+        if (!snap_take(&mw))
+            return;
+        snprintf(mock_back, sizeof(mock_back), "%s", music_root);
+        saves_frozen = true;
+        app.mockup = true;
+        player_mute(true);              // (the bars move all the same)
+        library_now(dir);
+        mockup_stats();
+        bench_close();                  // the settings closed: the made-up library at its artists
+        if (app.player_mode)
+            slide_to(false);
+        show_tab(TAB_ARTIST);
+        toast("%s", txt(S_MOCKUP_ON));
+    }
+    else
+    {
+        library_now(mock_back);
+        stats_load();                   // the real ones (the made-up ones were only in memory)
+        app.mockup = false;
+        snap_restore(&mw);
+        player_mute(false);
+        saves_frozen = false;
+        toast("%s", txt(S_MOCKUP_OFF));
+    }
+    redraw = true;
 }
 
 static void app_init(void)

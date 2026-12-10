@@ -4228,8 +4228,9 @@ int main(int argc, char **argv)
             // toasts: read at once, without scrolling. Without a name in them
             // they must fit; with one (a typical short name filled in) a warning
             // says which would scroll anyway
-            static const int more[] = { S_EQ_FULL, S_LR_LID, S_LR_HOLD, S_SLEEP_AFTER, S_SLEEP_OFF };
-            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + 5; i++)
+            static const int more[] = { S_EQ_FULL, S_LR_LID, S_LR_HOLD, S_SLEEP_AFTER, S_SLEEP_OFF,
+                                        S_MOCKUP_ON, S_MOCKUP_OFF, S_MOCKUP_NONE, S_MOCKUP_NOT_NOW };
+            for (int i = S_CANT_PLAY; i <= S_MUSIC_NOW + (int)(sizeof(more) / sizeof(more[0])); i++)
             {
                 int id = i <= S_MUSIC_NOW ? i : more[i - S_MUSIC_NOW - 1];
                 char filled[256] = "";
@@ -4532,9 +4533,10 @@ int main(int argc, char **argv)
               "taps find the scrolled rows, not under the header");
         tap(100, SET_Y + 6 * SET_H + 10);
         run(20);
-        check(app.set_shown == PAGE_MISC && app.page_t == TAB_TICKS && ui_set_count(PAGE_MISC) == 2
+        check(app.set_shown == PAGE_MISC && app.page_t == TAB_TICKS && ui_set_count(PAGE_MISC) == 3
               && ui_set_item(PAGE_MISC, 0)->kind == SI_PAGE && ui_set_item(PAGE_MISC, 0)->id == PAGE_LAUNCHER
-              && ui_set_item(PAGE_MISC, 1)->id == SET_DEBUG, "Misc in place: Launcher ›, Debug screen");
+              && ui_set_item(PAGE_MISC, 1)->id == SET_DEBUG && ui_set_item(PAGE_MISC, 2)->id == SET_MOCKUP,
+              "Misc in place: Launcher ›, Debug screen, Mockup mode");
         shot("13m_misc");
         tap(100, SET_Y + 0 * SET_H + 10);
         check(app.set_page == PAGE_LAUNCHER && app.set_shown == PAGE_LAUNCHER && app.page_t < TAB_TICKS,
@@ -6351,6 +6353,137 @@ int main(int argc, char **argv)
             check(has && done && now != before && same,
                   "Next: the cover read ahead in the frames before, taken as it is, the same as read then");
         }
+    }
+
+    // ---- Settings › Misc › Mockup mode: the made-up library for pictures (the
+    // converter's; on the test card a few short songs of it), muted, made-up
+    // ratings and plays, nothing saved; off, everything as it was
+    {
+        if (app.player_mode)
+            slide_to(false);
+        bench_close();
+        run(40);
+        if (player_path() == NULL)
+        {
+            uint32_t t = 0;
+            play_tracks(&t, 1, 0, false, SA_NONE);
+            run(30);
+        }
+        uint32_t track = app_current_track();
+        stats_set_rating(lib_path(track), 4);
+        save_all_now();
+        uint32_t lib_n = lib_track_count(), pos = player_position_ms();
+        int qn = queue_count(), qpos = queue_pos(), pls = pl_count();
+        PlayerState st = player_state();
+        Tab tab = app.tab;
+        Settings set_was = app.set;
+        static char root[300], mroot[400], away[420];
+        snprintf(root, sizeof(root), "%s", music_root);
+        snprintf(mroot, sizeof(mroot), "%s/.dsmusic/mockup", root);
+        snprintf(away, sizeof(away), "%s.away", mroot);
+        // the files (nothing may change them meanwhile)
+        static char files[3][700];
+        static uint8_t was[3][1 << 16], now[3][1 << 16];
+        long was_n[3], now_n[3];
+        snprintf(files[0], sizeof(files[0]), "%s/state.bin", out_dir);
+        snprintf(files[1], sizeof(files[1]), "%s/stats.bin", out_dir);
+        snprintf(files[2], sizeof(files[2]), "%s/eq.bin", out_dir);
+#define READ_ALL(buf, n)                                                         \
+        for (int i = 0; i < 3; i++)                                              \
+        {                                                                        \
+            FILE *f = fopen(files[i], "rb");                                     \
+            n[i] = f ? (long)fread(buf[i], 1, sizeof(buf[i]), f) : -1;           \
+            if (f)                                                               \
+                fclose(f);                                                       \
+        }
+        bool files_same = true;
+#define FILES_SAME()                                                             \
+        do                                                                       \
+        {                                                                        \
+            READ_ALL(now, now_n);                                                \
+            files_same = true;                                                   \
+            for (int i = 0; i < 3; i++)                                          \
+                files_same &= was_n[i] == now_n[i] && (was_n[i] <= 0 || memcmp(was[i], now[i], was_n[i]) == 0); \
+        } while (0)
+
+        tap(240, BAR_Y + 14);
+        run(20);
+        set_open_page(PAGE_MISC);
+        run(20);
+        shot("13w_misc_mockup");
+        tap(100, SET_Y + 2 * SET_H + 10);
+        run(20);
+        check(app.mockup && saves_frozen && strcmp(music_root, mroot) == 0 && lib_track_count() == 6 && lib_n != 6,
+              "Mockup mode: the made-up library (the music folder's .dsmusic/mockup)");
+        // (everything was saved just before it: from here on nothing is written)
+        READ_ALL(was, was_n);
+        check(app.overlay == OV_NONE && !app.player_mode && app.tab == TAB_ARTIST && find_row("Nightglass") >= 0
+              && strcmp(app.toast, txt(S_MOCKUP_ON)) == 0, "the settings closed, its artists, a toast says so");
+        check(queue_count() == 0 && player_state() == PLAYER_IDLE && pl_count() == 2, "nothing playing, its own playlists");
+        int rated = 0, played = 0;
+        for (uint32_t t = 0; t < lib_track_count(); t++)
+        {
+            rated += stats_rating(lib_path(t)) != STATS_UNRATED;
+            played += stats_plays(lib_path(t)) > 0;
+        }
+        check(rated > 0 && rated < 6 && played > 0, "made-up ratings and plays (not all of them)");
+        {
+            uint32_t t = 0;
+            play_tracks(&t, 1, 0, false, SA_NONE);
+            run(60);
+        }
+        check(player_state() == PLAYER_PLAYING && player_muted(), "a song plays, muted");
+        slide_to(true);
+        run(60);
+        shot("13x_mockup_player");
+        slide_to(false);
+        run(40);
+        // nothing written meanwhile, its music folder not changed
+        save_now();
+        stats_save();
+        FILES_SAME();
+        check(files_same, "nothing saved meanwhile (state, plays, equalizer)");
+        tap(240, BAR_Y + 14);
+        run(20);
+        set_open_page(PAGE_BROWSING);
+        run(20);
+        tap(100, SET_Y + 2 * SET_H + 10);
+        run(4);
+        check(!app.picking && strcmp(app.toast, txt(S_MOCKUP_NOT_NOW)) == 0, "the music folder can't be changed meanwhile");
+        app.set.scroll_all ^= 1;        // a setting changed meanwhile
+        // off: everything as it was
+        set_open_page(PAGE_MISC);
+        run(20);
+        check(app.mockup && app.set_shown == PAGE_MISC, "Misc again, still on (its row shows app.mockup)");
+        tap(100, SET_Y + 2 * SET_H + 10);
+        run(30);
+        check(!app.mockup && !saves_frozen && strcmp(music_root, root) == 0 && lib_track_count() == lib_n
+              && strcmp(app.toast, txt(S_MOCKUP_OFF)) == 0 && app.overlay == OV_NONE,
+              "off: the library as before, the settings closed, a toast says so");
+        check(app_current_track() == track && queue_count() == qn && queue_pos() == qpos && player_state() == st
+              && abs((int)player_position_ms() - (int)pos) < 3000 && app.tab == tab && !player_muted(),
+              "the queue, the song where it was, playing or paused, the tab, not muted");
+        check(memcmp(&app.set, &set_was, sizeof(Settings)) == 0, "the settings as they were");
+        check(stats_rating(lib_path(track)) == 4 && pl_count() == pls
+              && stats_rating("Bandcamp/Nightglass/Afterglow Arcade/01 Neon Rain.dsa") == STATS_UNRATED,
+              "its own ratings and playlists again, the made-up ones gone");
+        FILES_SAME();
+        check(files_same, "the files still as they were");
+        // none on the card: says so, stays off
+        check(rename(mroot, away) == 0, "(the mockup library away)");
+        tap(240, BAR_Y + 14);
+        run(20);
+        set_open_page(PAGE_MISC);
+        run(20);
+        tap(100, SET_Y + 2 * SET_H + 10);
+        run(4);
+        check(!app.mockup && !saves_frozen && strcmp(app.toast, txt(S_MOCKUP_NONE)) == 0 && lib_track_count() == lib_n,
+              "no mockup library: a toast says to make it, nothing changes");
+        check(rename(away, mroot) == 0, "(back)");
+        bench_close();
+        run(30);
+#undef READ_ALL
+#undef FILES_SAME
     }
 
     if (toast_warnings)

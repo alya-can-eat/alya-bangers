@@ -142,3 +142,20 @@ def gapless_songs():
 
 
 gapless_songs()
+
+
+def mockup_library():
+    """Settings › Misc › Mockup mode's made-up library, as the converter makes it
+    (Advanced), but only a few of its songs and short."""
+    sys.path.insert(0, os.path.join(REPO, "alya-bangers-dsconv", "src"))
+    from pathlib import Path
+    from alya_bangers_dsconv import mockup
+    ss = mockup.songs()
+    few = [s for s in ss if s.cover == "arcade"][:3] + [s for s in ss if s.cover in ("frost", "glass", "two")][:3]
+    for s in few:
+        s.secs = 4
+    n = mockup.make(Path(CARD), library=few)
+    print(f"mockup library: {n} songs in", mockup.mockup_root(Path(CARD)))
+
+
+mockup_library()

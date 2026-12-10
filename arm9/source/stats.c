@@ -250,6 +250,8 @@ void stats_load(void)
     char tmp[256];
     new_path(tmp, sizeof(tmp));
     dirty = false;
+    // (what was in memory goes: none on the card is none)
+    n_recs = n_yrecs = 0;
     if (!load_from(file_path))
         load_from(tmp);     // a save that stopped between the two steps
     changes++;
@@ -340,6 +342,24 @@ void stats_count_play(const char *rel, uint32_t unix_time)
     r->last_played = unix_time;
     year_add(r->key, year_of(unix_time), 1);
     dirty = true;
+    changes++;
+}
+
+void stats_pretend(const char *rel, int stars, const int *years, const uint32_t *plays, int n, uint32_t last_played)
+{
+    StatRec *r = get_or_add(rel);
+    if (!r)
+        return;
+    r->rating = stars == STATS_UNRATED ? 0 : (stars <= 0 ? ZERO_STARS : (uint8_t)(stars > 5 ? 5 : stars));
+    uint32_t total = 0;
+    for (int i = 0; i < n; i++)
+        if (plays[i])
+        {
+            year_add(r->key, years[i], plays[i]);       // (the years' own list: r stays)
+            total += plays[i];
+        }
+    r->plays = total;
+    r->last_played = total ? last_played : 0;
     changes++;
 }
 

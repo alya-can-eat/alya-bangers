@@ -80,6 +80,9 @@ typedef enum {
     S_BENCH_SOON, S_BENCH_SAVED, S_BENCH_STOPPED,
     // Settings › Misc › Launcher: the row with the .nds
     S_LAUNCHER_NDS,
+    // Settings › Misc › Mockup mode: the row, the toasts on and off, none on
+    // the card (the converter makes it), what can't be changed meanwhile
+    S_MOCKUP, S_MOCKUP_ON, S_MOCKUP_OFF, S_MOCKUP_NONE, S_MOCKUP_NOT_NOW,
     S_COUNT
 } StrId;
 

@@ -12,7 +12,7 @@
 - Theme: your own colours, a pride flag for the play button
 - Regional: English, German, French or Swiss German, the keyboard, the time and date format
 - About: version and licence
-- Misc: start another launcher from here (Pico Launcher, TWiLight Menu++, …), and the [debug screen](debug.md) for measuring
+- Misc: start another launcher from here (Pico Launcher, TWiLight Menu++, …), the [debug screen](debug.md) for measuring, and a mockup mode with a made-up library for taking pictures
 
 The very first start asks for the language, with the DS's own one highlighted (German and French as in Germany and France: the DS doesn't know Switzerland). Every page has an icon, so you can find the language without being able to read it: the globe (🌐).
 
@@ -62,7 +62,7 @@ The very first start asks for the language, with the DS's own one highlighted (G
     - The play/pause symbol: on the accent colour it's cut out of it, in the background colour. If your background is too close to your accent for that, it takes the text colour (or black or white). On a flag it's white with a dark edge, so it shows on every stripe.
   - Regional: the language (English; German as in Germany or Switzerland, with ß and „…“ or ss and «…»; French as in France or Switzerland, with « … » ? or «…»?; Swiss German as spoken in the Aargau), the search keyboard (QWERTY, QWERTZ or AZERTY), the time (24 h or 12 h with am/pm) and the date (27.11.2026, 2026-11-27 or 11/27/2026)
   - About: name, version and edition, licence, where the code lives
-  - Misc: another launcher, one tap or one button away, and the debug screen
+  - Misc: another launcher, one tap or one button away, the debug screen and mockup mode
     - Launcher ›: its own page (it slides in over Misc, ‹ or B go back)
       - .nds file: the launcher to start. Tap it and choose it in the file picker (folders first, then the `.nds` files; ‹ or B go up a folder, *No launcher* takes it away).
       - 🚀 in Settings (off by default): a 🚀 in the header of every settings page starts it.
@@ -71,3 +71,7 @@ The very first start asks for the language, with the DS's own one highlighted (G
       - It needs [Pico Loader](https://github.com/LNH-team/pico-loader) on the card in `/_pico` (`picoLoader9.bin`, `picoLoader7.bin`). The DSpico has it, other cards that Pico Loader supports can get it. Without it, a toast says so.
       - Only a `.nds` file, no flashcart menus like `_DS_MENU.DAT`. Together with alya-bangers as `_picoboot.nds` on the DSpico: the music player first, the games one hold of START away.
     - Debug screen (off by default): numbers on how the app runs on your DS, its measurements saved to a file, and a benchmark. All of it in [Debug screen and benchmark](debug.md).
+    - Mockup mode (off): to show the app in pictures without your own music. It switches to a made-up library: invented artists, albums and songs with covers, a few playlists, made-up ratings and plays. The converter makes it (▸ Advanced, *Mockup library for pictures*, see [the converter](converter.md)); without it a toast says so.
+      - The songs play muted, the visualizer moves all the same.
+      - Nothing is saved while it's on: not the queue, not ratings, plays, playlists or settings. The music folder can't be changed meanwhile.
+      - Off again: your library, the queue, the song where it was (playing or paused), the list and the settings as they were. Turning the DS off does the same: it starts as before.

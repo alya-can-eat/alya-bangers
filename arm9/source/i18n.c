@@ -242,6 +242,11 @@ static const char *const en[S_COUNT] = {
     [S_BENCH_SAVED] = "Benchmark saved",
     [S_BENCH_STOPPED] = "Benchmark stopped",
     [S_LAUNCHER_NDS] = ".nds file",
+    [S_MOCKUP] = "Mockup mode",
+    [S_MOCKUP_ON] = "Mockup: nothing is saved",
+    [S_MOCKUP_OFF] = "Your library again",
+    [S_MOCKUP_NONE] = "Make it in the converter",
+    [S_MOCKUP_NOT_NOW] = "Not in mockup mode",
 };
 
 // German as written in Switzerland: ss, never ß; «».
@@ -475,6 +480,11 @@ static const char *const de[S_COUNT] = {
     [S_BENCH_SAVED] = "Benchmark gespeichert",
     [S_BENCH_STOPPED] = "Benchmark abgebrochen",
     [S_LAUNCHER_NDS] = ".nds-Datei",
+    [S_MOCKUP] = "Mockup-Modus",
+    [S_MOCKUP_ON] = "Mockup: nichts gespeichert",
+    [S_MOCKUP_OFF] = "Wieder deine Musik",
+    [S_MOCKUP_NONE] = "Im Konverter erstellen",
+    [S_MOCKUP_NOT_NOW] = "Nicht im Mockup-Modus",
 };
 
 // French as written in Switzerland: tu, like the German du; «» without spaces
@@ -709,6 +719,11 @@ static const char *const fr[S_COUNT] = {
     [S_BENCH_SAVED] = "Benchmark enregistré",
     [S_BENCH_STOPPED] = "Benchmark interrompu",
     [S_LAUNCHER_NDS] = "Fichier .nds",
+    [S_MOCKUP] = "Mode maquette",
+    [S_MOCKUP_ON] = "Maquette : rien enregistré",
+    [S_MOCKUP_OFF] = "Ta musique à nouveau",
+    [S_MOCKUP_NONE] = "Crée-la au convertisseur",
+    [S_MOCKUP_NOT_NOW] = "Pas en mode maquette",
 };
 
 // Swiss German, as spoken in the Aargau: Alya's translation.
@@ -947,6 +962,11 @@ static const char *const gsw[S_COUNT] = {
     [S_BENCH_SAVED] = "Benchmark gspeicheret",
     [S_BENCH_STOPPED] = "Benchmark abbroche",
     [S_LAUNCHER_NDS] = ".nds-Datei",
+    [S_MOCKUP] = "Mockup-Modus",
+    [S_MOCKUP_ON] = "Mockup: nüt gspeicheret",
+    [S_MOCKUP_OFF] = "Wieder dini Musig",
+    [S_MOCKUP_NONE] = "Im Konverter erstelle",
+    [S_MOCKUP_NOT_NOW] = "Ned im Mockup-Modus",
 };
 
 // German as in Germany: ß, „“. Only what differs from the Swiss German

@@ -4157,6 +4157,7 @@ static const SetItem items_browsing[] = {
 static const SetItem items_misc[] = {
     { S_LAUNCHER, SI_PAGE, PAGE_LAUNCHER, ICON_LAUNCH },
     { S_DEBUG_SCREEN, SI_TOGGLE, SET_DEBUG, 0 },
+    { S_MOCKUP, SI_TOGGLE, SET_MOCKUP, 0 },
 };
 static const SetItem items_launcher[] = {
     { S_LAUNCHER_NDS, SI_VALUE, SET_LAUNCHER, ICON_LAUNCH },
@@ -4313,6 +4314,7 @@ static bool set_on(int id)
     case SET_LAUNCH_BUTTON: return app.set.launch_button;
     case SET_LAUNCH_HOLD: return app.set.launch_hold;
     case SET_DEBUG: return app.set.debug_screen;
+    case SET_MOCKUP: return app.mockup;
     case SET_DITHER: return app.set.dither;
     default: return false;
     }

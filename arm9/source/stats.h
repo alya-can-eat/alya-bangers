@@ -42,5 +42,8 @@ uint32_t stats_plays_in(uint64_t key, int year);
 int stats_years(int *out, int max);
 // Counts every change (and loading): what was worked out from them is still right while it stays.
 uint32_t stats_changes(void);
+// Mockup mode (saves frozen): a made-up rating and plays for a song, only in
+// memory (stats_load forgets them): plays[i] in years[i], the last at last_played.
+void stats_pretend(const char *rel, int stars, const int *years, const uint32_t *plays, int n, uint32_t last_played);
 
 #endif

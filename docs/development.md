@@ -56,6 +56,7 @@ make screens-run CARD=/tmp/testcard/card/music   # clicks through the UI, checks
 ```
 
 - The screen test expects exactly this made-up library (its artists, albums and counts).
+- The test library also has a mockup library (Settings › Misc › Mockup mode), six short songs of the converter's (`alya_bangers_dsconv/mockup.py`). Mockup mode and the benchmark both note the app's state and put it back (`snap_take`, `snap_restore` in `main.c`) and freeze the saves (`saves_frozen`); the benchmark leaves them frozen when mockup mode is on.
 - `make_test_card.py` needs ffmpeg and the converter's Python dependencies.
 - The converter's own tests: `cd alya-bangers-dsconv && nix develop -c pytest` (the window's tests run offscreen).
 - The tests need a gcc that can build 32-bit programs (`-m32`), e.g. `nix-shell -p gcc_multi`.

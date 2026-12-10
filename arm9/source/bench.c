@@ -214,6 +214,7 @@ static struct {
     uint32_t from, drop0;   // the scene's first frame (perf_logged), perf.dropouts then
     uint32_t slog0;         // search_log_count() then
     uint32_t started;       // perf.vblanks_total at the start
+    bool was_frozen;        // saves frozen before (mockup mode): they stay so
 } b = { .fd = -1 };
 
 static Sum sums[MAX_SCENES];
@@ -451,6 +452,7 @@ static void begin(void)
         b.phase = RELEASE;
         return;
     }
+    b.was_frozen = saves_frozen;
     saves_frozen = true;
     b.i = b.t = 0;
     b.scenes = 0;
@@ -485,7 +487,7 @@ static void finish(bool stopped)
         b.failed = true;
     b.fd = -1;
     b.h->end();
-    saves_frozen = false;
+    saves_frozen = b.was_frozen;
     b.h->say(b.failed ? BENCH_SAY_FAILED : stopped ? BENCH_SAY_STOPPED : BENCH_SAY_SAVED);
     b.phase = RELEASE;
 }

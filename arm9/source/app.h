@@ -192,7 +192,7 @@ int ui_set_scroll(int page);        // a settings page scrolled: pixels
 int ui_set_max_scroll(int page);
 enum { SET_SCROLL_ALL, SET_CASE, SET_PAUSE_LID, SET_RG, SET_TIME_RIGHT, SET_COVER_BG,
        SET_SHUFFLE_W, SET_LANG, SET_KEYBOARD, SET_AUTOPLAY, SET_HIGHCUT, SET_DITHER, SET_CLOCK, SET_DATE,
-       SET_BATT, SET_MUSIC_DIR, SET_LAUNCHER, SET_LAUNCH_BUTTON, SET_LAUNCH_HOLD, SET_DEBUG };
+       SET_BATT, SET_MUSIC_DIR, SET_LAUNCHER, SET_LAUNCH_BUTTON, SET_LAUNCH_HOLD, SET_DEBUG, SET_MOCKUP };
 // switch, value (tap: the next one), › another page, a slider (a taller row)
 enum { SI_TOGGLE, SI_VALUE, SI_PAGE, SI_SLIDER };
 #define SET_SLIDER_H 64
@@ -249,6 +249,7 @@ typedef struct {
     Tab tab_prev;               // where the tab highlight slides from
 
     bool player_mode;           // where the slide is heading
+    bool mockup;                // Settings › Misc › Mockup mode: the made-up library (nothing saved)
     int slide;                  // 0 = browser up .. SLIDE_TICKS = player
     Overlay overlay;            // the open menu (gets the input)
     Overlay ov_vis;             // the menu on screen: stays while it slides down

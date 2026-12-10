@@ -1072,6 +1072,11 @@ void player_mute(bool on)
         send_volume();
 }
 
+bool player_muted(void)
+{
+    return muted;
+}
+
 void player_tick(uint32_t elapsed)
 {
     start_spent = 0;                // a new frame: its share of a start

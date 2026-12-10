@@ -73,6 +73,14 @@ TEXTS = {
         "force_index": "Always build the library index and font again",
         "index_only": "Start builds the library index and font again.",
         "done_index": "Done: library index and font built again.",
+        "mock": "Mockup library for pictures", "mock_make": "Make…", "mock_title": "Mockup library",
+        "mock_text": "Made-up songs, covers and playlists to show the app in pictures: about {size} on the card, in {path}. Your music isn't touched.\nOn the DS: Settings › Misc › Mockup mode.",
+        "mock_go": "Make it", "cancel": "Cancel",
+        "mock_pick": "Choose the DS card (or a custom folder) first.",
+        "mock_making": "Making the mockup library: {done} of {total}",
+        "mock_done": "Done: the mockup library is on the card.",
+        "mock_ds": "On the DS: Settings › Misc › Mockup mode.",
+        "mock_stopped": "Stopped. Make it again to finish it.",
         "converting": "Converting: {done} of {total}", "left": "about {t} left", "less_min": "less than a minute left",
         "scanning": "Looking at your music…", "index": "Building the library index and font…",
         "done": "Done: {n} songs converted.", "done_failed": "Done, but {f} songs failed. See Details.",
@@ -112,6 +120,14 @@ TEXTS = {
         "force_index": "Bibliothek und Schrift immer neu erstellen",
         "index_only": "Start erstellt Bibliothek und Schrift neu.",
         "done_index": "Fertig: Bibliothek und Schrift neu erstellt.",
+        "mock": "Mockup-Bibliothek für Bilder", "mock_make": "Erstellen…", "mock_title": "Mockup-Bibliothek",
+        "mock_text": "Erfundene Songs, Cover und Playlists, um die App auf Bildern zu zeigen: etwa {size} auf der Karte, in {path}. Deine Musik bleibt, wie sie ist.\nAuf dem DS: Einstellungen › Weiteres › Mockup-Modus.",
+        "mock_go": "Erstellen", "cancel": "Abbrechen",
+        "mock_pick": "Wähle zuerst die DS-Karte (oder einen eigenen Ordner).",
+        "mock_making": "Mockup-Bibliothek wird erstellt: {done} von {total}",
+        "mock_done": "Fertig: Die Mockup-Bibliothek ist auf der Karte.",
+        "mock_ds": "Auf dem DS: Einstellungen › Weiteres › Mockup-Modus.",
+        "mock_stopped": "Gestoppt. Nochmals erstellen, um sie fertigzustellen.",
         "converting": "Konvertiert: {done} von {total}", "left": "noch etwa {t}",
         "less_min": "noch weniger als eine Minute",
         "scanning": "Deine Musik wird angeschaut…", "index": "Bibliothek und Schrift werden erstellt…",
@@ -155,6 +171,14 @@ TEXTS = {
         "force_index": "Toujours recréer l'index de la bibliothèque et la police",
         "index_only": "Démarrer recrée l'index de la bibliothèque et la police.",
         "done_index": "Terminé : index de la bibliothèque et police recréés.",
+        "mock": "Bibliothèque maquette pour des photos", "mock_make": "Créer…", "mock_title": "Bibliothèque maquette",
+        "mock_text": "Des chansons, pochettes et playlists inventées pour montrer l'app en photo : environ {size} sur la carte, dans {path}. Ta musique n'est pas touchée.\nSur la DS : Réglages › Divers › Mode maquette.",
+        "mock_go": "Créer", "cancel": "Annuler",
+        "mock_pick": "Choisis d'abord la carte DS (ou un dossier personnalisé).",
+        "mock_making": "Création de la bibliothèque maquette : {done} sur {total}",
+        "mock_done": "Terminé : la bibliothèque maquette est sur la carte.",
+        "mock_ds": "Sur la DS : Réglages › Divers › Mode maquette.",
+        "mock_stopped": "Arrêté. Crée-la encore une fois pour la terminer.",
         "converting": "Conversion : {done} sur {total}", "left": "encore environ {t}",
         "less_min": "moins d'une minute restante",
         "scanning": "Examen de ta musique…", "index": "Création de l'index de la bibliothèque et de la police…",
@@ -203,6 +227,14 @@ TEXTS = {
         "force_index": "Bibliothek und Schrift immer neu erstelle",
         "index_only": "Start erstellt Bibliothek und Schrift neu.",
         "done_index": "Fertig: Bibliothek und Schrift neu erstellt.",
+        "mock": "Mockup-Bibliothek für Bilder", "mock_make": "Erstelle…", "mock_title": "Mockup-Bibliothek",
+        "mock_text": "Erfundni Songs, Cover und Playlists, zum d App uf Bilder zeige: öppe {size} uf de Charte, in {path}. Dini Musig bliibt, wie sie isch.\nUf em DS: Iistellige › Wiiters › Mockup-Modus.",
+        "mock_go": "Erstelle", "cancel": "Abbräche",
+        "mock_pick": "Wähl zersch dini DS-Charte us (oder din eignige Ordner).",
+        "mock_making": "Mockup-Bibliothek wird erstellt: {done} vo {total}",
+        "mock_done": "Fertig: D Mockup-Bibliothek isch uf de Charte.",
+        "mock_ds": "Uf em DS: Iistellige › Wiiters › Mockup-Modus.",
+        "mock_stopped": "Gstoppt. Nomol erstelle, zum sie fertig mache.",
         "converting": "Konvertiert: {done} vo {total}",
         "left": "no öppe {t}",
         "less_min": "no weniger als e Minute",
@@ -646,6 +678,7 @@ class Window(QWidget):
         self.state = "idle"      # idle, checking, ready, running, stopping
         self.close_after = False
         self.index_only = False      # the run: only the index and font built again
+        self.run_kind = "convert"    # or "mockup": the made-up library being written
         self.t_start = 0.0
         self.found_card = False
 
@@ -717,6 +750,11 @@ class Window(QWidget):
         self.force_index = Toggle()
         self.force_index.toggled.connect(self._options_changed)
         adv.addLayout(self._row(label(T["force_index"], wrap=True), self.force_index))
+        adv.addWidget(line())
+        # a made-up library for pictures (Settings › Misc › Mockup mode on the DS)
+        self.mock_btn = QPushButton(T["mock_make"])
+        self.mock_btn.clicked.connect(self._mockup)
+        adv.addLayout(self._row(label(T["mock"], wrap=True), self.mock_btn))
         adv.addWidget(line())
         self.advanced.hide()
         body.addWidget(self.advanced)
@@ -851,7 +889,7 @@ class Window(QWidget):
         self.card_free.setText(" · ".join(bits))
         self.card_free.setVisible(bool(bits))
         busy = self.state in ("checking", "running", "stopping")
-        for w in (self.src_btn, self.card_btn, self.delete, self.make_music, self.force_index):
+        for w in (self.src_btn, self.card_btn, self.delete, self.make_music, self.force_index, self.mock_btn):
             w.setEnabled(not busy)
         if self.state == "idle":
             self.go.setText(T["convert"])
@@ -906,6 +944,48 @@ class Window(QWidget):
             self.state = "stopping"
             self._status(T["stopping"], self.status2.text(), self.bar.value)
             self._refresh()
+
+    def _mockup(self) -> None:
+        """Advanced: the made-up library for pictures, onto the card."""
+        if self.state not in ("idle", "ready"):
+            return
+        if not self.card:
+            self._status(T["mock_pick"])
+            return
+        from .mockup import existing_size, mockup_root, size_estimate, songs
+        root, size = mockup_root(self.card), size_estimate()
+        need, free = size - existing_size(self.card), free_space(self.card)
+        if free is not None and need > 0 and need * 1.01 > free:
+            self._status(T["no_fit"].format(need=gb(need), free=gb(free)))
+            return
+        ask = Ask(self, T["mock_title"], T["mock_text"].format(size=gb(size), path=root),
+                  buttons=(T["mock_go"], T["cancel"]))
+        ask.exec()
+        if ask.answer != 0:
+            return
+        self.prep = None
+        self.run_kind = "mockup"
+        self.state = "running"
+        self.hooks.stop.clear()
+        self.t_start = time.monotonic()
+        total = len(songs())
+        self.details.clear()
+        self._status(T["mock_making"].format(done=0, total=total), "", 0.0)
+        self._refresh()
+        card, stop = self.card, self.hooks.stop
+
+        def work():
+            from .mockup import make
+            try:
+                n = make(card, say=lambda d, t, rel: self.bridge.song.emit(d, t, rel, True), stop=stop.is_set)
+                code = 0 if n == total else 130
+            except Exception as e:
+                self.bridge.log.emit(f"{type(e).__name__}: {e}")
+                code = 3
+            self.bridge.finished.emit(code)
+
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
 
     def _check(self) -> None:
         self.state = "checking"
@@ -1000,7 +1080,8 @@ class Window(QWidget):
         if done >= 3 and done < total:
             m = minutes(el / done * (total - done))
             left = T["left"].format(t=m) if m else T["less_min"]
-        head = T["converting"].format(done=done, total=total) + (f" · {left}" if left else "")
+        what = T["mock_making"] if self.run_kind == "mockup" else T["converting"]
+        head = what.format(done=done, total=total) + (f" · {left}" if left else "")
         self._status(head, Path(rel).with_suffix("").as_posix(), done / total if total else 1.0)
 
     def _clash(self, dest_rel: str, options: list) -> None:
@@ -1008,6 +1089,21 @@ class Window(QWidget):
         self.hooks.answered.set()
 
     def _finished(self, code: int) -> None:
+        if self.run_kind == "mockup":
+            self.run_kind = "convert"
+            self.state = "idle"
+            self._refresh()
+            if code == 0:
+                self._status(T["mock_done"], T["mock_ds"] + "\n" + T["eject"])
+            elif code == 130:
+                self._status(T["mock_stopped"])
+            else:
+                self._status(T["error"].format(msg=f"code {code}"))
+                if not self.details.isVisible():
+                    self._toggle_details()
+            if self.close_after:
+                self.close()
+            return
         r = self.prep.report if self.prep else None
         self.prep = None
         self.state = "idle"
