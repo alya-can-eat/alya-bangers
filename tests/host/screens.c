@@ -6421,11 +6421,16 @@ int main(int argc, char **argv)
               && strcmp(app.toast, txt(S_MOCKUP_ON)) == 0, "the settings closed, its artists, a toast says so");
         check(queue_count() == 0 && player_state() == PLAYER_IDLE && pl_count() == 2, "nothing playing, its own playlists");
         int rated = 0, played = 0;
+        static char made_up[300];       // a song with a made-up rating: gone after
         for (uint32_t t = 0; t < lib_track_count(); t++)
         {
             rated += stats_rating(lib_path(t)) != STATS_UNRATED;
             played += stats_plays(lib_path(t)) > 0;
+            if (!made_up[0] && stats_rating(lib_path(t)) != STATS_UNRATED)
+                snprintf(made_up, sizeof(made_up), "%s", lib_path(t));
         }
+        check(lib_find_path("Nightglass/Afterglow Arcade/01 Neon Rain.dsa") != LIB_NONE,
+              "its artists' folders right in it (no Bandcamp folder)");
         check(rated > 0 && rated < 6 && played > 0, "made-up ratings and plays (not all of them)");
         {
             uint32_t t = 0;
@@ -6465,7 +6470,7 @@ int main(int argc, char **argv)
               "the queue, the song where it was, playing or paused, the tab, not muted");
         check(memcmp(&app.set, &set_was, sizeof(Settings)) == 0, "the settings as they were");
         check(stats_rating(lib_path(track)) == 4 && pl_count() == pls
-              && stats_rating("Bandcamp/Nightglass/Afterglow Arcade/01 Neon Rain.dsa") == STATS_UNRATED,
+              && made_up[0] && stats_rating(made_up) == STATS_UNRATED && stats_plays(made_up) == 0,
               "its own ratings and playlists again, the made-up ones gone");
         FILES_SAME();
         check(files_same, "the files still as they were");

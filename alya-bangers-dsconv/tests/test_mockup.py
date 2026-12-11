@@ -76,10 +76,15 @@ def test_make_writes_a_music_folder_of_its_own(tmp_path, monkeypatch):
     assert _scan_outputs(music)[0] == []
     build_library_files(music)
     assert read_index((music / DATA_DIR / "library.idx").read_bytes())["tracks"] == []
-    # made again: written over, nothing left of names it doesn't have any more
-    stray = root / "Bandcamp" / "Old Name.dsa"
+    # the artists' folders right in it
+    assert sorted(p.name for p in root.iterdir()) == sorted({s.rel.split("/")[0] for s in picked} | {DATA_DIR})
+    # made again: written over, nothing left of names or folders it doesn't
+    # have any more (an earlier one had its albums in a Bandcamp folder)
+    stray = root / "Bandcamp" / "Nightglass" / "Afterglow Arcade" / "01 Neon Rain.dsa"
+    stray.parent.mkdir(parents=True)
     stray.write_bytes(b"x")
-    assert mockup.make(music) == len(picked) and not stray.exists()
+    assert mockup.make(music) == len(picked) and not (root / "Bandcamp").exists()
+    assert (root / DATA_DIR / "library.idx").exists() and (root / DATA_DIR / "playlists" / "Night Drive.m3u").exists()
     assert not [p for p in root.rglob("*.tmp")]
     assert mockup.existing_size(music) > len(picked) * 3 * SAMPLE_RATE * 4
 

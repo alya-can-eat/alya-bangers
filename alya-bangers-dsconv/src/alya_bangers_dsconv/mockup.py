@@ -50,10 +50,10 @@ class Song:
     cover: str                  # a name in COVERS
 
 
-def _album(out: list, artist, name, year, genre, titles, seed, cover, folder="Bandcamp"):
+def _album(out: list, artist, name, year, genre, titles, seed, cover):
     for i, t in enumerate(titles):
         s = seed + 25 * i
-        out.append(Song(f"{folder}/{artist}/{name}/{i + 1:02d} {t}{OUT_EXT}",
+        out.append(Song(f"{artist}/{name}/{i + 1:02d} {t}{OUT_EXT}",
                         {"title": [t], "artist": [artist], "album": [name], "albumartist": [artist],
                          "date": [str(year)], "tracknumber": [str(i + 1)], "genre": [genre]},
                         120 + (s * 37) % 121, s, cover))
@@ -545,16 +545,19 @@ def make(music: Path, say: Callable[[int, int, str], None] = lambda done, total,
             os.fsync(f.fileno())
         os.replace(tmp, dest)
         say(i + 1, len(all_songs), s.rel)
-    # what's there of an earlier one and isn't any more (the names changed)
+    # what's there of an earlier one and isn't any more (the names or folders
+    # changed), and the folders that are empty then
     wanted = {s.rel for s in all_songs}
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, topdown=False):
         here = Path(dirpath)
-        if here == root:
-            dirnames[:] = [d for d in dirnames if d != DATA_DIR]
+        if here != root and DATA_DIR in here.relative_to(root).parts:
+            continue
         for fn in filenames:
             rel = (here / fn).relative_to(root).as_posix()
             if fn.endswith(OUT_EXT) and rel not in wanted:
                 (here / fn).unlink()
+        if here != root and not any(here.iterdir()):
+            here.rmdir()
     build_library_files(root)
     # its playlists (each music folder has its own; the mockup's are only these)
     pl_dir = playlists_dir(root)
