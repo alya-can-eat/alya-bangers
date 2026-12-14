@@ -1,7 +1,7 @@
 """The README pictures of the window, taken offscreen at twice the size (like
 the DS pictures): after the check, and while converting.
 
-    python3 tests/demo/make_demo_card.py /tmp/demo        (in the repo root: the made-up library)
+    python3 platforms/nds/tests/demo/make_demo_card.py /tmp/demo        (in the repo root: the made-up library)
     python3 tools/window_pictures.py /tmp/demo/src ../../../docs/nds/img
 
 The folders are shown as they would be on a PC (~/Music, the card under

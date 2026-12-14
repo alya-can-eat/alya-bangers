@@ -3,7 +3,7 @@
 albums and titles, synthetic audio, covers drawn here (most songs have none
 and show the player's built-in picture).
 
-    python3 tests/demo/make_demo_card.py /tmp/demo        # -> /tmp/demo/card/music
+    python3 platforms/nds/tests/demo/make_demo_card.py /tmp/demo        # -> /tmp/demo/card/music
     cd platforms/nds/tests/host && ./screens /tmp/demo/card/music shots demo
 
 Needs ffmpeg and the converter's Python dependencies (run it from `nix develop` in
@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw
 OUT = sys.argv[1]
 SRC = os.path.join(OUT, "src")
 CARD = os.path.join(OUT, "card", "music")
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+NDS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # platforms/nds
 
 
 # --- audio: short songs that look like music to the visualizer (drums, bass,
@@ -272,6 +272,6 @@ if not os.path.exists(two):
     f["artist"] = ["Nightglass", "Mira Kestrel"]
     f.save()
 
-env = dict(os.environ, PYTHONPATH=os.path.join(REPO, "platforms", "nds", "alya-bangers-dsconv", "src"))
+env = dict(os.environ, PYTHONPATH=os.path.join(NDS, "alya-bangers-dsconv", "src"))
 subprocess.run([sys.executable, "-m", "alya_bangers_dsconv", SRC, CARD, "--yes"], check=True, env=env)
 print("demo card:", CARD)

@@ -4,7 +4,7 @@
 
 For building it yourself, adding a language and testing; at the end, a few things inside the code. Where things are and making releases: [Development](../../docs/development.md).
 
-Paths below that start with `arm9/`, `arm7/`, `common/`, `tests/host/`, `tools/` or `alya-bangers-dsconv/` are in `platforms/nds/`. The commands run from the repo's top folder.
+Paths below that start with `arm9/`, `arm7/`, `common/`, `tests/`, `tools/` or `alya-bangers-dsconv/` are in `platforms/nds/`. The commands run from the repo's top folder.
 
 ## Building:
 
@@ -48,7 +48,7 @@ The DS app speaks English, German, French and Swiss German, the converter too; G
 `tests/host` compiles the ARM9 code for the PC against a mock libnds and a simulated ARM7 that "plays" the ring buffers.
 
 ```sh
-python3 tests/card/make_test_card.py /tmp/testcard   # the test library, made up
+python3 platforms/nds/tests/card/make_test_card.py /tmp/testcard   # the test library, made up
 cd platforms/nds/tests/host
 make test_player && ./test_player "/tmp/testcard/card/music/CD/Track 01.dsa"   # checks the audio sample by sample
 ./test_player --gapless /tmp/testcard/gapless/a.dsa /tmp/testcard/gapless/b.dsa /tmp/testcard/gapless/c.dsa   # one song into the next, sample by sample

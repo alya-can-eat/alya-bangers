@@ -1,10 +1,1 @@
-build/
-*.nds
-*.elf
-platforms/nds/tests/host/test_player
-platforms/nds/tests/host/test_eq
-platforms/nds/tests/host/screens
-platforms/nds/tests/host/shots/
-sdroot/
-image.bin
 __pycache__/

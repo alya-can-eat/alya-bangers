@@ -2,7 +2,7 @@
 """Make the README's pictures from the screen test's output: both DS screens,
 twice the size (pixels kept sharp), rounded, on a transparent background.
 
-    python3 tests/demo/make_demo_card.py /tmp/demo                          (at the top)
+    python3 platforms/nds/tests/demo/make_demo_card.py /tmp/demo            (at the top)
     cd platforms/nds/tests/host && ./screens /tmp/demo/card/music /tmp/demo/shots demo
     cd platforms/nds && python3 tools/gen_readme_images.py /tmp/demo/shots ../../docs/nds/img
 

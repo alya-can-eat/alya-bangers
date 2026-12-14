@@ -10,12 +10,12 @@ Where things are and making releases. Building the DS app yourself, adding a lan
 README.md, LICENSE, LICENSES/          the project
 docs/                                  its pages: this one, the licences
   nds/                                   the DS app's pages: using it, the converter, how it works, debug
-tests/card/, tests/demo/               made-up music libraries: for the tests and the README's pictures
 platforms/nds/                         everything of the Nintendo DS app:
   DEVELOPMENT.md                         building it, adding a language, testing, inside the code
   arm9/, arm7/, common/                  its code (the two processors, the messages between them)
   Makefile*, build.sh, icon.gif          building it
   tests/host/                            its tests on the PC
+  tests/card/, tests/demo/               made-up music libraries: for the tests and the README's pictures
   tools/                                 what makes its tables, font and pictures
   alya-bangers-dsconv/                   the converter, which makes the DS's files
 ```

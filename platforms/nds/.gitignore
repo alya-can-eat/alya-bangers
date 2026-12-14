@@ -1,0 +1,9 @@
+build/
+*.nds
+*.elf
+sdroot/
+image.bin
+tests/host/test_player
+tests/host/test_eq
+tests/host/screens
+tests/host/shots/
