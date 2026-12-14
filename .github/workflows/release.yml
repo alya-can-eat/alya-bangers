@@ -1,4 +1,4 @@
-# Builds alya-bangers.nds (in the official BlocksDS container, like ./build.sh)
+# Builds alya-bangers.nds (in the official BlocksDS container, like platforms/nds/build.sh)
 # and alya-bangers-dsconv for Windows (one .exe) and Linux (an AppImage), tries
 # the converter on both, and on a version tag (1.1, or v1.1) puts all three
 # into a draft release. Run it by hand (Actions › release › Run workflow) to just get
@@ -19,11 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build in the BlocksDS container
-        run: ./build.sh
+        run: platforms/nds/build.sh
       - uses: actions/upload-artifact@v7
         with:
           name: nds
-          path: alya-bangers.nds
+          path: platforms/nds/alya-bangers.nds
           if-no-files-found: error
 
   converter:
@@ -36,7 +36,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: alya-bangers-dsconv
+        working-directory: platforms/nds/alya-bangers-dsconv
         shell: bash
     steps:
       - uses: actions/checkout@v7
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: converter-${{ runner.os }}
-          path: alya-bangers-dsconv/dist/release/*
+          path: platforms/nds/alya-bangers-dsconv/dist/release/*
           if-no-files-found: error
 
   release:

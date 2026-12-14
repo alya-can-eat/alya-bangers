@@ -3,7 +3,7 @@
 in lower case, for search (U+00C0..U+024F and U+1E00..U+1EFF), from Python's
 Unicode data.
 
-    python3 tools/gen_fold_tables.py > arm9/source/fold_tables.h
+    python3 tools/gen_fold_tables.py > arm9/source/fold_tables.h   (in platforms/nds)
 """
 import unicodedata
 

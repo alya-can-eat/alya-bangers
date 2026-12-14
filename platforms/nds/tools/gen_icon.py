@@ -2,7 +2,7 @@
 """Generate icon.gif, the 32x32 16-colour icon of the .nds file: the record
 and the moonlit cover of the player screen, in the theme's colours.
 
-    python3 tools/gen_icon.py icon.gif [preview.png]
+    python3 tools/gen_icon.py icon.gif [preview.png]   (in platforms/nds)
 """
 import math
 import sys

@@ -3,7 +3,7 @@
 a cover (purple dusk, mountains, a pale moon), 128x128 and 32x32, dithered to
 BGR555 by the converter's own cover code.
 
-    python3 tools/gen_default_cover.py alya-bangers-dsconv/src > arm9/source/default_cover.c
+    python3 tools/gen_default_cover.py alya-bangers-dsconv/src > arm9/source/default_cover.c   (in platforms/nds)
 """
 import io
 import random

@@ -17,7 +17,7 @@ Each part below starts with the idea, then the technical stuff, in case you're c
 
 The music is read from the card in blocks of an eighth of a second into a ring of 8 blocks (1 s), and the sound hardware plays round that ring. Playback comes before drawing: what can wait fills the time a frame has left.
 
-- The ARM9 reads the card, the ARM7 drives the sound hardware. (The messages between them are in `common/include/ipc.h`.)
+- The ARM9 reads the card, the ARM7 drives the sound hardware. (The messages between them are in `platforms/nds/common/include/ipc.h`.)
 - The card's folders and its FAT are kept in a cache of 256 KiB (`fatInit`; the music is read past it). Opening a song walks /music/<folder>/… from the top, reading each folder until the name: with BlocksDS's default 20 KiB, less than one big folder, every open read them again sector by sector, 60 to 110 ms in a library played shuffled, twice a skip (the song, and the one after it for Next's cover).
 - Two hardware channels (left panned left, right panned right) loop over a ring of 8 blocks each (1 s).
   - The channel timer is `0x10000 - 512`, so they play at 16756991 / 512 = 32728.5 Hz. That's exactly the DS mixer's rate.
@@ -53,7 +53,7 @@ They work on the music after it's read from the card and before the DS plays it,
 ### Equalizer:
 
 - Runs on the samples in the ring, in place, over all that's read ahead (7 blocks, 0.9 s), in the frames' spare time. A slide or a song change takes the frames' time; with that much done ahead it needs none of it while they run (the benchmark: it took 6 ms of each frame of a slide, always staying only 4 blocks ahead). While its menu is open (or Settings › Sound), it stays 4 blocks (0.5 s) ahead, so a change is heard within half a second without reading anything again; outside them within a second.
-- Biquads (RBJ Audio EQ Cookbook) with 32-bit coefficients from `arm9/source/eq_tables.h`, samples carried with 12 extra bits, 64-bit sums.
+- Biquads (RBJ Audio EQ Cookbook) with 32-bit coefficients from `platforms/nds/arm9/source/eq_tables.h`, samples carried with 12 extra bits, 64-bit sums.
 - The inner loop runs from ITCM in ARM mode, on a buffer in DTCM: one multiply-accumulate (SMLAL) per term, two samples a turn. `test_eq` checks it sample for sample against the same arithmetic written plainly. Bands at 0 dB are skipped, so Flat costs nothing. Measured on a DS Lite (debug screen): 2 bands, the high cut and dither took about 200 ms a second, 20 % of the ARM9, before the loop was made about a quarter quicker.
 - The work is spread: in the time a frame has left after drawing; fewer than 3 blocks done ahead, at least 640 frames a vblank whatever the time (playback needs 548, about 4 ms), never a whole block (25 ms) at once. Only if fewer than 2 blocks are equalized does it do all that's missing at once.
 - The loudest point of the curve (+0.25 dB) is worked out when a slider moves, and the input is turned down by that much.

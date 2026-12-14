@@ -1,23 +1,23 @@
 # alya-bangers-dsconv
 
 Converts a music folder (FLAC, Opus, MP3, AAC/M4A, Vorbis, WAV, AIFF, WavPack)
-into `.dsa` files that [alya-bangers](../README.md), the Nintendo DS player,
+into `.dsa` files that [alya-bangers](../../../README.md), the Nintendo DS player,
 can stream straight into its sound hardware, keeping the folder structure. It also writes a library index (for
 browsing by artist, album, genre or any other tag) and a font with exactly the
 characters your library needs.
 
 The formats are specified in [FORMAT.md](FORMAT.md).
 
-<img src="../docs/img/converter.png" width="400" alt="The window after the check: 33 new songs, about 150 MB more on the card, Start">
+<img src="../../../docs/img/converter.png" width="400" alt="The window after the check: 33 new songs, about 150 MB more on the card, Start">
 
 Started without arguments it opens a window (music folder, DS card, Convert);
 with arguments it's a command line tool. How the window works is in the
-[converter page](../docs/converter.md).
+[converter page](../../../docs/converter.md).
 
 ## Run it
 
 **Windows and Linux:** the `.exe` and the `.AppImage` from the
-[releases](../../../releases). Nothing else to install.
+[releases](../../../../../releases). Nothing else to install.
 
 **NixOS / Nix** (flakes enabled), from this folder:
 

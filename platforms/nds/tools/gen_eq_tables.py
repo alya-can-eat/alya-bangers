@@ -2,7 +2,7 @@
 """Generate arm9/source/eq_tables.h: the equalizer's filters for every gain,
 the high cut for every edge, the dither's noise shape.
 
-    python3 tools/gen_eq_tables.py > arm9/source/eq_tables.h
+    python3 tools/gen_eq_tables.py > arm9/source/eq_tables.h   (in platforms/nds)
 
 Needs scipy (the high cut is an elliptic filter), e.g.
 nix-shell -p python3Packages.scipy.

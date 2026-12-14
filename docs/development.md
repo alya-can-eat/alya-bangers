@@ -4,6 +4,23 @@
 
 For building it yourself, adding a language, testing and making releases; at the end, a few things inside the code.
 
+## Where things are:
+
+```
+README.md, LICENSE, LICENSES/, docs/   the project
+tests/card/, tests/demo/               made-up music libraries: for the tests and the README's pictures
+platforms/nds/                         everything of the Nintendo DS app:
+  arm9/, arm7/, common/                  its code (the two processors, the messages between them)
+  Makefile*, build.sh, icon.gif          building it
+  tests/host/                            its tests on the PC
+  tools/                                 what makes its tables, font and pictures
+  alya-bangers-dsconv/                   the converter, which makes the DS's files
+```
+
+Paths below that start with `arm9/`, `arm7/`, `common/`, `tests/host/`, `tools/` or `alya-bangers-dsconv/` are in `platforms/nds/`.
+
+Another platform would get its own folder next to `nds/`, with its own code, build and tests, and its own converter or converter output (the DS's files are made for the DS: its sample rate, its colours, its memory). Code moves out of a platform's folder only once two platforms really share it.
+
 ## Building:
 
 With the official BlocksDS container. You need Podman or Docker for it.
@@ -12,10 +29,10 @@ With the official BlocksDS container. You need Podman or Docker for it.
 > On NixOS add `virtualisation.podman.enable = true;` to your configuration.
 
 ```sh
-./build.sh
+platforms/nds/build.sh
 ```
 
-This makes `alya-bangers.nds`. The first run downloads the image, which is about 430 MB. Its BlocksDS version is fixed in `build.sh` (2.0.1): a newer one can change how fast the app runs, so change it on purpose and run [the benchmark](debug.md#the-benchmark-select--y) again. 2.0.2 made every card read on the DSpico take about a frame.
+This makes `platforms/nds/alya-bangers.nds`. The first run downloads the image, which is about 430 MB. Its BlocksDS version is fixed in `build.sh` (2.0.1): a newer one can change how fast the app runs, so change it on purpose and run [the benchmark](debug.md#the-benchmark-select--y) again. 2.0.2 made every card read on the DSpico take about a frame.
 
 GitHub Actions builds it the same way for the releases (see [Releasing](#releasing)).
 
@@ -25,7 +42,7 @@ You can try it in melonDS before using the real card. melonDS is in nixpkgs (`ni
 
 1. Convert some music into a test folder: choose `/tmp/dscard` as the card in the converter, or `alya-bangers-dsconv ~/Music/some-album /tmp/dscard/music`
 2. In melonDS's emulator settings (DLDI section): enable DLDI, set the folder to sync the SD image with to `/tmp/dscard` and turn that sync on.
-3. *File → Open ROM*: `alya-bangers.nds`
+3. *File → Open ROM*: `platforms/nds/alya-bangers.nds`
 
 > [!WARNING]
 > An emulator is not a real DS! Timing and SD speed are different, so the final test always has to be on the DS Lite.
@@ -47,7 +64,7 @@ The DS app speaks English, German, French and Swiss German, the converter too; G
 
 ```sh
 python3 tests/card/make_test_card.py /tmp/testcard   # the test library, made up
-cd tests/host
+cd platforms/nds/tests/host
 make test_player && ./test_player "/tmp/testcard/card/music/CD/Track 01.dsa"   # checks the audio sample by sample
 ./test_player --gapless /tmp/testcard/gapless/a.dsa /tmp/testcard/gapless/b.dsa /tmp/testcard/gapless/c.dsa   # one song into the next, sample by sample
 # (both run everything twice: whole blocks at once, then in steps with blocks half loaded between calls)
@@ -58,7 +75,7 @@ make screens-run CARD=/tmp/testcard/card/music   # clicks through the UI, checks
 - The screen test expects exactly this made-up library (its artists, albums and counts).
 - The test library also has a mockup library (Settings › Misc › Mockup mode), six short songs of the converter's (`alya_bangers_dsconv/mockup.py`). Mockup mode and the benchmark both note the app's state and put it back (`snap_take`, `snap_restore` in `main.c`) and freeze the saves (`saves_frozen`); the benchmark leaves them frozen when mockup mode is on.
 - `make_test_card.py` needs ffmpeg and the converter's Python dependencies.
-- The converter's own tests: `cd alya-bangers-dsconv && nix develop -c pytest` (the window's tests run offscreen).
+- The converter's own tests: `cd platforms/nds/alya-bangers-dsconv && nix develop -c pytest` (the window's tests run offscreen).
 - The tests need a gcc that can build 32-bit programs (`-m32`), e.g. `nix-shell -p gcc_multi`.
 - The screen test also draws screens in German, French and Swiss German and checks that every text exists in every language and fits its place, and that German and French as in Germany and France write ß, „…“, « … » and " ?" where the Swiss write ss, «…» and "?" (what doesn't fit is named with its line in `screens.c`). All texts of the interface are in `arm9/source/i18n.c`, one table per language.
 - Slides moved by the hardware (the bottom screen's second layer) are checked frame by frame against drawing them the usual way: the screen test puts the layer over the canvas as the DS would show it (`gfx_bottom_seen`) and compares that pixel for pixel with the bottom screen drawn whole without the layer (`ui_bottom_usual`); also that the layer is where the next frame has it between frames, and that the screen is drawn whole only a few times. `HW_DIFF=1` prints where they differ. The screen test calls the vblank interrupt and copies to the screens each frame like the DS, so the screenshots show what slides too.
@@ -76,7 +93,7 @@ Between releases the version is the next one with "pre" in front: `pre-1.2` on t
    - the window's pictures, which show it: `tools/window_pictures.py` (how to run it is at its top)
 2. Commit that and push a tag with the same version: `git tag 1.2 && git push origin 1.2`. Make the tag with git, not on GitHub's release page: there it only comes when the release is published, and the workflow then can't make its draft (a release with that name is there already).
 3. `.github/workflows/release.yml` then builds:
-   - `alya-bangers.nds`, with `./build.sh` in the BlocksDS container (in the release as `alya-bangers-1.2.nds`)
+   - `alya-bangers.nds`, with `platforms/nds/build.sh` in the BlocksDS container (in the release as `alya-bangers-1.2.nds`)
    - the converter's `.exe` and AppImage with `alya-bangers-dsconv/packaging/build.py`, which also tries both (converts a song, opens the window)
    - and puts all three into a draft release.
 4. Try that `.nds` on the DS, give the release a title, then publish it.

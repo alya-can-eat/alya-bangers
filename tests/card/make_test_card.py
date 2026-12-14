@@ -5,7 +5,7 @@ in one tag, very long and untagged titles, Japanese, Chinese, Cyrillic,
 accents, genres), synthetic audio, two covers drawn here.
 
     python3 tests/card/make_test_card.py /tmp/testcard     # -> /tmp/testcard/card/music
-    cd tests/host && make screens-run CARD=/tmp/testcard/card/music
+    cd platforms/nds/tests/host && make screens-run CARD=/tmp/testcard/card/music
 
 Needs ffmpeg and the converter's Python dependencies (mutagen, pykakasi, pypinyin, ...).
 """
@@ -117,7 +117,7 @@ for a, t, g in [("洛星涵", "星之河", "Vocal Synth"), ("洛星涵", "Glint"
                 ("Velvet Harbor", "Goodbye Again", "Electronic")]:
     song(f"{SRC}/Singles/{a} - {t}.opus", 3, 240, title=t, artist=a, genre=g)
 
-env = dict(os.environ, PYTHONPATH=os.path.join(REPO, "alya-bangers-dsconv", "src"))
+env = dict(os.environ, PYTHONPATH=os.path.join(REPO, "platforms", "nds", "alya-bangers-dsconv", "src"))
 subprocess.run([sys.executable, "-m", "alya_bangers_dsconv", SRC, CARD, "--yes"], check=True, env=env)
 print("test card:", CARD)
 
@@ -125,7 +125,7 @@ print("test card:", CARD)
 def gapless_songs():
     """For test_player --gapless (outside the library): noise of odd lengths, stereo, mono,
     stereo, so each song ends inside a block and the next follows from there."""
-    sys.path.insert(0, os.path.join(REPO, "alya-bangers-dsconv", "src"))
+    sys.path.insert(0, os.path.join(REPO, "platforms", "nds", "alya-bangers-dsconv", "src"))
     import numpy as np
     from alya_bangers_dsconv.constants import BLOCK_FRAMES
     from alya_bangers_dsconv.dsa import DsaWriter, encode_tags
@@ -147,7 +147,7 @@ gapless_songs()
 def mockup_library():
     """Settings › Misc › Mockup mode's made-up library, as the converter makes it
     (Advanced), but only a few of its songs and short."""
-    sys.path.insert(0, os.path.join(REPO, "alya-bangers-dsconv", "src"))
+    sys.path.insert(0, os.path.join(REPO, "platforms", "nds", "alya-bangers-dsconv", "src"))
     from pathlib import Path
     from alya_bangers_dsconv import mockup
     ss = mockup.songs()

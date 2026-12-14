@@ -24,6 +24,6 @@ elif command -v docker >/dev/null 2>&1; then
         exec docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work "$IMAGE" make "$@"
     fi
 else
-    echo "alya-bangers: install Podman or Docker first (see README.md)." >&2
+    echo "alya-bangers: install Podman or Docker first (see docs/development.md)." >&2
     exit 1
 fi

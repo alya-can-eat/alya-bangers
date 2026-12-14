@@ -53,7 +53,7 @@ For the technical side:
 
 - [How it works](docs/how-it-works.md): the sound, gapless, the equalizer, drawing, search
 - [Debug screen and benchmark](docs/debug.md): measuring it on your DS
-- [The converter on the command line](alya-bangers-dsconv/README.md) and [its file formats](alya-bangers-dsconv/FORMAT.md)
+- [The converter on the command line](platforms/nds/alya-bangers-dsconv/README.md) and [its file formats](platforms/nds/alya-bangers-dsconv/FORMAT.md)
 - [Development](docs/development.md): building, testing, releasing
 - [Licences](docs/licences.md)
 
