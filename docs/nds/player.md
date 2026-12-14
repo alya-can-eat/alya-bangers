@@ -1,6 +1,6 @@
 # Player
 
-[‹ alya-bangers](../README.md)
+[‹ alya-bangers](../../README.md)
 
 <img src="img/player.webp" width="256" align="right" alt="Next song and back: covers slide over their records">
 

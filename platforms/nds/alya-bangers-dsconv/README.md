@@ -8,11 +8,11 @@ characters your library needs.
 
 The formats are specified in [FORMAT.md](FORMAT.md).
 
-<img src="../../../docs/img/converter.png" width="400" alt="The window after the check: 33 new songs, about 150 MB more on the card, Start">
+<img src="../../../docs/nds/img/converter.png" width="400" alt="The window after the check: 33 new songs, about 150 MB more on the card, Start">
 
 Started without arguments it opens a window (music folder, DS card, Convert);
 with arguments it's a command line tool. How the window works is in the
-[converter page](../../../docs/converter.md).
+[converter page](../../../docs/nds/converter.md).
 
 ## Run it
 

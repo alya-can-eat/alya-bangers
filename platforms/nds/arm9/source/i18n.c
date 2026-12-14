@@ -4,7 +4,7 @@
 // France (only what differs: de_de, fr_fr); Swiss German. The screen is
 // 256 px wide and a letter 8 px, so the texts are kept short; the tests check
 // that every text is there and fits, in every language. Another language:
-// docs/development.md (Adding a language).
+// platforms/nds/DEVELOPMENT.md (Adding a language).
 
 #include <stddef.h>
 

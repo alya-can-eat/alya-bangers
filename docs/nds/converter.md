@@ -1,6 +1,6 @@
 # Converter
 
-[‹ alya-bangers](../README.md)
+[‹ alya-bangers](../../README.md)
 
 <table>
 <tr>
@@ -11,7 +11,7 @@
 
 alya-bangers-dsconv puts your music on the card. Same colours and font as on the DS :-)
 
-1. Download it from the [releases](../../../releases): the `.exe` for Windows, the `.AppImage` for Linux.
+1. Download it from the [releases](../../../../releases): the `.exe` for Windows, the `.AppImage` for Linux.
 2. Double-click it.
 3. Choose your music folder and the DS card (or a custom folder).
 4. Convert: it checks what's new and whether it fits. Then Start.
@@ -24,7 +24,7 @@ Next time only new and changed songs get converted.
   - Windows: "Windows protected your PC" shows up, because the file isn't signed. *More info*, then *Run anyway*.
   - Linux: allow executing it first (in the file's properties, or `chmod +x`).
   - NixOS: AppImages don't run as they are there. The flake is easier: `nix run github:alya-can-eat/alya-bangers?dir=platforms/nds/alya-bangers-dsconv`, or `nix profile install` it for an entry in the app launcher.
-- Pre-release builds are in [GitHub Actions](../../../actions/workflows/release.yml).
+- Pre-release builds are in [GitHub Actions](../../../../actions/workflows/release.yml).
 - A card that already has music from it is found by itself: the music folder you chose on the DS (Settings › Browsing), else `/music`.
 - *Create music folder*: the songs go into a new `music` folder in the one you chose (the card's top, say). Off: straight into the chosen folder, for a music folder of your own (`/Musik`, say). It starts on, and off when you choose a folder that is a music folder already (converted before, or called `music`), so there's no `music/music`.
 - Two files that would become the same song (like a FLAC and an Opus of it): it asks which one goes on the card and suggests the better one. The answer is remembered.
@@ -35,7 +35,7 @@ Next time only new and changed songs get converted.
 - Stop finishes the songs in progress. Next time it goes on from there.
 - English, German or French, like the computer: German and French as in Switzerland with a Swiss locale (`de_CH`, `fr_CH`, also Liechtenstein), else as in Germany and France. Swiss German with a Swiss German locale (on Linux: `LANG=gsw_CH.UTF-8 alya-bangers-dsconv`).
 - ⓘ (top right): the version, the licence and a link to this repo, like the DS app's About page.
-- It also works on the command line, more in [alya-bangers-dsconv](../platforms/nds/alya-bangers-dsconv/).
+- It also works on the command line, more in [alya-bangers-dsconv](../../platforms/nds/alya-bangers-dsconv/).
 
 ## SD card:
 

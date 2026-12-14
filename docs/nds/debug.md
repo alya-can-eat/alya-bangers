@@ -1,6 +1,6 @@
 # Debug screen and benchmark
 
-[‹ alya-bangers](../README.md)
+[‹ alya-bangers](../../README.md)
 
 For measuring how alya-bangers runs on your DS: how long the frames take, how fast the card reads, how much music is ready. It's off by default: turn it on in Settings › Misc › Debug screen.
 

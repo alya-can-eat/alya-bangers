@@ -1,6 +1,6 @@
 # FAQ
 
-[‹ alya-bangers](../README.md)
+[‹ alya-bangers](../../README.md)
 
 **What do I need?**
 
@@ -38,7 +38,7 @@ The converted songs are big, about 30 MB for a 4 minute song:
 
 **Can I try it without a DS?**
 
-In melonDS, see [Testing in melonDS](development.md#testing-in-melonds). An emulator isn't a real DS though: its timing and SD speed are different.
+In melonDS, see [Testing in melonDS](../../platforms/nds/DEVELOPMENT.md#testing-in-melonds). An emulator isn't a real DS though: its timing and SD speed are different.
 
 **Where are my ratings, plays and settings kept?**
 

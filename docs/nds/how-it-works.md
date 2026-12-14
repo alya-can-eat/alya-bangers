@@ -1,6 +1,6 @@
 # How it works
 
-[‹ alya-bangers](../README.md)
+[‹ alya-bangers](../../README.md)
 
 In short: the PC converts the music once, so the DS only has to read it from the card and hand it to its sound chip. That leaves time for the screens, the effects and the equalizer.
 

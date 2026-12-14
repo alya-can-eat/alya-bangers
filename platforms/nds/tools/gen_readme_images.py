@@ -4,7 +4,7 @@ twice the size (pixels kept sharp), rounded, on a transparent background.
 
     python3 tests/demo/make_demo_card.py /tmp/demo                          (at the top)
     cd platforms/nds/tests/host && ./screens /tmp/demo/card/music /tmp/demo/shots demo
-    cd platforms/nds && python3 tools/gen_readme_images.py /tmp/demo/shots ../../docs/img
+    cd platforms/nds && python3 tools/gen_readme_images.py /tmp/demo/shots ../../docs/nds/img
 
 The demo card is a made-up library (no real artists or titles). Stills and
 films (rd_*: both screens, 30 frames per second, like the DS draws each

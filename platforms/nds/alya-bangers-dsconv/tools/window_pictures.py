@@ -2,7 +2,7 @@
 the DS pictures): after the check, and while converting.
 
     python3 tests/demo/make_demo_card.py /tmp/demo        (in the repo root: the made-up library)
-    python3 tools/window_pictures.py /tmp/demo/src ../../../docs/img
+    python3 tools/window_pictures.py /tmp/demo/src ../../../docs/nds/img
 
 The folders are shown as they would be on a PC (~/Music, the card under
 /run/media); the songs are the made-up ones.

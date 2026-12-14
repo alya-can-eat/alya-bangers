@@ -1,6 +1,6 @@
 # Browsing
 
-[‹ alya-bangers](../README.md)
+[‹ alya-bangers](../../README.md)
 
 <img src="img/browse.webp" width="256" align="right" alt="Opening an artist, an album, a song, then the player">
 

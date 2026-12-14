@@ -1,6 +1,6 @@
 # Search
 
-[‹ alya-bangers](../README.md)
+[‹ alya-bangers](../../README.md)
 
 <img src="img/search.webp" width="256" align="right" alt="Typing night: the results rise onto the top screen, the D-pad picks one, the keyboard goes down and the results slide into a list">
 

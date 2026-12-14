@@ -1,6 +1,6 @@
 # Buttons
 
-[‹ alya-bangers](../README.md)
+[‹ alya-bangers](../../README.md)
 
 Everything works by touch. The buttons do the same:
 

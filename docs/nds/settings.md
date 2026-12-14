@@ -1,6 +1,6 @@
 # Settings and themes
 
-[‹ alya-bangers](../README.md)
+[‹ alya-bangers](../../README.md)
 
 <img src="img/theme.webp" width="256" align="right" alt="Dragging the accent round the colour ring: the whole app follows; then the presets">
 
